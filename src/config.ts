@@ -1,0 +1,92 @@
+export type TelegramUpdateMode = "edit_only" | "important_events" | "all_events";
+export type PublicLocationPrecision = "FULL" | "ROAD" | "DISTRICT";
+
+export const OUTBOX_BATCH_SIZE = 20;
+export const OUTBOX_LEASE_SECONDS = 60;
+export const OUTBOX_MAX_BATCH_SIZE = 100;
+export const TELEGRAM_TIMEOUT_MS = 10_000;
+export const RECONCILE_MAX_STATEMENTS = 2_000;
+export const D1_BIND_CHUNK_SIZE = 80;
+export const HEALTH_PENDING_OUTBOX_WARN_THRESHOLD = 100;
+export const TELEGRAM_BACKOFF_BASE_SECONDS = 30;
+export const TELEGRAM_BACKOFF_MAX_SECONDS = 1_800;
+export const GEOCODE_BATCH_SIZE = 5;
+export const GEOCODE_TIMEOUT_MS = 8_000;
+export const GEOCODE_MAX_RESPONSE_BYTES = 65_536;
+export const GEOCODE_MAX_ATTEMPTS = 4;
+export const GEOCODE_MIN_INTERVAL_MS = 1_100;
+export const GEOCODE_LEASE_SECONDS = 30;
+export const GEOCODE_RETRY_BASE_SECONDS = 60;
+export const CRAWLER_LEASE_RENEW_THRESHOLD_SECONDS = 30;
+
+export interface AppConfig {
+  environment: string;
+  sourceUrl: string;
+  crawlMaxPages: number;
+  crawlTimeoutMs: number;
+  crawlMaxHtmlBytes: number;
+  missingThreshold: number;
+  telegramEnabled: boolean;
+  telegramUpdateMode: TelegramUpdateMode;
+  telegramMaxAttempts: number;
+  publicLocationPrecision: PublicLocationPrecision;
+  healthMaxCrawlAgeMinutes: number;
+  crawlerLeaseSeconds: number;
+}
+
+function booleanSetting(name: string, value: string): boolean {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(`${name} must be true or false`);
+}
+
+function integerSetting(name: string, value: string, minimum: number, maximum: number): number {
+  const parsed = /^\d+$/u.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isInteger(parsed) || parsed < minimum || parsed > maximum) {
+    throw new Error(`${name} must be an integer from ${minimum} to ${maximum}`);
+  }
+  return parsed;
+}
+
+function enumSetting<T extends string>(name: string, value: string, allowed: readonly T[]): T {
+  if (!allowed.includes(value as T)) {
+    throw new Error(`${name} must be one of: ${allowed.join(", ")}`);
+  }
+  return value as T;
+}
+
+export function getConfig(env: Env): AppConfig {
+  const source = new URL(env.SOURCE_URL);
+  if (source.protocol !== "https:") throw new Error("SOURCE_URL must use HTTPS");
+  const telegramUpdateMode = enumSetting(
+    "TELEGRAM_UPDATE_MODE",
+    env.TELEGRAM_UPDATE_MODE,
+    ["edit_only", "important_events", "all_events"] as const,
+  );
+  if (telegramUpdateMode !== "edit_only") {
+    throw new Error(`TELEGRAM_UPDATE_MODE=${telegramUpdateMode} is reserved but not implemented in v1`);
+  }
+  return {
+    environment: env.ENVIRONMENT,
+    sourceUrl: source.toString(),
+    crawlMaxPages: integerSetting("CRAWL_MAX_PAGES", env.CRAWL_MAX_PAGES, 1, 20),
+    crawlTimeoutMs: integerSetting("CRAWL_TIMEOUT_MS", env.CRAWL_TIMEOUT_MS, 1_000, 60_000),
+    crawlMaxHtmlBytes: integerSetting("CRAWL_MAX_HTML_BYTES", env.CRAWL_MAX_HTML_BYTES, 16_384, 5_242_880),
+    missingThreshold: integerSetting("MISSING_THRESHOLD", env.MISSING_THRESHOLD, 2, 20),
+    telegramEnabled: booleanSetting("TELEGRAM_ENABLED", env.TELEGRAM_ENABLED),
+    telegramUpdateMode,
+    telegramMaxAttempts: integerSetting("TELEGRAM_MAX_ATTEMPTS", env.TELEGRAM_MAX_ATTEMPTS, 1, 10),
+    publicLocationPrecision: enumSetting(
+      "PUBLIC_LOCATION_PRECISION",
+      env.PUBLIC_LOCATION_PRECISION,
+      ["FULL", "ROAD", "DISTRICT"] as const,
+    ),
+    healthMaxCrawlAgeMinutes: integerSetting(
+      "HEALTH_MAX_CRAWL_AGE_MINUTES",
+      env.HEALTH_MAX_CRAWL_AGE_MINUTES,
+      2,
+      120,
+    ),
+    crawlerLeaseSeconds: integerSetting("CRAWLER_LEASE_SECONDS", env.CRAWLER_LEASE_SECONDS, 30, 600),
+  };
+}

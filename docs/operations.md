@@ -1,0 +1,99 @@
+# 上線前操作與可靠性手冊
+
+本文件描述 staging／production 維運流程。Repository 的一般測試與 CI 不會建立或變更任何 remote Cloudflare 或 Telegram 資源；所有遠端 migration、secret 與 deployment 都必須由維運者明確執行。
+
+目前部署基準為 `TELEGRAM_ENABLED=false`。停用時 reconciliation 不建立 outbox 工作，案件、events 與 crawler audit 仍正常保存；完整部署流程見 [`deployment.md`](deployment.md)。
+
+## Crawler lease
+
+`crawler_leases` 使用固定名稱 `scheduled-crawler`。claim 是 D1 `INSERT ... ON CONFLICT ... WHERE expires_at <= ? RETURNING`，同一時間只有一個 owner token 成功。owner token 由 Web Crypto `crypto.randomUUID()` 產生。
+
+- 預設 lease 為 `CRAWLER_LEASE_SECONDS=120`。
+- fetch/parse 後若 lease 剩餘時間已進入集中設定的續租門檻，crawler 只允許目前 owner token 原子延長 expiry；過期或已被接管的 owner 無法續租。
+- 重疊 Cron 建立 `crawler_runs.outcome=SKIPPED`、`skipped_reason=LEASE_HELD`，但不 fetch、不更新 cases/events/missing streak/outbox。
+- reconciliation D1 batch 的第一個 statement 是 owner/expiry fence；若執行期間 lease 過期或被接管，整個 batch rollback。
+- 正常或異常結束都在 `finally` 嘗試 release；DELETE 同時比對 lock name 與 owner token，舊 owner 無法刪除新 owner 的 lease。
+- 如果 Worker 因 CPU/平台中止而來不及執行 `catch/finally`，下一個成功取得 lease 的 owner 會先把先前殘留的 `RUNNING` audit rows 關閉為 `FAILED`，並標記 `error_type=AbandonedCrawlerRun`。這不會修改案件、events、missing streak 或 outbox。
+- `/health` 只有在最新 `RUNNING` 尚未超過 crawler lease 時回報 `crawl_in_progress`；超過 lease 的舊紀錄改回報 `crawler_run_stalled`，避免把已停止的程序顯示成持續執行中。
+
+lease 應長於正常 p99 crawler 時間，但不應長到故障後無法及時接管。若 staging 觀察到正常執行接近 120 秒，先調查來源延遲與 D1 statement 數，再決定是否調整。
+
+2026-09-19 production 診斷曾觀察到連續 `AbandonedCrawlerRun`、最新成功輪次停在 18:38（Asia/Taipei），但同時 opt-in live probe 可在 1 秒內抓完 3 頁，D1 單次查詢 latency 亦低。Workers invocation errors 與未執行 catch/finally 的孤兒 row 指向平台中止；同時 `recoverAbandonedRuns` 因缺少 `(outcome, started_at)` index 累積超過一百萬 rows read。修正包含 guarded fragment parsing、crawler-run indexes、條件式 lease 續租、unchanged case 最小更新與 geocode cache 預先排除。部署後仍應以 Workers outcome/log 驗證是否還有 `exceededCpu`，不能只靠 lease 時間判斷已修復。
+
+2026-09-22 由 Cloudflare Observability 明確觀察到一分鐘 Cron 的 `outcome=exceededCpu`（失敗樣本約 18 ms CPU），同時間 live source probe 仍可完整抓取來源頁面，排除來源不可達與 Parser Guard 失效。`1.2.2` 將 production `CRAWL_MAX_PAGES` 收斂為 3、直接以官方 `rwd-table` marker 定位案件片段、預先編譯 hot-path attribute regex，並用單次迭代取代遞迴／重複配置；本機三頁冷解析由約 18 ms 降至約 9 ms。部署後已連續成功並正常釋放 lease，但 Workers Free 的 10 ms CPU 上限仍是已知風險，必須持續以 Observability outcome 驗證。
+
+## 背景地址定位
+
+Dashboard 不直接呼叫 Nominatim。每次成功 crawler 後，scheduled handler 會把仍在進行中的公開位置 query 寫入 `geocode_cache`，並處理最多 5 筆：
+
+- query 先經 `PUBLIC_LOCATION_PRECISION`，避免座標精度高於公開地址政策。
+- 公開道路 query 回傳無結果時，會排入同一行政區 fallback；API 以 `coordinate_precision=DISTRICT` 標示，不能當成道路精確座標。
+- 每次 claim 使用 Web Crypto owner token 與 30 秒 expiry；過期的 `PROCESSING` 可被下一輪接管，舊 owner 無法完成新 owner 的工作。
+- 請求間隔至少 1.1 秒，具有 8 秒 timeout、64 KiB response limit、可辨識 User-Agent/Referer 與臺中範圍驗證。
+- 成功、找不到與失敗都快取；暫時錯誤 exponential backoff，最多 4 次後標記 `FAILED`。
+- enqueue 前會批次讀取既有 cache key，只對新 query 建立工作，避免每分鐘對已存在地址進行無效寫入。
+- Geocoder 故障不會回滾已成功的案件 crawl，也不會把無座標案件丟棄。
+
+Structured log `event=background_geocoding` 會輸出 queued/processed/found/notFound/retried/failed counts，不包含完整地址。
+
+## Outbox linkage、合併與順序
+
+- `case_events.event_key` 只作同一 D1 batch 內的穩定連結。
+- `notification_outbox.case_event_id` 指向 primary event。
+- `notification_outbox_events` 保存該工作涉及的全部 event IDs；payload 的 `eventIds` 提供等效 audit metadata。
+- 同一案件尚未 claim 的多個 EDIT 透過唯一 `work_key=edit:<case_id>` 合併，但不刪除任何 `case_events`。
+- EDIT formatter 永遠讀取 cases 最新狀態，所以實際 Telegram edit 使用最新快照。
+- SEND 未成功時，EDIT 會回到 PENDING 並記錄 deferred 原因。SEND 若為 FAILED，EDIT 會等待人工處理。
+- 每次 outbox claim 有獨立 owner token；成功、失敗與 case Telegram reference 更新都會核對 owner。lease 過期後可接管，舊 processor 無法覆寫新 owner 的 D1 結果。
+
+Telegram 已收到請求、但 Worker 在持久化結果前中斷時，仍無法保證外部 exactly-once；這是 Telegram API 與 D1 之間的 failure boundary。
+
+## FAILED outbox 人工恢復
+
+專案刻意不提供未認證的管理 API。可信任的維運程式可使用：
+
+```ts
+import { listFailedOutbox, requeueFailedOutbox } from "./src/telegram/operations";
+
+const failed = await listFailedOutbox(env.DB, 50);
+await requeueFailedOutbox(env.DB, 123);
+```
+
+`listFailedOutbox` 只輸出 `id`、`case_id`、`action`、`attempts`、經 token redaction 的 `last_error`、`created_at`。`requeueFailedOutbox`：
+
+1. 只接受明確指定的正整數 ID，且該 row 必須仍為 FAILED。
+2. EDIT 必須已有 chat/message ID；SEND 若已有 message reference 則拒絕，以降低重複發送風險。
+3. 若已有相同 active work key 則拒絕，不會蓋掉 PENDING/PROCESSING 工作。
+4. 將先前 attempts/error 寫入 `notification_outbox_manual_retries`。
+5. attempts 明確歸零、立即改為 PENDING，並增加 `requeued_count`。
+
+沒有「重試全部 FAILED」操作。正式 staging 若需要命令列介面，應以有身分驗證、逐 ID 確認的維運入口包裝上述函式，而不是直接公開 HTTP endpoint。
+
+## Structured logs 與建議告警
+
+Scheduled handler 只輸出 JSON，不輸出完整地址或 Telegram token。Crawler log 包含 `run_id`、`parser_version`、`duration_ms`、page/row/EMS-subset counts、unknown status count、new/updated counts 與 `skipped_due_to_lease`；正式 reconciliation 使用完整 `row_count` 的全部案類，`ems_count` 只用於診斷來源組成。Geocoding log 包含 queued/processed/found/notFound/retried/failed counts；Outbox log 包含 processed/sent/retried/failed/deferred/lease-lost counts。
+
+建議 staging 告警條件：
+
+- 超過 `HEALTH_MAX_CRAWL_AGE_MINUTES` 沒有成功 crawl。
+- 最新非 SKIPPED crawl 為 FAILED。
+- `error_type=ParserStructureError`。
+- 原本持續有資料時 `row_count` 異常降為 0。
+- `unknown_statuses > 0`。
+- FAILED outbox > 0。
+- pending outbox 持續增加，或頻繁出現 `lease_lost`。
+- crawler duration 接近 lease 時間，或 `LEASE_HELD` 異常持續。
+- `background_geocoding.failed > 0` 或 `geocode_cache` 的 PENDING/FAILED 持續增加。
+- Cloudflare Workers invocation outcome 為 `exceededCpu`。Parser 只對受 Guard 保護的案件清單片段執行小型 strict tokenizer，不載入通用 DOM parser；若仍發生 CPU 超限，應先檢查來源 HTML 大小、結構變化與 Worker CPU 設定，不應單純延長 crawler lease。
+
+## Staging 前驗收
+
+1. 執行 `pnpm install --frozen-lockfile`、`pnpm test`、`pnpm typecheck`、fresh/upgrade migration tests 與 `pnpm source:probe`。
+2. 執行 `wrangler deploy --dry-run`；不得把 placeholder D1 ID 當成可部署設定。
+3. 另建 staging D1，先備份，再套用 migrations；確認 migration list 與 tables/indexes。
+4. 使用獨立 staging Telegram bot/channel，透過 Wrangler secrets 設定；先以人工 fixture 驗證 SEND、EDIT、retry、FAILED/requeue。
+5. 設定 staging 的 `PUBLIC_LOCATION_PRECISION`，公開前完成隱私審查。
+6. 觀察至少一段尖峰時間的 page/row count、動態分頁、UNKNOWN 狀態、crawler duration、outbox backlog。
+7. 確認 log/alert、runbook、rollback 與值班責任後，才另行授權 production deploy。
+
+部署前建立 remote resource、上傳 secret、套用 remote migration 與 deploy 都是外部狀態變更，必須另外明確執行；本階段不做。

@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { env } from "cloudflare:workers";
+import normalHtml from "./fixtures/caselist-normal.html?raw";
+import invalidHtml from "./fixtures/caselist-invalid.html?raw";
+import paginationHtml from "./fixtures/caselist-pagination.html?raw";
+import officialPaginationHtml from "./fixtures/caselist-pagination-official.html?raw";
+import { getConfig } from "../src/config";
+import { runCrawler } from "../src/crawler/run";
+import { reconcileCases } from "../src/cases/reconcile";
+import type { CaseObservation } from "../src/crawler/types";
+
+const base: CaseObservation = {
+  acceptedAt: "2026-09-16T07:05:45.000Z",
+  caseClass: "緊急救護",
+  caseType: "急病",
+  district: "豐原區",
+  locationRaw: "豐原區中正路737巷55弄",
+  locationNormalized: "豐原區中正路737巷55弄",
+  dispatchUnits: ["葫蘆墩高級救護隊"],
+  rawStatus: "已出動",
+  normalizedStatus: "DISPATCHED",
+  sourceCaseId: null,
+};
+
+function htmlResponse(html: string, headers: Record<string, string> = {}): Response {
+  return new Response(html, {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8", ...headers },
+  });
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("crawler orchestration", () => {
+  it("fetches, validates, normalizes, reconciles every case class, and completes crawler_runs", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(normalHtml)));
+    const result = await runCrawler(env.DB, getConfig(env), new Date());
+    expect(result).toMatchObject({ rowCount: 3, emsCount: 2, pageCount: 1, newCases: 3 });
+    expect(await env.DB.prepare("SELECT success, row_count, ems_count FROM crawler_runs").first())
+      .toMatchObject({ success: 1, row_count: 3, ems_count: 2 });
+    expect((await env.DB.prepare("SELECT COUNT(*) AS count FROM cases").first<{ count: number }>())?.count).toBe(3);
+    expect(await env.DB.prepare(`
+      SELECT case_type, dispatch_units_json, normalized_status FROM cases WHERE case_class = '火災'
+    `).first()).toMatchObject({
+      case_type: "雜草(含廢棄物、墓地)",
+      dispatch_units_json: '["梧棲分隊","沙鹿分隊"]',
+      normalized_status: "RETURNING",
+    });
+  });
+
+  it("records parser failure and does not advance missing streak or listing state", async () => {
+    await reconcileCases(env.DB, [base], "2026-09-16T07:05:50.000Z", { missingThreshold: 3 });
+    vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(invalidHtml)));
+    await expect(runCrawler(env.DB, getConfig(env), new Date("2026-09-16T07:06:00.000Z")))
+      .rejects.toThrow(/caselist container/u);
+    expect(await env.DB.prepare("SELECT success, error_message FROM crawler_runs").first())
+      .toMatchObject({ success: 0 });
+    expect(await env.DB.prepare("SELECT listing_state, missing_streak FROM cases").first())
+      .toMatchObject({ listing_state: "ACTIVE", missing_streak: 0 });
+  });
+
+  it("persists disaster-rescue cases and preserves an empty official status as UNKNOWN", async () => {
+    const rescueHtml = normalHtml
+      .replace("火災", "災害搶救")
+      .replace("雜草(含廢棄物、墓地)", "山域事故")
+      .replace(">返隊中</span>", "></span>");
+    vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(rescueHtml)));
+
+    await runCrawler(env.DB, getConfig(env), new Date());
+
+    expect(await env.DB.prepare(`
+      SELECT case_class, case_type, raw_status, normalized_status
+      FROM cases WHERE case_class = '災害搶救'
+    `).first()).toMatchObject({
+      case_class: "災害搶救",
+      case_type: "山域事故",
+      raw_status: "",
+      normalized_status: "UNKNOWN",
+    });
+  });
+
+  it("fails closed when reported pagination exceeds the configured maximum", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(paginationHtml)));
+    await expect(runCrawler(env.DB, { ...getConfig(env), crawlMaxPages: 2 }, new Date()))
+      .rejects.toThrow(/reports 3 pages/u);
+    expect(await env.DB.prepare("SELECT success FROM crawler_runs").first()).toMatchObject({ success: 0 });
+  });
+
+  it("fetches every observed official comma-tail page before reconciliation", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      return htmlResponse(url.includes(",,,,,,,,2") ? normalHtml : officialPaginationHtml);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runCrawler(env.DB, getConfig(env), new Date());
+
+    expect(result).toMatchObject({ pageCount: 2, rowCount: 3, emsCount: 2, newCases: 3 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("Parser=99,8,226,,,,,,,,2");
+  });
+
+  it("rejects source HTML larger than the configured maximum", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(normalHtml, { "Content-Length": "9999999" })));
+    await expect(runCrawler(env.DB, getConfig(env), new Date())).rejects.toThrow(/exceeds/u);
+  });
+});

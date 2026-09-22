@@ -1,0 +1,4 @@
+# Telegram is disabled by default. Only copy this file to .dev.vars when explicitly
+# testing Telegram with TELEGRAM_ENABLED=true. Never commit the real file.
+TELEGRAM_BOT_TOKEN=replace-with-local-test-token
+TELEGRAM_CHANNEL_ID=replace-with-channel-id

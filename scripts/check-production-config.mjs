@@ -1,0 +1,56 @@
+import { readFile } from "node:fs/promises";
+import process from "node:process";
+
+const configPath = process.argv[2] ?? "wrangler.production.jsonc";
+
+function fail(message) {
+  console.error(`Production config check failed: ${message}`);
+  process.exitCode = 1;
+}
+
+let config;
+try {
+  config = JSON.parse(await readFile(configPath, "utf8"));
+} catch (error) {
+  const detail = error instanceof Error ? error.message : String(error);
+  fail(`cannot read ${configPath}: ${detail}`);
+  process.exit();
+}
+
+const vars = config.vars ?? {};
+const databases = Array.isArray(config.d1_databases) ? config.d1_databases : [];
+const database = databases.find((candidate) => candidate?.binding === "DB");
+const databaseId = database?.database_id ?? "";
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+if (config.name !== "tcfd-tracker") fail("name must be tcfd-tracker");
+if (vars.ENVIRONMENT !== "production") fail("ENVIRONMENT must be production");
+if (vars.TELEGRAM_ENABLED !== "false") fail("TELEGRAM_ENABLED must remain false for this deployment phase");
+if (!['ROAD', 'DISTRICT'].includes(vars.PUBLIC_LOCATION_PRECISION)) {
+  fail("PUBLIC_LOCATION_PRECISION must be ROAD or DISTRICT for the public deployment baseline");
+}
+if (!database) fail("a D1 binding named DB is required");
+if (!uuidPattern.test(databaseId) || databaseId === "00000000-0000-0000-0000-000000000000") {
+  fail("replace the D1 database_id placeholder with the real production database UUID");
+}
+if (!database?.database_name || database.database_name === "tcfd-tracker-local") {
+  fail("use a dedicated production D1 database name");
+}
+if (!Array.isArray(config.triggers?.crons) || !config.triggers.crons.includes("* * * * *")) {
+  fail("the one-minute Cron Trigger is missing");
+}
+if (Object.hasOwn(vars, "TELEGRAM_BOT_TOKEN") || Object.hasOwn(vars, "TELEGRAM_CHANNEL_ID")) {
+  fail("Telegram credentials must never be stored in vars");
+}
+
+if (process.exitCode) process.exit();
+
+console.log(JSON.stringify({
+  status: "ready_for_dry_run",
+  worker: config.name,
+  environment: vars.ENVIRONMENT,
+  database: database.database_name,
+  telegram_enabled: false,
+  public_location_precision: vars.PUBLIC_LOCATION_PRECISION,
+  cron: config.triggers.crons,
+}));

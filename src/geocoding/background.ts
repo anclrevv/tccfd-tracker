@@ -1,0 +1,266 @@
+import type { AppConfig } from "../config";
+import {
+  D1_BIND_CHUNK_SIZE,
+  GEOCODE_BATCH_SIZE,
+  GEOCODE_LEASE_SECONDS,
+  GEOCODE_MAX_ATTEMPTS,
+  GEOCODE_MAX_RESPONSE_BYTES,
+  GEOCODE_MIN_INTERVAL_MS,
+  GEOCODE_RETRY_BASE_SECONDS,
+  GEOCODE_TIMEOUT_MS,
+} from "../config";
+import { geocodeQueryPlanForCase, type GeocodableCase } from "./query";
+
+const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+const USER_AGENT = "TCFD-Tracker/0.1 (+https://fd.hacandrew.net/)";
+
+interface GeocodeWork {
+  query: string;
+  attempts: number;
+}
+
+interface CachedGeocodeWork {
+  query: string;
+  status: string;
+}
+
+interface SeedResult {
+  queued: number;
+  fallbackByPrimary: Map<string, string>;
+}
+
+interface NominatimResult {
+  lat?: unknown;
+  lon?: unknown;
+}
+
+export interface GeocodeRunResult {
+  queued: number;
+  processed: number;
+  found: number;
+  notFound: number;
+  retried: number;
+  failed: number;
+}
+
+function retryAt(now: Date, attempts: number): string {
+  const seconds = Math.min(3_600, GEOCODE_RETRY_BASE_SECONDS * (2 ** Math.max(0, attempts - 1)));
+  return new Date(now.getTime() + seconds * 1_000).toISOString();
+}
+
+function safeError(error: unknown): string {
+  return (error instanceof Error ? error.message : "Unknown geocoding error").slice(0, 500);
+}
+
+async function readBoundedText(response: Response): Promise<string> {
+  const length = response.headers.get("Content-Length");
+  if (length !== null && Number(length) > GEOCODE_MAX_RESPONSE_BYTES) {
+    throw new Error("Geocoding response exceeds size limit");
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > GEOCODE_MAX_RESPONSE_BYTES) throw new Error("Geocoding response exceeds size limit");
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+async function requestCoordinates(query: string): Promise<{ latitude: number; longitude: number } | null> {
+  const params = new URLSearchParams({
+    format: "jsonv2",
+    limit: "1",
+    countrycodes: "tw",
+    addressdetails: "0",
+    viewbox: "120.45,24.45,121.50,23.95",
+    bounded: "0",
+    q: query,
+  });
+  const response = await fetch(`${NOMINATIM_URL}?${params.toString()}`, {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": USER_AGENT,
+      Referer: "https://fd.hacandrew.net/",
+    },
+    signal: AbortSignal.timeout(GEOCODE_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`Geocoding HTTP ${response.status}`);
+  const parsed: unknown = JSON.parse(await readBoundedText(response));
+  if (!Array.isArray(parsed)) throw new Error("Geocoding response is not an array");
+  const first = parsed[0] as NominatimResult | undefined;
+  if (!first) return null;
+  const latitude = Number(first.lat);
+  const longitude = Number(first.lon);
+  if (
+    !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+    latitude < 23.8 || latitude > 24.6 || longitude < 120.4 || longitude > 121.6
+  ) {
+    return null;
+  }
+  return { latitude, longitude };
+}
+
+async function insertPending(db: D1Database, queries: string[], now: string): Promise<number> {
+  const unique = [...new Set(queries)];
+  if (unique.length === 0) return 0;
+  const inserted = await db.batch(unique.map((query) => db.prepare(`
+    INSERT OR IGNORE INTO geocode_cache (query, status, created_at, updated_at)
+    VALUES (?, 'PENDING', ?, ?)
+  `).bind(query, now, now)));
+  return inserted.reduce((count, item) => count + (item.meta.changes ?? 0), 0);
+}
+
+async function seedPending(db: D1Database, config: AppConfig, now: string): Promise<SeedResult> {
+  const result = await db.prepare(`
+    SELECT DISTINCT location_raw, location_normalized, district
+    FROM cases
+    WHERE listing_state = 'ACTIVE' AND normalized_status != 'RETURNED'
+      AND COALESCE(location_normalized, location_raw, '') != ''
+    ORDER BY accepted_at DESC
+    LIMIT 100
+  `).all<GeocodableCase>();
+  const plans = result.results.map((row) => geocodeQueryPlanForCase(row, config));
+  const fallbackByPrimary = new Map<string, string>();
+  for (const plan of plans) {
+    if (plan.primary && plan.fallback) fallbackByPrimary.set(plan.primary, plan.fallback);
+  }
+  const queries = [...new Set(plans.flatMap((plan) => [plan.primary, plan.fallback])
+    .filter((value): value is string => Boolean(value)))];
+  if (queries.length === 0) return { queued: 0, fallbackByPrimary };
+  const existing = new Map<string, string>();
+  for (let index = 0; index < queries.length; index += D1_BIND_CHUNK_SIZE) {
+    const chunk = queries.slice(index, index + D1_BIND_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const cached = await db.prepare(`SELECT query, status FROM geocode_cache WHERE query IN (${placeholders})`)
+      .bind(...chunk).all<CachedGeocodeWork>();
+    for (const row of cached.results) existing.set(row.query, row.status);
+  }
+  const missing: string[] = [];
+  for (const plan of plans) {
+    if (!plan.primary) continue;
+    const primaryStatus = existing.get(plan.primary);
+    if (!primaryStatus) {
+      missing.push(plan.primary);
+    } else if (primaryStatus === "NOT_FOUND" && plan.fallback && !existing.has(plan.fallback)) {
+      missing.push(plan.fallback);
+    }
+  }
+  return { queued: await insertPending(db, missing, now), fallbackByPrimary };
+}
+
+async function claimNext(db: D1Database, owner: string, now: Date): Promise<GeocodeWork | null> {
+  const nowIso = now.toISOString();
+  const candidate = await db.prepare(`
+    SELECT query, attempts FROM geocode_cache
+    WHERE (
+      (status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR
+      (status = 'PROCESSING' AND lease_expires_at <= ?)
+    ) AND attempts < ?
+    ORDER BY updated_at ASC, query ASC
+    LIMIT 1
+  `).bind(nowIso, nowIso, GEOCODE_MAX_ATTEMPTS).first<GeocodeWork>();
+  if (!candidate) return null;
+  const expiresAt = new Date(now.getTime() + GEOCODE_LEASE_SECONDS * 1_000).toISOString();
+  const claimed = await db.prepare(`
+    UPDATE geocode_cache SET
+      status = 'PROCESSING', lease_owner = ?, lease_expires_at = ?, updated_at = ?
+    WHERE query = ? AND (
+      (status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR
+      (status = 'PROCESSING' AND lease_expires_at <= ?)
+    ) AND attempts < ?
+  `).bind(owner, expiresAt, nowIso, candidate.query, nowIso, nowIso, GEOCODE_MAX_ATTEMPTS).run();
+  return (claimed.meta.changes ?? 0) === 1 ? candidate : null;
+}
+
+async function complete(
+  db: D1Database,
+  owner: string,
+  work: GeocodeWork,
+  coordinates: { latitude: number; longitude: number } | null,
+  now: Date,
+): Promise<void> {
+  const nowIso = now.toISOString();
+  await db.prepare(`
+    UPDATE geocode_cache SET
+      latitude = ?, longitude = ?, status = ?, attempts = attempts + 1,
+      next_attempt_at = NULL, lease_owner = NULL, lease_expires_at = NULL,
+      last_error = NULL, geocoded_at = ?, updated_at = ?
+    WHERE query = ? AND status = 'PROCESSING' AND lease_owner = ?
+  `).bind(
+    coordinates?.latitude ?? null,
+    coordinates?.longitude ?? null,
+    coordinates ? "FOUND" : "NOT_FOUND",
+    nowIso,
+    nowIso,
+    work.query,
+    owner,
+  ).run();
+}
+
+async function fail(db: D1Database, owner: string, work: GeocodeWork, error: unknown, now: Date): Promise<"retried" | "failed"> {
+  const attempts = work.attempts + 1;
+  const terminal = attempts >= GEOCODE_MAX_ATTEMPTS;
+  const nowIso = now.toISOString();
+  await db.prepare(`
+    UPDATE geocode_cache SET
+      status = ?, attempts = ?, next_attempt_at = ?, lease_owner = NULL,
+      lease_expires_at = NULL, last_error = ?, updated_at = ?
+    WHERE query = ? AND status = 'PROCESSING' AND lease_owner = ?
+  `).bind(
+    terminal ? "FAILED" : "PENDING",
+    attempts,
+    terminal ? null : retryAt(now, attempts),
+    safeError(error),
+    nowIso,
+    work.query,
+    owner,
+  ).run();
+  return terminal ? "failed" : "retried";
+}
+
+export async function processBackgroundGeocoding(
+  db: D1Database,
+  config: AppConfig,
+  now = new Date(),
+): Promise<GeocodeRunResult> {
+  const result: GeocodeRunResult = { queued: 0, processed: 0, found: 0, notFound: 0, retried: 0, failed: 0 };
+  const seeded = await seedPending(db, config, now.toISOString());
+  result.queued = seeded.queued;
+  const owner = crypto.randomUUID();
+  for (let index = 0; index < GEOCODE_BATCH_SIZE; index += 1) {
+    const work = await claimNext(db, owner, new Date());
+    if (!work) break;
+    if (index > 0) await new Promise((resolve) => setTimeout(resolve, GEOCODE_MIN_INTERVAL_MS));
+    result.processed += 1;
+    try {
+      const coordinates = await requestCoordinates(work.query);
+      await complete(db, owner, work, coordinates, new Date());
+      if (coordinates) result.found += 1;
+      else {
+        result.notFound += 1;
+        const fallback = seeded.fallbackByPrimary.get(work.query);
+        if (fallback) result.queued += await insertPending(db, [fallback], new Date().toISOString());
+      }
+    } catch (error) {
+      const outcome = await fail(db, owner, work, error, new Date());
+      result[outcome] += 1;
+    }
+  }
+  return result;
+}

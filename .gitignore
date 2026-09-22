@@ -1,0 +1,16 @@
+node_modules/
+.pnpm-store/
+.wrangler/
+dist/
+coverage/
+*.tsbuildinfo
+.idea/
+.vscode/
+.dev.vars
+.env
+.env.*
+!.env.example
+wrangler.production.jsonc
+worker-configuration.d.ts.tmp
+*.log
+.DS_Store

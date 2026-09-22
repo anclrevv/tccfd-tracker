@@ -1,0 +1,139 @@
+import { routeApi } from "./api/router";
+import { getConfig } from "./config";
+import { SourceFetchError } from "./crawler/fetch";
+import { PARSER_VERSION } from "./crawler/parser";
+import { runCrawler } from "./crawler/run";
+import { routeDashboard } from "./dashboard/page";
+import { processBackgroundGeocoding } from "./geocoding/background";
+import { processNotificationOutbox } from "./telegram/outbox";
+
+function safeLogError(error: unknown, secret?: string): string {
+  let message = error instanceof Error ? error.message : "Unknown error";
+  if (secret) message = message.replaceAll(secret, "[REDACTED]");
+  return message.replace(/bot\d+:[A-Za-z0-9_-]+/gu, "bot[REDACTED]").slice(0, 1_000);
+}
+
+async function scheduledRun(env: Env): Promise<void> {
+  const scheduledStartedAt = Date.now();
+  const config = getConfig(env);
+  let crawlerError: unknown = null;
+  let outboxError: unknown = null;
+  let crawlerCompleted = false;
+  try {
+    const result = await runCrawler(env.DB, config);
+    crawlerCompleted = result.outcome === "COMPLETED";
+    console.log(JSON.stringify({
+      event: "crawler_run",
+      outcome: result.outcome,
+      run_id: result.runId,
+      parser_version: result.parserVersion,
+      duration_ms: result.durationMs,
+      page_count: result.pageCount,
+      row_count: result.rowCount,
+      ems_count: result.emsCount,
+      unknown_statuses: result.unknownStatusCount,
+      new_cases: result.newCases,
+      updated_cases: result.updatedCases,
+      skipped_due_to_lease: result.skippedDueToLease,
+    }));
+  } catch (error) {
+    crawlerError = error;
+    console.error(JSON.stringify({
+      event: "crawler_run",
+      outcome: "FAILED",
+      run_id: null,
+      parser_version: PARSER_VERSION,
+      duration_ms: Math.max(0, Date.now() - scheduledStartedAt),
+      page_count: null,
+      row_count: null,
+      ems_count: null,
+      new_cases: 0,
+      updated_cases: 0,
+      skipped_due_to_lease: false,
+      error_type: error instanceof Error ? error.name : "UnknownError",
+      error_kind: error instanceof SourceFetchError ? error.kind : null,
+      error: safeLogError(error, env.TELEGRAM_BOT_TOKEN),
+    }));
+  }
+
+  if (crawlerCompleted) {
+    try {
+      const result = await processBackgroundGeocoding(env.DB, config);
+      console.log(JSON.stringify({ event: "background_geocoding", outcome: "COMPLETED", ...result }));
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: "background_geocoding",
+        outcome: "FAILED",
+        error_type: error instanceof Error ? error.name : "UnknownError",
+        error: safeLogError(error),
+      }));
+    }
+  }
+
+  if (config.telegramEnabled && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHANNEL_ID) {
+    try {
+      const result = await processNotificationOutbox(env.DB, {
+        botToken: env.TELEGRAM_BOT_TOKEN,
+        channelId: env.TELEGRAM_CHANNEL_ID,
+        maxAttempts: config.telegramMaxAttempts,
+      });
+      console.log(JSON.stringify({
+        event: "notification_outbox",
+        processed: result.processed,
+        sent: result.sent,
+        retried: result.retried,
+        failed: result.failed,
+        deferred: result.deferred,
+        lease_lost: result.leaseLost,
+      }));
+    } catch (error) {
+      outboxError = error;
+      console.error(JSON.stringify({
+        event: "notification_outbox",
+        outcome: "FAILED",
+        error_type: error instanceof Error ? error.name : "UnknownError",
+        error: safeLogError(error, env.TELEGRAM_BOT_TOKEN),
+      }));
+    }
+  } else if (!config.telegramEnabled) {
+    console.log(JSON.stringify({ event: "notification_outbox", outcome: "SKIPPED", reason: "disabled" }));
+  } else {
+    const configurationError = new Error(
+      "Telegram is enabled but TELEGRAM_BOT_TOKEN or TELEGRAM_CHANNEL_ID is missing",
+    );
+    outboxError = configurationError;
+    console.error(JSON.stringify({
+      event: "notification_outbox",
+      outcome: "FAILED",
+      error_type: "TelegramConfigurationError",
+      error: configurationError.message,
+    }));
+  }
+
+  if (crawlerError) throw crawlerError;
+  if (outboxError) throw outboxError;
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      const dashboard = routeDashboard(request);
+      if (dashboard) return dashboard;
+      return await routeApi(request, env.DB, getConfig(env));
+    } catch (error) {
+      console.error(JSON.stringify({
+        message: "API request failed",
+        path: new URL(request.url).pathname,
+        error: safeLogError(error, env.TELEGRAM_BOT_TOKEN),
+      }));
+      return Response.json({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } }, {
+        status: 500,
+        headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+      });
+    }
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    await scheduledRun(env);
+  },
+} satisfies ExportedHandler<Env>;

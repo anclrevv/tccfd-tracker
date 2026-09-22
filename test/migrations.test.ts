@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import { env } from "cloudflare:workers";
+import { applyD1Migrations, reset } from "cloudflare:test";
+
+async function tableNames(): Promise<string[]> {
+  const rows = await env.DB.prepare(`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name
+  `).all<{ name: string }>();
+  return rows.results.map((row) => row.name);
+}
+
+describe("D1 migrations", () => {
+  it("creates the reliability schema from a fresh database", async () => {
+    expect(await tableNames()).toEqual(expect.arrayContaining([
+      "cases", "case_events", "crawler_leases", "crawler_runs",
+      "geocode_cache", "notification_outbox", "notification_outbox_events", "notification_outbox_manual_retries",
+    ]));
+    const outboxColumns = await env.DB.prepare("PRAGMA table_info(notification_outbox)")
+      .all<{ name: string }>();
+    expect(outboxColumns.results.map((column) => column.name)).toEqual(expect.arrayContaining([
+      "work_key", "event_count", "requeued_count", "last_requeued_at", "lease_owner",
+    ]));
+    const indexes = await env.DB.prepare(`
+      SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name
+    `).all<{ name: string }>();
+    expect(indexes.results.map((row) => row.name)).toEqual(expect.arrayContaining([
+      "idx_case_events_event_key", "idx_notification_outbox_case_order",
+      "idx_notification_outbox_events_event", "idx_notification_outbox_work_key",
+      "idx_geocode_cache_work", "idx_crawler_runs_outcome_started_at",
+      "idx_crawler_runs_success_id", "idx_cases_active_status_accepted_at",
+      "idx_cases_synthetic_candidate",
+      "idx_case_events_observed_at_event_type",
+    ]));
+  });
+
+  it("upgrades a populated 0002 database with an empty background geocode cache", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 2));
+    const at = "2026-09-16T07:00:00.000Z";
+    await env.DB.prepare(`
+      INSERT INTO cases (
+        id, source_key, accepted_at, case_class, location_raw, location_normalized,
+        dispatch_units_json, normalized_status, first_seen_at, last_seen_at, created_at, updated_at
+      ) VALUES ('case-1', 'source-1', ?, '緊急救護', '豐原區中正路', '豐原區中正路',
+        '[]', 'DISPATCHED', ?, ?, ?, ?)
+    `).bind(at, at, at, at, at).run();
+
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[2]!]);
+
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM cases").first()).toMatchObject({ count: 1 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM geocode_cache").first()).toMatchObject({ count: 0 });
+  });
+
+  it("upgrades a populated 0001 database without losing history", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[0]!]);
+    const at = "2026-09-16T07:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`
+        INSERT INTO cases (
+          id, source_key, accepted_at, case_class, dispatch_units_json, normalized_status,
+          first_seen_at, last_seen_at, created_at, updated_at
+        ) VALUES ('case-1', 'source-1', ?, '緊急救護', '[]', 'DISPATCHED', ?, ?, ?, ?)
+      `).bind(at, at, at, at, at),
+      env.DB.prepare(`
+        INSERT INTO case_events (case_id, event_type, observed_at, created_at)
+        VALUES ('case-1', 'CASE_CREATED', ?, ?)
+      `).bind(at, at),
+      env.DB.prepare(`
+        INSERT INTO crawler_runs (started_at, finished_at, success, parser_version, created_at)
+        VALUES (?, ?, 1, '1.0.0', ?)
+      `).bind(at, at, at),
+    ]);
+    const event = await env.DB.prepare("SELECT id FROM case_events").first<{ id: number }>();
+    if (!event) throw new Error("event not seeded");
+    await env.DB.prepare(`
+      INSERT INTO notification_outbox (
+        case_id, case_event_id, action, payload_json, status, attempts, created_at
+      ) VALUES ('case-1', ?, 'SEND', '{}', 'SENT', 1, ?)
+    `).bind(event.id, at).run();
+
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[1]!]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM case_events").first()).toMatchObject({ count: 1 });
+    expect(await env.DB.prepare("SELECT outcome FROM crawler_runs").first()).toMatchObject({ outcome: "COMPLETED" });
+    expect(await env.DB.prepare("SELECT event_count FROM notification_outbox").first()).toMatchObject({ event_count: 1 });
+    expect(await env.DB.prepare(`
+      SELECT outbox_id, case_event_id FROM notification_outbox_events
+    `).first()).toMatchObject({ outbox_id: 1, case_event_id: event.id });
+  });
+
+  it("upgrades a populated 0003 database with query indexes and no data loss", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 3));
+    const at = "2026-09-16T07:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`
+        INSERT INTO cases (
+          id, source_key, accepted_at, case_class, case_type, dispatch_units_json,
+          normalized_status, first_seen_at, last_seen_at, created_at, updated_at
+        ) VALUES ('case-1', 'source-1', ?, '緊急救護', '急病', '[]',
+          'DISPATCHED', ?, ?, ?, ?)
+      `).bind(at, at, at, at, at),
+      env.DB.prepare(`
+        INSERT INTO crawler_runs (started_at, success, parser_version, created_at, outcome)
+        VALUES (?, 0, '1.1.0', ?, 'RUNNING')
+      `).bind(at, at),
+    ]);
+
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[3]!]);
+
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM cases").first()).toMatchObject({ count: 1 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM crawler_runs").first()).toMatchObject({ count: 1 });
+    const plan = await env.DB.prepare(`
+      EXPLAIN QUERY PLAN SELECT id FROM crawler_runs
+      WHERE outcome = 'RUNNING' AND started_at < ?
+    `).bind("2026-09-16T08:00:00.000Z").all<{ detail: string }>();
+    expect(plan.results.some((row) => row.detail.includes("idx_crawler_runs_outcome_started_at"))).toBe(true);
+  });
+
+  it("upgrades a populated 0004 database with an indexed analytics event range", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 4));
+    const at = "2026-09-16T07:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`
+        INSERT INTO cases (
+          id, source_key, accepted_at, case_class, dispatch_units_json, normalized_status,
+          first_seen_at, last_seen_at, created_at, updated_at
+        ) VALUES ('case-analytics', 'source-analytics', ?, '火災', '[]', 'UNKNOWN', ?, ?, ?, ?)
+      `).bind(at, at, at, at, at),
+      env.DB.prepare(`
+        INSERT INTO case_events (case_id, event_type, observed_at, created_at)
+        VALUES ('case-analytics', 'CASE_CREATED', ?, ?)
+      `).bind(at, at),
+    ]);
+
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[4]!]);
+
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM case_events").first()).toMatchObject({ count: 1 });
+    const plan = await env.DB.prepare(`
+      EXPLAIN QUERY PLAN SELECT event_type, COUNT(*) FROM case_events
+      WHERE observed_at >= ? AND observed_at < ? GROUP BY event_type
+    `).bind("2026-09-16T00:00:00.000Z", "2026-09-17T00:00:00.000Z").all<{ detail: string }>();
+    expect(plan.results.some((row) => row.detail.includes("idx_case_events_observed_at_event_type"))).toBe(true);
+  });
+});

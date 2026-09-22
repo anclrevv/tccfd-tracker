@@ -1,0 +1,30 @@
+{
+  "name": "tcfd-tracker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "臺中市消防即時災情追蹤與分析系統",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "wrangler dev --local --test-scheduled",
+    "typecheck": "wrangler types --check && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:live-source": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts",
+    "source:probe": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts --reporter=verbose",
+    "db:migrate:local": "wrangler d1 migrations apply tcfd-tracker-local --local",
+    "db:query:local": "wrangler d1 execute tcfd-tracker-local --local --command \"SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name\"",
+    "check": "pnpm typecheck && pnpm test && wrangler deploy --dry-run",
+    "deploy:check": "node scripts/check-production-config.mjs && wrangler deploy --config wrangler.production.jsonc --dry-run"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.1.10",
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11",
+    "wrangler": "^4.132.0"
+  },
+  "packageManager": "pnpm@11.19.0"
+}

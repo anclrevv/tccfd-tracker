@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tcfd-tracker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "ENVIRONMENT": "development",
+    "SOURCE_URL": "https://www.fire.taichung.gov.tw/caselist/index.asp?Parser=99,8,226",
+    "CRAWL_MAX_PAGES": "3",
+    "CRAWL_TIMEOUT_MS": "15000",
+    "CRAWL_MAX_HTML_BYTES": "1048576",
+    "MISSING_THRESHOLD": "3",
+    "TELEGRAM_ENABLED": "false",
+    "TELEGRAM_UPDATE_MODE": "edit_only",
+    "TELEGRAM_MAX_ATTEMPTS": "5",
+    "PUBLIC_LOCATION_PRECISION": "FULL",
+    "HEALTH_MAX_CRAWL_AGE_MINUTES": "5",
+    "CRAWLER_LEASE_SECONDS": "120"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tcfd-tracker-local",
+      // Local-only placeholder. Replace after explicitly creating the production D1 database.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  }
+}

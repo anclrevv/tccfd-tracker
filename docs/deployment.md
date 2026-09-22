@@ -1,0 +1,91 @@
+# 部署準備（Telegram 暫緩）
+
+本階段的 production baseline 會部署 Worker、Dashboard、REST API、每分鐘 Cron 與 D1 ingestion，但明確保持 `TELEGRAM_ENABLED=false`。不需要建立 Telegram Bot，也不要設定 Telegram secrets。
+
+## 安全語意
+
+- Telegram 停用時，crawler 仍保存 `cases`、`case_events`、`crawler_runs` 與 missing streak。
+- 停用期間不建立 `notification_outbox` 工作，因此不會形成永遠無法消化的 pending backlog。
+- 日後啟用時，不會自動補送所有停用期間的歷史案件。
+- 已存在但從未通知的案件，開啟 Telegram 後第一次觀察到新異動時會建立 `SEND`，而不是無 message ID 的 `EDIT`。
+- `TELEGRAM_ENABLED=true` 但缺少 bot token 或 channel ID 時，scheduled invocation 會明確失敗並留下安全 log。
+
+## 1. 建立 production config
+
+不要直接部署 repository 內含 local placeholder 的 `wrangler.jsonc`。
+
+```bash
+cp wrangler.production.example.jsonc wrangler.production.jsonc
+```
+
+`wrangler.production.jsonc` 已被 `.gitignore` 排除。將新建 production D1 回傳的 `database_id` 填入此檔；`database_name` 也必須和實際資源一致。第一階段保持：
+
+```json
+"TELEGRAM_ENABLED": "false",
+"PUBLIC_LOCATION_PRECISION": "ROAD"
+```
+
+若隱私評估要求更保守，可將位置精度改為 `DISTRICT`。
+
+## 2. 建立並遷移 D1
+
+下列是需要登入 Cloudflare 且會改變遠端狀態的命令，只有在正式授權部署時才執行：
+
+```bash
+wrangler d1 create tcfd-tracker-production
+wrangler d1 migrations apply tcfd-tracker-production --remote --config wrangler.production.jsonc
+```
+
+建立完成後，先檢查 migration 狀態與核心資料表：
+
+```bash
+wrangler d1 migrations list tcfd-tracker-production --remote --config wrangler.production.jsonc
+wrangler d1 execute tcfd-tracker-production --remote --config wrangler.production.jsonc \
+  --command "SELECT name FROM sqlite_master WHERE type IN ('table','index') ORDER BY name"
+```
+
+請優先使用固定的 database name 執行 migration，降低 binding 指錯資料庫的風險。
+
+## 3. 部署前驗證
+
+```bash
+pnpm install --frozen-lockfile
+pnpm test
+pnpm typecheck
+pnpm source:probe
+cp wrangler.production.example.jsonc wrangler.production.jsonc
+# 填入真正的 production D1 UUID 後：
+pnpm deploy:check
+```
+
+`pnpm deploy:check` 會拒絕 placeholder D1、local database name、`FULL` 公開地址、Telegram 被打開、缺少每分鐘 Cron，然後才執行 production config 的 Wrangler dry-run。它不會部署。
+
+## 4. 正式部署（需另行確認）
+
+完成 D1 remote migration 與上列驗證後，才執行：
+
+```bash
+wrangler deploy --config wrangler.production.jsonc
+```
+
+部署後需驗證：
+
+1. `/health` 在首次成功 Cron 前可能回傳 503；等一輪後應轉為 healthy。
+2. `/api/v1/system/status` 有成功的 `crawler_runs`。
+3. Dashboard 可載入 cases、summary 與經遮罩的位置。
+4. 下一輪 Cron 後 `geocode_cache` 開始出現 FOUND/NOT_FOUND，Dashboard 地圖直接使用 API `coordinates`，瀏覽器不呼叫 Nominatim。
+5. Workers Logs 出現 `crawler_run` 與 `background_geocoding`，而 notification log 是 `SKIPPED` / `disabled`。
+6. D1 `notification_outbox` 維持為零；Telegram 未發出任何請求。
+7. 觀察來源筆數、UNKNOWN status、ParserStructureError、Cron overlap、geocode backlog 與 D1 成長。
+
+若維運要求不使用 Wrangler 變更 production，可在本機只執行 `wrangler deploy --dry-run --minify --outdir <temporary-directory>` 產生單一 `index.js`，再於 Cloudflare Worker 編輯器貼入並使用 Preview 驗證；這個 dry-run 不連線或部署。Production D1 migration 則在 D1 Console 逐條執行 repository 中尚未套用的 migration，並立刻查詢 `sqlite_master` 驗證 index。最後按下 Worker Deploy 與執行 production D1 DDL 都是 production 外部狀態變更，必須在操作當下確認。不要把 local `wrangler.jsonc` 的 placeholder binding 或 development vars 覆蓋到既有 production 設定。
+
+`0004_query_optimization.sql` 與 `0005_analytics_indexes.sql` 只新增 indexes，沒有重寫或刪除資料；應先套用並確認 `idx_crawler_runs_outcome_started_at`、`idx_case_events_observed_at_event_type` 存在，再部署使用相同 schema 的 Worker code。
+
+## 5. Rollback
+
+程式版本可使用 Wrangler versions/rollback。D1 migration 不應靠部署 rollback 反向回復；套用 migration 前由 Wrangler 建立的備份與額外人工 export 應納入操作紀錄。若 crawler 行為異常，先停用 Cron 或 rollback Worker，再判斷 D1 資料修復，不要直接刪除案件歷史。
+
+## Telegram 日後啟用
+
+Telegram 是另一個獨立變更窗口。先建立測試 bot/channel、跑 SEND/EDIT/retry 測試，再以 Wrangler secret 設定 token 和 channel ID，最後才把 `TELEGRAM_ENABLED` 改為 `true`。不要把 token 或 channel ID 放入 config、命令列參數或 log。
