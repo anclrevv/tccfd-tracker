@@ -32,6 +32,8 @@ describe("source probe", () => {
       fetched_at: "2026-09-16T07:06:00.000Z",
       http_status: 200,
       page_count: 1,
+      source_page_count: 1,
+      listing_complete: true,
       row_count: 3,
       ems_count: 2,
       earliest_accepted_at: "2026-09-16T03:11:00.000Z",
@@ -44,7 +46,7 @@ describe("source probe", () => {
       headers: ["受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"],
       pagination_links: [],
       status_vocabulary: ["已出動", "已返隊", "返隊中"],
-      parser_version: "1.2.2",
+      parser_version: "1.3.0",
     });
     expect(report.html_byte_size).toBeGreaterThan(0);
     expect(report.structure_fingerprint).toMatch(/^[a-f0-9]{64}$/u);
@@ -133,6 +135,23 @@ describe("source probe", () => {
     vi.stubGlobal("fetch", sourceFetch);
     const report = await probeSource(config);
     expect(report).toMatchObject({ page_count: 3, row_count: 3, ems_count: 2 });
+    expect(sourceFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("reports a safe bounded crawl when the source has more pages than the CPU budget", async () => {
+    const page = emptyHtml.replace("</body>", `
+      <nav class="pagination">
+        <a href="?Parser=99,8,226&amp;page=1">1</a>
+        <a href="?Parser=99,8,226&amp;page=2">2</a>
+        <a href="?Parser=99,8,226&amp;page=3">3</a>
+        <a href="?Parser=99,8,226&amp;page=4">4</a>
+      </nav></body>`);
+    const sourceFetch = vi.fn(async () => htmlResponse(page));
+    vi.stubGlobal("fetch", sourceFetch);
+    const report = await probeSource({ ...config, crawlMaxPages: 3 });
+    expect(report).toMatchObject({
+      page_count: 3, source_page_count: 4, listing_complete: false,
+    });
     expect(sourceFetch).toHaveBeenCalledTimes(3);
   });
 

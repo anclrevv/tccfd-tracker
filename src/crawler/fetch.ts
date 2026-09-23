@@ -24,6 +24,8 @@ export type SourceFetchConfig = Pick<
 export interface FetchCaselistResult {
   observations: RawCaseObservation[];
   pageCount: number;
+  sourcePageCount: number;
+  listingComplete: boolean;
   httpStatus: number;
   sourceLastModifiedRaw: string | null;
   responseLastModified: string | null;
@@ -121,14 +123,7 @@ export async function fetchCaselist(config: SourceFetchConfig): Promise<FetchCas
   let headers: string[] = [];
   const paginationUrls = new Set<string>();
 
-  while (queue.length > 0) {
-    if (visited.size >= config.crawlMaxPages) {
-      throw new SourceFetchError(
-        `Pagination exceeded configured maximum of ${config.crawlMaxPages}`,
-        null,
-        "PAGINATION",
-      );
-    }
+  while (queue.length > 0 && visited.size < config.crawlMaxPages) {
     const next = queue.shift();
     if (!next || visited.has(next.number)) continue;
     visited.add(next.number);
@@ -137,13 +132,6 @@ export async function fetchCaselist(config: SourceFetchConfig): Promise<FetchCas
     htmlBytes += pageHtmlBytes;
     const page = parseCaselistPage(html, config.sourceUrl);
     declaredPageCount = Math.max(declaredPageCount, page.pageCount);
-    if (page.pageCount > config.crawlMaxPages) {
-      throw new SourceFetchError(
-        `Source reports ${page.pageCount} pages; configured maximum is ${config.crawlMaxPages}`,
-        response.status,
-        "PAGINATION",
-      );
-    }
     if (firstHttpStatus === 0) {
       firstHttpStatus = response.status;
       responseLastModified = response.headers.get("last-modified");
@@ -160,14 +148,22 @@ export async function fetchCaselist(config: SourceFetchConfig): Promise<FetchCas
       if (!safe) {
         throw new SourceFetchError("Source contains unsupported or unsafe pagination", response.status, "PAGINATION");
       }
-      if (!visited.has(safe.number) && !queue.some((queued) => queued.number === safe.number)) queue.push(safe);
+      // Page 1 tells us how many pages the source currently exposes. Keep
+      // validating every observed URL, but never enqueue work beyond the
+      // configured CPU/subrequest budget.
+      if (
+        safe.number <= config.crawlMaxPages &&
+        !visited.has(safe.number) &&
+        !queue.some((queued) => queued.number === safe.number)
+      ) queue.push(safe);
     }
   }
 
-  for (let page = 1; page <= declaredPageCount; page++) {
+  const requiredPageCount = Math.min(declaredPageCount, config.crawlMaxPages);
+  for (let page = 1; page <= requiredPageCount; page++) {
     if (!visited.has(page)) {
       throw new SourceFetchError(
-        `Incomplete source pagination: page ${page} of ${declaredPageCount} was not reachable`,
+        `Incomplete bounded source pagination: page ${page} of ${requiredPageCount} was not reachable`,
         firstHttpStatus,
         "PAGINATION",
       );
@@ -177,6 +173,8 @@ export async function fetchCaselist(config: SourceFetchConfig): Promise<FetchCas
   return {
     observations,
     pageCount: visited.size,
+    sourcePageCount: declaredPageCount,
+    listingComplete: declaredPageCount <= config.crawlMaxPages,
     httpStatus: firstHttpStatus,
     sourceLastModifiedRaw,
     responseLastModified,

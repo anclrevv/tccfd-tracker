@@ -20,6 +20,11 @@ describe("D1 migrations", () => {
     expect(outboxColumns.results.map((column) => column.name)).toEqual(expect.arrayContaining([
       "work_key", "event_count", "requeued_count", "last_requeued_at", "lease_owner",
     ]));
+    const crawlerRunColumns = await env.DB.prepare("PRAGMA table_info(crawler_runs)")
+      .all<{ name: string }>();
+    expect(crawlerRunColumns.results.map((column) => column.name)).toEqual(expect.arrayContaining([
+      "source_page_count", "listing_complete",
+    ]));
     const indexes = await env.DB.prepare(`
       SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name
     `).all<{ name: string }>();
@@ -142,5 +147,22 @@ describe("D1 migrations", () => {
       WHERE observed_at >= ? AND observed_at < ? GROUP BY event_type
     `).bind("2026-09-16T00:00:00.000Z", "2026-09-17T00:00:00.000Z").all<{ detail: string }>();
     expect(plan.results.some((row) => row.detail.includes("idx_case_events_observed_at_event_type"))).toBe(true);
+  });
+
+  it("upgrades existing crawler runs with complete-listing audit defaults", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 5));
+    const at = "2026-09-16T07:00:00.000Z";
+    await env.DB.prepare(`
+      INSERT INTO crawler_runs (
+        started_at, finished_at, success, page_count, parser_version, created_at, outcome
+      ) VALUES (?, ?, 1, 3, '1.2.2', ?, 'COMPLETED')
+    `).bind(at, at, at).run();
+
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[5]!]);
+
+    expect(await env.DB.prepare(`
+      SELECT source_page_count, listing_complete FROM crawler_runs
+    `).first()).toMatchObject({ source_page_count: 3, listing_complete: 1 });
   });
 });

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import normalHtml from "./fixtures/caselist-normal.html?raw";
 import invalidHtml from "./fixtures/caselist-invalid.html?raw";
-import paginationHtml from "./fixtures/caselist-pagination.html?raw";
 import officialPaginationHtml from "./fixtures/caselist-pagination-official.html?raw";
 import { getConfig } from "../src/config";
 import { runCrawler } from "../src/crawler/run";
@@ -79,11 +78,36 @@ describe("crawler orchestration", () => {
     });
   });
 
-  it("fails closed when reported pagination exceeds the configured maximum", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(paginationHtml)));
-    await expect(runCrawler(env.DB, { ...getConfig(env), crawlMaxPages: 2 }, new Date()))
-      .rejects.toThrow(/reports 3 pages/u);
-    expect(await env.DB.prepare("SELECT success FROM crawler_runs").first()).toMatchObject({ success: 0 });
+  it("ingests a bounded prefix without advancing missing state when the source reports more pages", async () => {
+    const fourPageHtml = normalHtml.replace("</body>", `
+      <nav class="pagination" aria-label="分頁">
+        <a href="?Parser=99,8,226&amp;page=1">1</a>
+        <a href="?Parser=99,8,226&amp;page=2">2</a>
+        <a href="?Parser=99,8,226&amp;page=3">3</a>
+        <a href="?Parser=99,8,226&amp;page=4">4</a>
+      </nav></body>`);
+    await reconcileCases(env.DB, [{
+      ...base,
+      acceptedAt: "2026-09-16T06:00:00.000Z",
+      district: "南屯區",
+      locationRaw: "南屯區測試路",
+      locationNormalized: "南屯區測試路",
+    }], "2026-09-16T07:00:00.000Z", { missingThreshold: 3 });
+    const fetchMock = vi.fn(async () => htmlResponse(fourPageHtml));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runCrawler(env.DB, { ...getConfig(env), crawlMaxPages: 2 }, new Date());
+
+    expect(result).toMatchObject({
+      outcome: "COMPLETED", pageCount: 2, sourcePageCount: 4, listingComplete: false,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(await env.DB.prepare(`
+      SELECT success, page_count, source_page_count, listing_complete FROM crawler_runs ORDER BY id DESC LIMIT 1
+    `).first()).toMatchObject({ success: 1, page_count: 2, source_page_count: 4, listing_complete: 0 });
+    expect(await env.DB.prepare(`
+      SELECT listing_state, missing_streak FROM cases WHERE location_raw = '南屯區測試路'
+    `).first()).toMatchObject({ listing_state: "ACTIVE", missing_streak: 0 });
   });
 
   it("fetches every observed official comma-tail page before reconciliation", async () => {

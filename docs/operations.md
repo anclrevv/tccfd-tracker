@@ -22,6 +22,8 @@ lease 應長於正常 p99 crawler 時間，但不應長到故障後無法及時�
 
 2026-09-22 由 Cloudflare Observability 明確觀察到一分鐘 Cron 的 `outcome=exceededCpu`（失敗樣本約 18 ms CPU），同時間 live source probe 仍可完整抓取來源頁面，排除來源不可達與 Parser Guard 失效。`1.2.2` 將 production `CRAWL_MAX_PAGES` 收斂為 3、直接以官方 `rwd-table` marker 定位案件片段、預先編譯 hot-path attribute regex，並用單次迭代取代遞迴／重複配置；本機三頁冷解析由約 18 ms 降至約 9 ms。部署後已連續成功並正常釋放 lease，但 Workers Free 的 10 ms CPU 上限仍是已知風險，必須持續以 Observability outcome 驗證。
 
+2026-09-23 來源宣告 4 頁時，舊版因 `CRAWL_MAX_PAGES=3` 直接拋出錯誤，造成整輪前三頁也沒有寫入。`1.3.0` 改為先解析第一頁頁數，再只抓前三頁；`crawler_runs.page_count=3`、`source_page_count=4`、`listing_complete=0`。已抓到的新案件與更新照常保存，但 reconciliation 停用 `missing_streak`／`CASE_NOT_LISTED`，避免部分清單造成錯誤歸檔。這是受 CPU 上限約束的有界降級，不代表第四頁已被讀取。
+
 ## 背景地址定位
 
 Dashboard 不直接呼叫 Nominatim。每次成功 crawler 後，scheduled handler 會把仍在進行中的公開位置 query 寫入 `geocode_cache`，並處理最多 5 筆：
@@ -71,7 +73,7 @@ await requeueFailedOutbox(env.DB, 123);
 
 ## Structured logs 與建議告警
 
-Scheduled handler 只輸出 JSON，不輸出完整地址或 Telegram token。Crawler log 包含 `run_id`、`parser_version`、`duration_ms`、page/row/EMS-subset counts、unknown status count、new/updated counts 與 `skipped_due_to_lease`；正式 reconciliation 使用完整 `row_count` 的全部案類，`ems_count` 只用於診斷來源組成。Geocoding log 包含 queued/processed/found/notFound/retried/failed counts；Outbox log 包含 processed/sent/retried/failed/deferred/lease-lost counts。
+Scheduled handler 只輸出 JSON，不輸出完整地址或 Telegram token。Crawler log 包含 `run_id`、`parser_version`、`duration_ms`、實抓 `page_count`、官方宣告 `source_page_count`、`listing_complete`、row/EMS-subset counts、unknown status count、new/updated counts 與 `skipped_due_to_lease`；正式 reconciliation 使用實際抓到的 `row_count` 全部案類，`ems_count` 只用於診斷來源組成。Geocoding log 包含 queued/processed/found/notFound/retried/failed counts；Outbox log 包含 processed/sent/retried/failed/deferred/lease-lost counts。
 
 建議 staging 告警條件：
 
@@ -85,6 +87,7 @@ Scheduled handler 只輸出 JSON，不輸出完整地址或 Telegram token。Cra
 - crawler duration 接近 lease 時間，或 `LEASE_HELD` 異常持續。
 - `background_geocoding.failed > 0` 或 `geocode_cache` 的 PENDING/FAILED 持續增加。
 - Cloudflare Workers invocation outcome 為 `exceededCpu`。Parser 只對受 Guard 保護的案件清單片段執行小型 strict tokenizer，不載入通用 DOM parser；若仍發生 CPU 超限，應先檢查來源 HTML 大小、結構變化與 Worker CPU 設定，不應單純延長 crawler lease。
+- `listing_complete=false` 或 `/health` 出現 `source_listing_truncated`；這表示來源頁數超過本輪 CPU 保護上限，已觀察資料仍更新，但超額頁面沒有被抓取。
 
 ## Staging 前驗收
 

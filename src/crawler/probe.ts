@@ -13,6 +13,8 @@ export interface SourceProbeReport {
   };
   html_byte_size: number;
   page_count: number;
+  source_page_count: number;
+  listing_complete: boolean;
   row_count: number;
   ems_count: number;
   earliest_accepted_at: string | null;
@@ -64,6 +66,8 @@ export async function probeSource(
     },
     html_byte_size: fetched.htmlBytes,
     page_count: fetched.pageCount,
+    source_page_count: fetched.sourcePageCount,
+    listing_complete: fetched.listingComplete,
     row_count: normalized.length,
     ems_count: normalized.filter((observation) => observation.caseClass === "緊急救護").length,
     earliest_accepted_at: acceptedTimes.at(0) ?? null,

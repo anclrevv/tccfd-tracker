@@ -23,7 +23,7 @@ interface FragmentNode {
 type Node = TextNode | Element | FragmentNode;
 
 export const EXPECTED_HEADERS = ["受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"] as const;
-export const PARSER_VERSION = "1.2.2";
+export const PARSER_VERSION = "1.3.0";
 const OFFICIAL_ID_QUERY_KEYS = new Set(["caseid", "case_id", "caseno", "case_no"]);
 const EMPTY_CLASSES = new Set<string>();
 const EXCLUDED_FIELD_CLASSES = new Set(["map_icon", "modal", "sr-only"]);

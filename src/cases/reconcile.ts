@@ -379,7 +379,10 @@ export async function reconcileCases(
   db: D1Database,
   observations: CaseObservation[],
   observedAt: string,
-  config: Pick<AppConfig, "missingThreshold"> & { telegramEnabled?: boolean },
+  config: Pick<AppConfig, "missingThreshold"> & {
+    telegramEnabled?: boolean;
+    listingComplete?: boolean;
+  },
   transaction: ReconcileTransactionOptions = {},
 ): Promise<ReconcileResult> {
   const notificationsEnabled = config.telegramEnabled ?? true;
@@ -457,17 +460,22 @@ export async function reconcileCases(
     if (update.reappeared) result.reappearedCases += 1;
   }
 
-  const missing = updateMissingCaseStatements(
-    db,
-    activeCases,
-    seenCaseIds,
-    observedAt,
-    config.missingThreshold,
-    notificationsEnabled,
-  );
-  statements.push(...missing.statements);
-  result.notListedCases = missing.notListed;
-  result.updatedCases += result.notListedCases;
+  // A bounded crawl may intentionally omit pages beyond the configured CPU
+  // budget. It is still safe to upsert observed rows, but absence is not
+  // evidence while the official listing was only partially observed.
+  if (config.listingComplete ?? true) {
+    const missing = updateMissingCaseStatements(
+      db,
+      activeCases,
+      seenCaseIds,
+      observedAt,
+      config.missingThreshold,
+      notificationsEnabled,
+    );
+    statements.push(...missing.statements);
+    result.notListedCases = missing.notListed;
+    result.updatedCases += result.notListedCases;
+  }
   statements.push(...(transaction.after?.(result) ?? []));
   if (statements.length === 0) return result;
   if (statements.length > RECONCILE_MAX_STATEMENTS) {

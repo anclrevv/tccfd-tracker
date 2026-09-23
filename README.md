@@ -17,7 +17,7 @@ TCFD Tracker 是「臺中市消防即時災情追蹤系統」：每分鐘檢查�
 - 每筆案件是後續 `li`，內含六個 `span.list_word`。
 - 地點欄另含 `.map_icon`、modal、iframe；按鈕的 `js_addr` / `js_time` 只是地圖與顯示資料。
 - 未發現案件詳情 link、案件 hidden input、`data-case-id`、Google Maps case ID 或其他穩定官方案件 ID。
-- 分頁是動態的：案件較少時只顯示單頁；2026-09-19 已實際確認 3 頁，官方 link 使用 `Parser=99,8,226,,,,,,,,N` 格式，而不是一般 `page=N`。
+- 分頁是動態的：案件較少時只顯示單頁；2026-09-21 已實際確認 4 頁，官方 link 使用 `Parser=99,8,226,,,,,,,,N` 格式，而不是一般 `page=N`。
 - 實際看見 `已出動`、`已到達`、`已離院`、`返隊中`、`已返隊`，也看見執行狀況為空字串的案件。
 - 多個派遣分隊以逗號分隔；頁面內每筆案件重複使用相同 modal DOM `id`，parser 不依賴其唯一性。
 
@@ -172,9 +172,9 @@ synthetic:SHA-256(
 
 ## Parser Guard
 
-Parser version：`1.2.2`。Production crawler 會先用官方清單的 `rwd-table` 結構標記定位唯一且受 Guard 保護的案件片段，再用小型 strict tokenizer 處理該片段；不把通用 DOM parser 打進 production bundle。Tokenizer 要求 tag 正確閉合，並保留 header/row 結構驗證、HTML entity 解碼、排除 map/modal 內容與官方 ID 探測。常用 attribute patterns 於 isolate 啟動時預先編譯，文字與 descendant traversal 採單次迭代，降低每分鐘排程的 CPU 成本。分頁只掃描案件清單後方最多 32 KiB 的 bounded region；同時支援一般 page query 與已實際確認的消防局 `Parser=99,8,226,,,,,,,,N` 格式，只追蹤同 origin、同 path、同 filter 的已觀察連結，且 production 的 `CRAWL_MAX_PAGES` 固定為 3。
+Parser version：`1.3.0`。Production crawler 會先用官方清單的 `rwd-table` 結構標記定位唯一且受 Guard 保護的案件片段，再用小型 strict tokenizer 處理該片段；不把通用 DOM parser 打進 production bundle。Tokenizer 要求 tag 正確閉合，並保留 header/row 結構驗證、HTML entity 解碼、排除 map/modal 內容與官方 ID 探測。常用 attribute patterns 於 isolate 啟動時預先編譯，文字與 descendant traversal 採單次迭代，降低每分鐘排程的 CPU 成本。分頁只掃描案件清單後方最多 32 KiB 的 bounded region；同時支援一般 page query 與已實際確認的消防局 `Parser=99,8,226,,,,,,,,N` 格式，只追蹤同 origin、同 path、同 filter 的已觀察連結，且 production 的 `CRAWL_MAX_PAGES` 固定為 3。
 
-每頁必須恰有一個 `ul.list.rwd-table`，且 header 必須依序完整符合六個欄位；每個案件 row 也必須有六個直接欄位。結構遺失、header 改名、row 欄數改變、HTML 過大、非 HTML content type、超時、HTTP 非 2xx、或 pagination 超過上限都會 throw。
+每個實際抓取頁必須恰有一個 `ul.list.rwd-table`，且 header 必須依序完整符合六個欄位；每個案件 row 也必須有六個直接欄位。結構遺失、header 改名、row 欄數改變、HTML 過大、非 HTML content type、超時、HTTP 非 2xx，或在允許抓取的 bounded prefix 內缺頁／出現不安全連結都會 throw。
 
 失敗時：
 
@@ -183,7 +183,7 @@ Parser version：`1.2.2`。Production crawler 會先用官方清單的 `rwd-tabl
 3. 不累加任何案件的 `missing_streak`。
 4. 不把案件標成 `NOT_LISTED`。
 
-只有「header 結構完整、案件 row 真的是零筆」才會接受空清單。Fetcher 只追蹤相同 HTTPS origin 與 path 的 pagination link，且受 `CRAWL_MAX_PAGES` 限制；來源宣告頁數超過限制時整輪 fail closed。
+只有「header 結構完整、案件 row 真的是零筆」才會接受空清單。Fetcher 先解析第一頁的官方分頁，再只抓 `min(官方頁數, CRAWL_MAX_PAGES)`；若官方頁數超過上限，該輪標記為 `listing_complete=false`，仍保存已觀察頁面的新案件與欄位變更，但絕不累加未出現案件的 `missing_streak`，也不建立 `CASE_NOT_LISTED`。`crawler_runs` 同時保存實抓 `page_count` 與官方宣告的 `source_page_count`，`/health` 以 `source_listing_truncated` 提醒資料不完整。這避免四頁以上直接令 ingestion 停止，也把每分鐘 fetch、parse 與 D1 工作量限制在固定上限。
 
 ## Telegram
 
@@ -316,7 +316,7 @@ Production config、D1 migration、dry-run、部署後 smoke test 與 rollback �
 ## 已知限制與風險
 
 - 來源沒有官方 case ID；synthetic identity 無法從資訊不足的來源消除所有碰撞或修正歧義。
-- 來源通常每頁最多約 10 筆並會動態出現分頁；Crawler 會抓取所有已觀察且驗證安全的頁面（最多 `CRAWL_MAX_PAGES`），但案件仍可能在兩次一分鐘輪詢間出現並消失，系統無法還原未曾觀察到的案件。
+- 來源通常每頁最多約 10 筆並會動態出現分頁；Crawler 每輪最多抓取 `CRAWL_MAX_PAGES`。當來源宣告更多頁時，超過上限的頁面不會在該輪被觀察，因此系統既不能保證捕捉其中案件，也不會據此推論既有案件已離開列表。即使抓完整個來源，案件仍可能在兩次一分鐘輪詢間出現並消失，系統無法還原未曾觀察到的案件。
 - 地址、案別或受理時間若被官方修正，可能影響 synthetic identity；地址有唯一候選修正策略，其他 identity 欄位仍可能形成新案件。
 - Nominatim 是 best-effort 外部定位服務；道路找不到時只顯示明確標示的行政區約略位置，若連行政區也無法定位，案件仍保存但地圖可能只有部分標記。D1 cache、每輪上限與至少 1.1 秒間隔避免把訪客數轉化成外部查詢量。
 - 狀態 vocabulary 可隨時新增；未知值會保存但顯示為 `UNKNOWN`，需透過 events/監控補充 mapping。

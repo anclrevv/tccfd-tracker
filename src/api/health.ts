@@ -9,6 +9,9 @@ interface CrawlerRunRow {
   success: number;
   row_count: number | null;
   ems_count: number | null;
+  page_count: number | null;
+  source_page_count: number | null;
+  listing_complete: number | null;
   source_last_modified_at: string | null;
   parser_version: string | null;
   error_message: string | null;
@@ -37,18 +40,21 @@ async function systemSnapshot(db: D1Database): Promise<{
   const [latest, latestOperational, latestSuccessful, outbox, geocoding] = await Promise.all([
     db.prepare(`
       SELECT id, started_at, finished_at, success, row_count, ems_count,
+        page_count, source_page_count, listing_complete,
         source_last_modified_at, parser_version, error_message, outcome,
         skipped_reason, error_type, duration_ms
       FROM crawler_runs ORDER BY id DESC LIMIT 1
     `).first<CrawlerRunRow>(),
     db.prepare(`
       SELECT id, started_at, finished_at, success, row_count, ems_count,
+        page_count, source_page_count, listing_complete,
         source_last_modified_at, parser_version, error_message, outcome,
         skipped_reason, error_type, duration_ms
       FROM crawler_runs WHERE outcome != 'SKIPPED' ORDER BY id DESC LIMIT 1
     `).first<CrawlerRunRow>(),
     db.prepare(`
       SELECT id, started_at, finished_at, success, row_count, ems_count,
+        page_count, source_page_count, listing_complete,
         source_last_modified_at, parser_version, error_message, outcome,
         skipped_reason, error_type, duration_ms
       FROM crawler_runs WHERE success = 1 ORDER BY id DESC LIMIT 1
@@ -94,6 +100,7 @@ export async function health(db: D1Database, config: AppConfig, now = new Date()
   if (snapshot.latestOperational?.outcome === "RUNNING") {
     reasons.push(runningIsCurrent ? "crawl_in_progress" : "crawler_run_stalled");
   }
+  if (snapshot.latestSuccessful?.listing_complete === 0) reasons.push("source_listing_truncated");
   if (snapshot.outbox.failed > 0) reasons.push("telegram_failed_outbox");
   if (snapshot.outbox.pending > HEALTH_PENDING_OUTBOX_WARN_THRESHOLD) reasons.push("telegram_pending_backlog");
   const status = reasons.length === 0 ? "healthy" : "degraded";
@@ -105,6 +112,9 @@ export async function health(db: D1Database, config: AppConfig, now = new Date()
       lastSuccessfulFetch: successTime ?? null,
       lastSourceUpdate: snapshot.latestSuccessful?.source_last_modified_at ?? null,
       casesSeen: snapshot.latestSuccessful?.row_count ?? 0,
+      pagesFetched: snapshot.latestSuccessful?.page_count ?? 0,
+      pagesReported: snapshot.latestSuccessful?.source_page_count ?? 0,
+      listingComplete: snapshot.latestSuccessful?.listing_complete === 1,
     },
     telegram: { enabled: config.telegramEnabled, ...snapshot.outbox },
     geocoding: snapshot.geocoding,

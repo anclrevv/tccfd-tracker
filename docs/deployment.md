@@ -80,7 +80,7 @@ wrangler deploy --config wrangler.production.jsonc
 
 若維運要求不使用 Wrangler 變更 production，可在本機只執行 `wrangler deploy --dry-run --minify --outdir <temporary-directory>` 產生單一 `index.js`，再於 Cloudflare Worker 編輯器貼入並使用 Preview 驗證；這個 dry-run 不連線或部署。Production D1 migration 則在 D1 Console 逐條執行 repository 中尚未套用的 migration，並立刻查詢 `sqlite_master` 驗證 index。最後按下 Worker Deploy 與執行 production D1 DDL 都是 production 外部狀態變更，必須在操作當下確認。不要把 local `wrangler.jsonc` 的 placeholder binding 或 development vars 覆蓋到既有 production 設定。
 
-`0004_query_optimization.sql` 與 `0005_analytics_indexes.sql` 只新增 indexes，沒有重寫或刪除資料；應先套用並確認 `idx_crawler_runs_outcome_started_at`、`idx_case_events_observed_at_event_type` 存在，再部署使用相同 schema 的 Worker code。
+`0004_query_optimization.sql` 與 `0005_analytics_indexes.sql` 只新增 indexes，沒有重寫或刪除資料；`0006_bounded_listing_audit.sql` 為 `crawler_runs` 新增 `source_page_count`、`listing_complete` 並回填既有成功輪次。應先套用 migration，再部署會查詢這兩欄的 Worker code；同時確認 `idx_crawler_runs_outcome_started_at`、`idx_case_events_observed_at_event_type` 存在。
 
 ## 5. Rollback
 

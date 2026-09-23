@@ -135,6 +135,16 @@ describe("D1 reconciliation", () => {
     expect(await scalar("SELECT COUNT(*) AS count FROM case_events WHERE event_type = 'CASE_NOT_LISTED'")).toBe(1);
   });
 
+  it("does not advance missing streak when the official listing was only partially observed", async () => {
+    await reconcileCases(env.DB, [base], t1, config);
+    const result = await reconcileCases(env.DB, [], t2, { ...config, listingComplete: false });
+    expect(result.notListedCases).toBe(0);
+    expect(await env.DB.prepare("SELECT listing_state, missing_streak FROM cases").first())
+      .toMatchObject({ listing_state: "ACTIVE", missing_streak: 0 });
+    expect(await scalar("SELECT COUNT(*) AS count FROM case_events WHERE event_type = 'CASE_NOT_LISTED'"))
+      .toBe(0);
+  });
+
   it("reactivates a case and records CASE_REAPPEARED", async () => {
     await reconcileCases(env.DB, [base], t1, { missingThreshold: 2 });
     await reconcileCases(env.DB, [], t2, { missingThreshold: 2 });

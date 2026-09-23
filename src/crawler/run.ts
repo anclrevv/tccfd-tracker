@@ -20,6 +20,8 @@ export interface CrawlerRunResult extends ReconcileResult {
   rowCount: number;
   emsCount: number;
   pageCount: number;
+  sourcePageCount: number;
+  listingComplete: boolean;
   unknownStatusCount: number;
   skippedDueToLease: boolean;
 }
@@ -78,6 +80,8 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
       rowCount: 0,
       emsCount: 0,
       pageCount: 0,
+      sourcePageCount: 0,
+      listingComplete: false,
       unknownStatusCount: 0,
       skippedDueToLease: true,
       ...EMPTY_RECONCILIATION,
@@ -123,11 +127,16 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
     // Track every case class exposed by the validated official listing. The
     // ems_count column remains a useful source-composition diagnostic, but it
     // no longer controls which observations are persisted.
-    const reconciliation = await reconcileCases(db, normalized, startedAt, config, {
+    const reconciliation = await reconcileCases(db, normalized, startedAt, {
+      missingThreshold: config.missingThreshold,
+      telegramEnabled: config.telegramEnabled,
+      listingComplete: fetched.listingComplete,
+    }, {
       before: [fenceCrawlerLease(db, lease)],
       after: (result) => [db.prepare(`
         UPDATE crawler_runs SET
-          finished_at = ?, success = 1, http_status = ?, page_count = ?, row_count = ?,
+          finished_at = ?, success = 1, http_status = ?, page_count = ?, source_page_count = ?,
+          listing_complete = ?, row_count = ?,
           ems_count = ?, new_cases = ?, updated_cases = ?, source_last_modified_at = ?,
           outcome = 'COMPLETED', error_type = NULL, duration_ms = ?
         WHERE id = ? AND outcome = 'RUNNING'
@@ -135,6 +144,8 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
         finishedAt,
         fetched.httpStatus,
         fetched.pageCount,
+        fetched.sourcePageCount,
+        fetched.listingComplete ? 1 : 0,
         normalized.length,
         emsCount,
         result.newCases,
@@ -153,6 +164,8 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
       rowCount: normalized.length,
       emsCount,
       pageCount: fetched.pageCount,
+      sourcePageCount: fetched.sourcePageCount,
+      listingComplete: fetched.listingComplete,
       unknownStatusCount: normalized.filter((observation) => observation.normalizedStatus === "UNKNOWN").length,
       skippedDueToLease: false,
       ...reconciliation,
