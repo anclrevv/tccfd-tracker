@@ -24,6 +24,7 @@ async function scheduledRun(env: Env): Promise<void> {
     crawlerCompleted = result.outcome === "COMPLETED";
     console.log(JSON.stringify({
       event: "crawler_run",
+      source_id: config.source.id,
       outcome: result.outcome,
       run_id: result.runId,
       parser_version: result.parserVersion,
@@ -42,6 +43,7 @@ async function scheduledRun(env: Env): Promise<void> {
     crawlerError = error;
     console.error(JSON.stringify({
       event: "crawler_run",
+      source_id: config.source.id,
       outcome: "FAILED",
       run_id: null,
       parser_version: PARSER_VERSION,

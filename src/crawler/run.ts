@@ -64,10 +64,10 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
   if (!lease) {
     const skipped = await db.prepare(`
       INSERT INTO crawler_runs (
-        started_at, finished_at, success, parser_version, created_at,
+        source_id, started_at, finished_at, success, parser_version, created_at,
         outcome, skipped_reason, duration_ms
-      ) VALUES (?, ?, 0, ?, ?, 'SKIPPED', 'LEASE_HELD', 0)
-    `).bind(startedAt, startedAt, PARSER_VERSION, startedAt).run();
+      ) VALUES (?, ?, ?, 0, ?, ?, 'SKIPPED', 'LEASE_HELD', 0)
+    `).bind(config.source.id, startedAt, startedAt, PARSER_VERSION, startedAt).run();
     const skippedRunId = Number(skipped.meta.last_row_id);
     if (!Number.isInteger(skippedRunId) || skippedRunId < 1) {
       throw new Error("Could not create skipped crawler run record");
@@ -96,9 +96,9 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
     // its catch/finally blocks never ran, so close its audit row explicitly.
     await recoverAbandonedRuns(db, startedAt);
     const inserted = await db.prepare(`
-      INSERT INTO crawler_runs (started_at, success, parser_version, created_at, outcome)
-      VALUES (?, 0, ?, ?, 'RUNNING')
-    `).bind(startedAt, PARSER_VERSION, startedAt).run();
+      INSERT INTO crawler_runs (source_id, started_at, success, parser_version, created_at, outcome)
+      VALUES (?, ?, 0, ?, ?, 'RUNNING')
+    `).bind(config.source.id, startedAt, PARSER_VERSION, startedAt).run();
     runId = Number(inserted.meta.last_row_id);
     if (!Number.isInteger(runId) || runId < 1) throw new Error("Could not create crawler run record");
 
@@ -131,6 +131,7 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
       missingThreshold: config.missingThreshold,
       telegramEnabled: config.telegramEnabled,
       listingComplete: fetched.listingComplete,
+      source: config.source,
     }, {
       before: [fenceCrawlerLease(db, lease)],
       after: (result) => [db.prepare(`

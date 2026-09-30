@@ -37,4 +37,12 @@ describe("case identity", () => {
     expect(officialA.sourceKey).toBe("official:TCCFD-123");
     expect(officialA).toEqual(officialB);
   });
+
+  it("namespaces future municipal sources without changing the legacy Taichung key", async () => {
+    const legacy = await generateCaseIdentity(base);
+    const otherSource = await generateCaseIdentity(base, "kaohsiung-fire");
+    expect(otherSource.sourceKey).not.toBe(legacy.sourceKey);
+    expect((await generateCaseIdentity({ ...base, sourceCaseId: "123" }, "kaohsiung-fire")).sourceKey)
+      .toBe("official:kaohsiung-fire:123");
+  });
 });

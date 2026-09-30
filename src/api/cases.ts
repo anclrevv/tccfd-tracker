@@ -8,6 +8,8 @@ import { publicLocation } from "./location";
 
 interface CaseApiRow {
   id: string;
+  source_id: string;
+  jurisdiction_code: string;
   accepted_at: string;
   case_class: string;
   case_type: string | null;
@@ -46,7 +48,7 @@ interface ResolvedCoordinates {
 }
 
 const SELECT_COLUMNS = `
-  id, accepted_at, case_class, case_type, district, location_raw, location_normalized,
+  id, source_id, jurisdiction_code, accepted_at, case_class, case_type, district, location_raw, location_normalized,
   dispatch_units_json, raw_status, normalized_status, listing_state, first_seen_at,
   last_seen_at, completed_at, updated_at
 `;
@@ -88,6 +90,8 @@ function serializeCase(
 ): Record<string, unknown> {
   return {
     id: row.id,
+    source_id: row.source_id,
+    jurisdiction_code: row.jurisdiction_code,
     accepted_at: row.accepted_at,
     accepted_at_taipei: taipeiDisplay(row.accepted_at),
     case_class: row.case_class,

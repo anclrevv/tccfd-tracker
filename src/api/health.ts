@@ -30,7 +30,7 @@ interface GeocodeCounts {
   failed: number;
 }
 
-async function systemSnapshot(db: D1Database): Promise<{
+async function systemSnapshot(db: D1Database, sourceId: string): Promise<{
   latest: CrawlerRunRow | null;
   latestOperational: CrawlerRunRow | null;
   latestSuccessful: CrawlerRunRow | null;
@@ -43,22 +43,22 @@ async function systemSnapshot(db: D1Database): Promise<{
         page_count, source_page_count, listing_complete,
         source_last_modified_at, parser_version, error_message, outcome,
         skipped_reason, error_type, duration_ms
-      FROM crawler_runs ORDER BY id DESC LIMIT 1
-    `).first<CrawlerRunRow>(),
+      FROM crawler_runs WHERE source_id = ? ORDER BY id DESC LIMIT 1
+    `).bind(sourceId).first<CrawlerRunRow>(),
     db.prepare(`
       SELECT id, started_at, finished_at, success, row_count, ems_count,
         page_count, source_page_count, listing_complete,
         source_last_modified_at, parser_version, error_message, outcome,
         skipped_reason, error_type, duration_ms
-      FROM crawler_runs WHERE outcome != 'SKIPPED' ORDER BY id DESC LIMIT 1
-    `).first<CrawlerRunRow>(),
+      FROM crawler_runs WHERE source_id = ? AND outcome != 'SKIPPED' ORDER BY id DESC LIMIT 1
+    `).bind(sourceId).first<CrawlerRunRow>(),
     db.prepare(`
       SELECT id, started_at, finished_at, success, row_count, ems_count,
         page_count, source_page_count, listing_complete,
         source_last_modified_at, parser_version, error_message, outcome,
         skipped_reason, error_type, duration_ms
-      FROM crawler_runs WHERE success = 1 ORDER BY id DESC LIMIT 1
-    `).first<CrawlerRunRow>(),
+      FROM crawler_runs WHERE source_id = ? AND success = 1 ORDER BY id DESC LIMIT 1
+    `).bind(sourceId).first<CrawlerRunRow>(),
     db.prepare(`
       SELECT
         COALESCE(SUM(CASE WHEN status IN ('PENDING', 'PROCESSING') THEN 1 ELSE 0 END), 0) AS pending,
@@ -85,7 +85,7 @@ async function systemSnapshot(db: D1Database): Promise<{
 }
 
 export async function health(db: D1Database, config: AppConfig, now = new Date()): Promise<Response> {
-  const snapshot = await systemSnapshot(db);
+  const snapshot = await systemSnapshot(db, config.source.id);
   const successTime = snapshot.latestSuccessful?.finished_at ?? snapshot.latestSuccessful?.started_at;
   const successAgeMs = successTime ? now.getTime() - new Date(successTime).getTime() : Number.POSITIVE_INFINITY;
   const recent = successAgeMs <= config.healthMaxCrawlAgeMinutes * 60_000;
@@ -109,6 +109,9 @@ export async function health(db: D1Database, config: AppConfig, now = new Date()
     status,
     reasons,
     source: {
+      id: config.source.id,
+      jurisdictionCode: config.source.jurisdictionCode,
+      municipality: config.source.municipality,
       lastSuccessfulFetch: successTime ?? null,
       lastSourceUpdate: snapshot.latestSuccessful?.source_last_modified_at ?? null,
       casesSeen: snapshot.latestSuccessful?.row_count ?? 0,
@@ -122,7 +125,7 @@ export async function health(db: D1Database, config: AppConfig, now = new Date()
   }, httpStatus);
 }
 
-export async function systemStatus(db: D1Database): Promise<Response> {
-  const snapshot = await systemSnapshot(db);
+export async function systemStatus(db: D1Database, config: AppConfig): Promise<Response> {
+  const snapshot = await systemSnapshot(db, config.source.id);
   return jsonResponse({ data: snapshot, meta: API_ATTRIBUTION });
 }

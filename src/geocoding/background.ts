@@ -82,13 +82,15 @@ async function readBoundedText(response: Response): Promise<string> {
   return new TextDecoder().decode(bytes);
 }
 
-async function requestCoordinates(query: string): Promise<{ latitude: number; longitude: number } | null> {
+async function requestCoordinates(query: string, config: AppConfig): Promise<{ latitude: number; longitude: number } | null> {
+  const [minimumLatitude, maximumLatitude] = config.source.geocoding.latitudeRange;
+  const [minimumLongitude, maximumLongitude] = config.source.geocoding.longitudeRange;
   const params = new URLSearchParams({
     format: "jsonv2",
     limit: "1",
-    countrycodes: "tw",
+    countrycodes: config.source.geocoding.countryCode,
     addressdetails: "0",
-    viewbox: "120.45,24.45,121.50,23.95",
+    viewbox: config.source.geocoding.viewbox,
     bounded: "0",
     q: query,
   });
@@ -109,7 +111,8 @@ async function requestCoordinates(query: string): Promise<{ latitude: number; lo
   const longitude = Number(first.lon);
   if (
     !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-    latitude < 23.8 || latitude > 24.6 || longitude < 120.4 || longitude > 121.6
+    latitude < minimumLatitude || latitude > maximumLatitude ||
+    longitude < minimumLongitude || longitude > maximumLongitude
   ) {
     return null;
   }
@@ -249,7 +252,7 @@ export async function processBackgroundGeocoding(
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, GEOCODE_MIN_INTERVAL_MS));
     result.processed += 1;
     try {
-      const coordinates = await requestCoordinates(work.query);
+      const coordinates = await requestCoordinates(work.query, config);
       await complete(db, owner, work, coordinates, new Date());
       if (coordinates) result.found += 1;
       else {

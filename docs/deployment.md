@@ -80,7 +80,9 @@ wrangler deploy --config wrangler.production.jsonc
 
 若維運要求不使用 Wrangler 變更 production，可在本機只執行 `wrangler deploy --dry-run --minify --outdir <temporary-directory>` 產生單一 `index.js`，再於 Cloudflare Worker 編輯器貼入並使用 Preview 驗證；這個 dry-run 不連線或部署。Production D1 migration 則在 D1 Console 逐條執行 repository 中尚未套用的 migration，並立刻查詢 `sqlite_master` 驗證 index。最後按下 Worker Deploy 與執行 production D1 DDL 都是 production 外部狀態變更，必須在操作當下確認。不要把 local `wrangler.jsonc` 的 placeholder binding 或 development vars 覆蓋到既有 production 設定。
 
-`0004_query_optimization.sql` 與 `0005_analytics_indexes.sql` 只新增 indexes，沒有重寫或刪除資料；`0006_bounded_listing_audit.sql` 為 `crawler_runs` 新增 `source_page_count`、`listing_complete` 並回填既有成功輪次。應先套用 migration，再部署會查詢這兩欄的 Worker code；同時確認 `idx_crawler_runs_outcome_started_at`、`idx_case_events_observed_at_event_type` 存在。
+`0004_query_optimization.sql` 與 `0005_analytics_indexes.sql` 只新增 indexes，沒有重寫或刪除資料；`0006_bounded_listing_audit.sql` 為 `crawler_runs` 新增 `source_page_count`、`listing_complete` 並回填既有成功輪次。`0007_source_scope.sql` 為既有資料回填 `taichung-fire` / `TXG`，並加入來源隔離 indexes。應先套用 migration，再部署會查詢新欄位的 Worker code。
+
+付費方案 production config 明確設 `limits.cpu_ms = 250` 與 `CRAWL_MAX_PAGES = 5`：足以涵蓋已觀察到的四頁情境，同時保留每輪固定工作量與 runaway protection。Cloudflare 方案升級不會取代應用層的 HTML size、pagination、retry 與 D1 statement bounds。
 
 ## 5. Rollback
 

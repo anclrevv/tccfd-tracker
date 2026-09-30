@@ -17,8 +17,10 @@ export async function sha256(value: string): Promise<string> {
 
 export function syntheticIdentityMaterial(
   observation: Pick<CaseObservation, "acceptedAt" | "caseClass" | "caseType" | "locationNormalized">,
+  sourceNamespace = "",
 ): string {
   return [
+    ...(sourceNamespace ? [sourceNamespace] : []),
     observation.acceptedAt,
     observation.caseClass,
     observation.caseType ?? "",
@@ -31,10 +33,11 @@ export async function generateCaseIdentity(
     CaseObservation,
     "sourceCaseId" | "acceptedAt" | "caseClass" | "caseType" | "locationNormalized"
   >,
+  sourceNamespace = "",
 ): Promise<CaseIdentity> {
   const officialId = observation.sourceCaseId?.trim();
   if (officialId) {
-    const sourceKey = `official:${officialId}`;
+    const sourceKey = `official:${sourceNamespace ? `${sourceNamespace}:` : ""}${officialId}`;
     const caseIdDigest = await sha256(sourceKey);
     return { caseId: `case_${caseIdDigest.slice(0, 32)}`, sourceKey, strategy: "official" };
   }
@@ -44,7 +47,7 @@ export async function generateCaseIdentity(
   // time. Existing rows remain discoverable by their unique source_key and
   // retain their original id, so this is backward-compatible while halving
   // Web Crypto work for the common no-official-id path.
-  const digest = await sha256(syntheticIdentityMaterial(observation));
+  const digest = await sha256(syntheticIdentityMaterial(observation, sourceNamespace));
   return {
     caseId: `case_${digest.slice(0, 32)}`,
     sourceKey: `synthetic:${digest}`,

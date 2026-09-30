@@ -3,16 +3,18 @@ import { getCase, listCaseEvents, listCases } from "./cases";
 import { errorResponse } from "./common";
 import { health, systemStatus } from "./health";
 import { statsAnalytics, statsDaily, statsSummary } from "./stats";
+import { apiMetadata } from "./meta";
 
 export async function routeApi(request: Request, db: D1Database, config: AppConfig): Promise<Response> {
   if (request.method !== "GET") return errorResponse(405, "METHOD_NOT_ALLOWED", "Only GET is supported");
   const path = new URL(request.url).pathname;
   if (path === "/health") return health(db, config);
+  if (path === "/api/v1/meta") return apiMetadata(config);
   if (path === "/api/v1/cases") return listCases(request, db, config);
   if (path === "/api/v1/stats/summary") return statsSummary(db);
   if (path === "/api/v1/stats/daily") return statsDaily(request, db);
   if (path === "/api/v1/stats/analytics") return statsAnalytics(request, db);
-  if (path === "/api/v1/system/status") return systemStatus(db);
+  if (path === "/api/v1/system/status") return systemStatus(db, config);
 
   const eventsMatch = /^\/api\/v1\/cases\/([^/]+)\/events$/u.exec(path);
   if (eventsMatch?.[1]) return listCaseEvents(decodeURIComponent(eventsMatch[1]), db);

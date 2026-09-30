@@ -25,6 +25,11 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}
 
 if (config.name !== "tcfd-tracker") fail("name must be tcfd-tracker");
 if (vars.ENVIRONMENT !== "production") fail("ENVIRONMENT must be production");
+if (vars.SOURCE_ID !== "taichung-fire") fail("SOURCE_ID must identify the reviewed source adapter");
+if (vars.CRAWL_MAX_PAGES !== "5") fail("CRAWL_MAX_PAGES must use the paid-plan five-page bounded budget");
+if (!Number.isInteger(config.limits?.cpu_ms) || config.limits.cpu_ms < 100 || config.limits.cpu_ms > 1_000) {
+  fail("limits.cpu_ms must be an explicit 100-1000ms production safety ceiling");
+}
 if (vars.TELEGRAM_ENABLED !== "false") fail("TELEGRAM_ENABLED must remain false for this deployment phase");
 if (!['ROAD', 'DISTRICT'].includes(vars.PUBLIC_LOCATION_PRECISION)) {
   fail("PUBLIC_LOCATION_PRECISION must be ROAD or DISTRICT for the public deployment baseline");

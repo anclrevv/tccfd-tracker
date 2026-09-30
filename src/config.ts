@@ -1,3 +1,5 @@
+import { sourceDefinition, type SourceDefinition } from "./sources/registry";
+
 export type TelegramUpdateMode = "edit_only" | "important_events" | "all_events";
 export type PublicLocationPrecision = "FULL" | "ROAD" | "DISTRICT";
 
@@ -21,6 +23,7 @@ export const CRAWLER_LEASE_RENEW_THRESHOLD_SECONDS = 30;
 
 export interface AppConfig {
   environment: string;
+  source: SourceDefinition;
   sourceUrl: string;
   crawlMaxPages: number;
   crawlTimeoutMs: number;
@@ -58,6 +61,10 @@ function enumSetting<T extends string>(name: string, value: string, allowed: rea
 export function getConfig(env: Env): AppConfig {
   const source = new URL(env.SOURCE_URL);
   if (source.protocol !== "https:") throw new Error("SOURCE_URL must use HTTPS");
+  const sourceProfile = sourceDefinition(env.SOURCE_ID);
+  if (source.toString() !== sourceProfile.sourceUrl) {
+    throw new Error(`SOURCE_URL does not match the registered ${sourceProfile.id} adapter`);
+  }
   const telegramUpdateMode = enumSetting(
     "TELEGRAM_UPDATE_MODE",
     env.TELEGRAM_UPDATE_MODE,
@@ -68,6 +75,7 @@ export function getConfig(env: Env): AppConfig {
   }
   return {
     environment: env.ENVIRONMENT,
+    source: sourceProfile,
     sourceUrl: source.toString(),
     crawlMaxPages: integerSetting("CRAWL_MAX_PAGES", env.CRAWL_MAX_PAGES, 1, 20),
     crawlTimeoutMs: integerSetting("CRAWL_TIMEOUT_MS", env.CRAWL_TIMEOUT_MS, 1_000, 60_000),

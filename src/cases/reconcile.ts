@@ -2,9 +2,11 @@ import { D1_BIND_CHUNK_SIZE, RECONCILE_MAX_STATEMENTS, type AppConfig } from "..
 import { generateCaseIdentity } from "../crawler/identity";
 import type { CaseObservation } from "../crawler/types";
 import type { PendingCaseEvent } from "./events";
+import { DEFAULT_SOURCE_ID, sourceDefinition, type SourceDefinition } from "../sources/registry";
 
 interface CaseRow {
   id: string;
+  source_id: string;
   source_key: string;
   source_case_id: string | null;
   accepted_at: string;
@@ -48,7 +50,7 @@ export interface ReconcileTransactionOptions {
 }
 
 const CASE_COLUMNS = `
-  id, source_key, source_case_id, accepted_at, case_class, case_type, district,
+  id, source_id, source_key, source_case_id, accepted_at, case_class, case_type, district,
   location_raw, location_normalized, dispatch_units_json, raw_status,
   normalized_status, listing_state, missing_streak, completed_at,
   telegram_chat_id, telegram_message_id,
@@ -168,18 +170,20 @@ async function loadCasesBySourceKeys(db: D1Database, sourceKeys: string[]): Prom
 async function findSyntheticLocationCandidate(
   db: D1Database,
   observation: CaseObservation,
+  sourceId: string,
 ): Promise<CaseRow[]> {
   if (observation.sourceCaseId) return [];
   const result = await db.prepare(`
     SELECT ${CASE_COLUMNS}
     FROM cases
-    WHERE source_case_id IS NULL
+    WHERE source_id = ?
+      AND source_case_id IS NULL
       AND accepted_at = ?
       AND case_class = ?
       AND case_type IS ?
     ORDER BY created_at ASC
     LIMIT 3
-  `).bind(observation.acceptedAt, observation.caseClass, observation.caseType).all<CaseRow>();
+  `).bind(sourceId, observation.acceptedAt, observation.caseClass, observation.caseType).all<CaseRow>();
   return result.results;
 }
 
@@ -189,6 +193,7 @@ function insertNewCaseStatements(
   observedAt: string,
   ambiguityCandidateIds: string[] = [],
   notificationsEnabled = true,
+  source: SourceDefinition = sourceDefinition(DEFAULT_SOURCE_ID),
 ): D1PreparedStatement[] {
   const observation = item.observation;
   const events = eventWrites([{
@@ -207,13 +212,15 @@ function insertNewCaseStatements(
   const statements: D1PreparedStatement[] = [
     db.prepare(`
       INSERT INTO cases (
-        id, source_key, source_case_id, accepted_at, case_class, case_type, district,
+        id, source_id, jurisdiction_code, source_key, source_case_id, accepted_at, case_class, case_type, district,
         location_raw, location_normalized, dispatch_units_json, raw_status,
         normalized_status, listing_state, missing_streak, first_seen_at, last_seen_at,
         completed_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?, ?, ?, ?)
     `).bind(
       item.caseId,
+      source.id,
+      source.jurisdictionCode,
       item.sourceKey,
       observation.sourceCaseId,
       observation.acceptedAt,
@@ -382,19 +389,23 @@ export async function reconcileCases(
   config: Pick<AppConfig, "missingThreshold"> & {
     telegramEnabled?: boolean;
     listingComplete?: boolean;
+    source?: SourceDefinition;
   },
   transaction: ReconcileTransactionOptions = {},
 ): Promise<ReconcileResult> {
   const notificationsEnabled = config.telegramEnabled ?? true;
+  const source = config.source ?? sourceDefinition(DEFAULT_SOURCE_ID);
+  const identityNamespace = source.id === DEFAULT_SOURCE_ID ? "" : source.id;
   const identified = await Promise.all(observations.map(async (observation) => {
-    const identity = await generateCaseIdentity(observation);
+    const identity = await generateCaseIdentity(observation, identityNamespace);
     return { observation, caseId: identity.caseId, sourceKey: identity.sourceKey };
   }));
 
   // Deduplicate overlap between source pages before making any database mutations.
   const unique = [...new Map(identified.map((item) => [item.sourceKey, item])).values()];
   const [activeResult, exactCases] = await Promise.all([
-    db.prepare(`SELECT ${CASE_COLUMNS} FROM cases WHERE listing_state = 'ACTIVE'`).all<CaseRow>(),
+    db.prepare(`SELECT ${CASE_COLUMNS} FROM cases WHERE source_id = ? AND listing_state = 'ACTIVE'`)
+      .bind(source.id).all<CaseRow>(),
     loadCasesBySourceKeys(db, unique.map((item) => item.sourceKey)),
   ]);
   const activeCases = activeResult.results;
@@ -421,7 +432,7 @@ export async function reconcileCases(
     let existing = bySourceKey.get(item.sourceKey);
     let ambiguityCandidateIds: string[] = [];
     if (!existing && !item.observation.sourceCaseId) {
-      const candidates = (await findSyntheticLocationCandidate(db, item.observation))
+      const candidates = (await findSyntheticLocationCandidate(db, item.observation, source.id))
         .filter((candidate) => !seenCaseIds.has(candidate.id));
       const tupleCollision = (currentTupleCounts.get(syntheticTuple(item.observation)) ?? 0) > 1;
       if (!tupleCollision && candidates.length === 1) existing = candidates[0];
@@ -446,6 +457,7 @@ export async function reconcileCases(
         observedAt,
         ambiguityCandidateIds,
         notificationsEnabled,
+        source,
       ));
       seenCaseIds.add(item.caseId);
       result.newCases += 1;

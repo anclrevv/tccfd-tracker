@@ -61,7 +61,7 @@ flowchart LR
 
 開啟 `/` 或 `/dashboard` 可使用圖形化介面：
 
-- 首屏以約 58/42 的 Live Map 與 Live Feed 為核心；Mobile 保留 250–270px 地圖並將案件改為 cards。
+- 首屏以約 58/42 的 Live Map 與 Live Feed 為核心；Mobile 保留 250–270px 地圖並將案件改為 cards，且保留即時總覽、進階分析、歷史統計與完整系統狀態入口。
 - 今日案件、即時案件（官方列表可見且未觀察為已返隊）、今日出勤最多分隊與案件最多行政區。
 - 首頁只顯示 `ACTIVE` 即時案件；歸檔與今日完整案件統一由 `/history` 查詢，不混入 Live Feed。
 - 快速狀態 chips、搜尋與案類／行政區／案別／分隊／狀態下拉選單都在 client 端篩選同一份資料，不重複查詢 D1。
@@ -135,6 +135,7 @@ Indexes：
 - `cases(listing_state, normalized_status, accepted_at DESC)`，供目前出勤與清單查詢。
 - `cases(source_case_id, accepted_at, case_class, case_type)`，供 synthetic 地址修正候選查詢。
 - `geocode_cache(status, next_attempt_at, lease_expires_at, updated_at)`。
+- `cases(source_id, listing_state, accepted_at DESC)`、`crawler_runs(source_id, success, id DESC)`，供未來多縣市來源隔離。
 
 ## Case identity
 
@@ -172,7 +173,7 @@ synthetic:SHA-256(
 
 ## Parser Guard
 
-Parser version：`1.3.0`。Production crawler 會先用官方清單的 `rwd-table` 結構標記定位唯一且受 Guard 保護的案件片段，再用小型 strict tokenizer 處理該片段；不把通用 DOM parser 打進 production bundle。Tokenizer 要求 tag 正確閉合，並保留 header/row 結構驗證、HTML entity 解碼、排除 map/modal 內容與官方 ID 探測。常用 attribute patterns 於 isolate 啟動時預先編譯，文字與 descendant traversal 採單次迭代，降低每分鐘排程的 CPU 成本。分頁只掃描案件清單後方最多 32 KiB 的 bounded region；同時支援一般 page query 與已實際確認的消防局 `Parser=99,8,226,,,,,,,,N` 格式，只追蹤同 origin、同 path、同 filter 的已觀察連結，且 production 的 `CRAWL_MAX_PAGES` 固定為 3。
+Parser version：`1.3.0`。Production crawler 會先用官方清單的 `rwd-table` 結構標記定位唯一且受 Guard 保護的案件片段，再用小型 strict tokenizer 處理該片段；不把通用 DOM parser 打進 production bundle。Tokenizer 要求 tag 正確閉合，並保留 header/row 結構驗證、HTML entity 解碼、排除 map/modal 內容與官方 ID 探測。常用 attribute patterns 於 isolate 啟動時預先編譯，文字與 descendant traversal 採單次迭代，降低每分鐘排程的 CPU 成本。分頁只掃描案件清單後方最多 32 KiB 的 bounded region；同時支援一般 page query 與已實際確認的消防局 `Parser=99,8,226,,,,,,,,N` 格式，只追蹤同 origin、同 path、同 filter 的已觀察連結。付費方案 production 的 `CRAWL_MAX_PAGES` 提升為 5，仍是固定上限；Worker 另設 250ms CPU safety ceiling。
 
 每個實際抓取頁必須恰有一個 `ul.list.rwd-table`，且 header 必須依序完整符合六個欄位；每個案件 row 也必須有六個直接欄位。結構遺失、header 改名、row 欄數改變、HTML 過大、非 HTML content type、超時、HTTP 非 2xx，或在允許抓取的 bounded prefix 內缺頁／出現不安全連結都會 throw。
 
@@ -228,6 +229,7 @@ wrangler secret put TELEGRAM_CHANNEL_ID
 | `GET /api/v1/stats/daily?date=YYYY-MM-DD` | 指定 Asia/Taipei 日期的完整每日統計與歸檔數 |
 | `GET /api/v1/stats/analytics?days=7\|30\|90` | 有界期間趨勢、時段、分布、事件及來源可靠性分析 |
 | `GET /api/v1/system/status` | 最新 crawler run、最近成功 run、outbox counts |
+| `GET /api/v1/meta` | 目前啟用來源、行政區域、地圖設定與全台擴充狀態 |
 | `GET /health` | 最近成功 crawl、最新 crawl、parser version、pending/failed outbox |
 
 案件回應包含可用時的 `coordinates` 與 `coordinate_precision`；座標來自背景 best-effort 定位，不是官方座標。道路搜尋無結果時可能回傳 `coordinate_precision = DISTRICT` 的行政區約略位置。即時案件 cache 10 秒，summary cache 30 秒；health/system status 不 cache。所有 SQL 值都用 D1 bind parameter，API 不回傳 stack trace。
@@ -250,6 +252,7 @@ D1 始終保留 `location_raw` 供稽核，但 API 只輸出單一 `location` �
 
 非 secret 設定在 `wrangler.jsonc`，解析與 bounds validation 在 `src/config.ts`：
 
+- `SOURCE_ID`
 - `SOURCE_URL`
 - `CRAWL_MAX_PAGES`
 - `CRAWL_TIMEOUT_MS`
@@ -261,6 +264,10 @@ D1 始終保留 `location_raw` 供稽核，但 API 只輸出單一 `location` �
 - `PUBLIC_LOCATION_PRECISION`
 - `HEALTH_MAX_CRAWL_AGE_MINUTES`
 - `CRAWLER_LEASE_SECONDS`
+
+## 全台擴充狀態
+
+目前仍只有臺中來源上線。本輪已加入 source registry、`source_id`／`jurisdiction_code`、來源隔離 reconciliation、namespace identity、來源化地圖／地址定位設定與 metadata API。新增縣市仍必須逐一完成來源授權、DOM/JSON 結構、identity、狀態語意、分頁與 live probe 驗證，不能直接套用臺中 parser。詳細清單見 [`docs/nationwide-expansion.md`](docs/nationwide-expansion.md)。
 
 Cron 是 `* * * * *`，即每分鐘一次。Cloudflare Cron 使用 UTC，但此排程沒有時區相依。
 

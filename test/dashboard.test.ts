@@ -37,9 +37,9 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("進行中案件位置");
     expect(html).toContain("本系統非臺中市政府消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=13"');
+    expect(html).toContain('src="/dashboard.js?v=14"');
     expect(html).toContain('href="/analytics"');
-    expect(html).toContain('href="/dashboard.css?v=13"');
+    expect(html).toContain('href="/dashboard.css?v=14"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -62,7 +62,11 @@ describe("Dashboard", () => {
     expect(css).toContain(".case-marker");
     expect(css).toContain("@media(prefers-reduced-motion:reduce)");
     expect(css).toContain("height:270px;min-height:270px");
+    expect(css).not.toContain(".site-nav{display:none}");
+    expect(css).toContain('grid-template-areas:"brand status" "nav nav"');
+    expect(css).toContain("#historyTable td:before{content:attr(data-label)");
     expect(js).toContain("/api/v1/cases");
+    expect(js).toContain('getJson("/api/v1/meta")');
     expect(js).toContain('populateSelect("classFilter","全部案類"');
     expect(js).toContain('item.case_class !== caseClass');
     expect(js).toContain('renderBars("classChart",data.by_class)');
@@ -124,12 +128,13 @@ describe("Dashboard", () => {
     expect(html).toContain("歷史統計");
     expect(html).toContain("當日案件歸檔");
     expect(html).toContain('type="date"');
-    expect(html).toContain('src="/history.js?v=2"');
+    expect(html).toContain('src="/history.js?v=3"');
     expect(html).toContain("案類分布");
     expect(html).toContain("行政區／案類／案別");
     expect(js).toContain("/api/v1/stats/daily?date=");
     expect(js).toContain('renderBars("historyClassChart",data.by_class)');
     expect(js).toContain('new URLSearchParams({ date, limit:"100" })');
+    expect(js).toContain('cell.dataset.label = label');
     expect(js).not.toContain("innerHTML");
   });
 

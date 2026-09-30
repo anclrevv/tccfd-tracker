@@ -6,7 +6,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
   const LONG_RESUME_MS = 120000;
   const MAX_API_PAGES = 5;
   const MAX_MOTION_CHANGES = 6;
-  const MAP_CENTER = [24.1477, 120.6736];
+  const FALLBACK_MAP_CENTER = [24.1477, 120.6736];
   const NEW_CASE_FOCUS_ZOOM = 14;
   const NEW_CASE_FOCUS_HOLD_MS = 1800;
   const NEW_CASE_FOCUS_TTL_MS = 180000;
@@ -29,7 +29,8 @@ export const LIVE_DASHBOARD_JS = `(() => {
     hiddenAt: null, refreshFeedbackTimer: null, map: null, markerLayer: null,
     markers: new Map(), mapBaselineSet: false, metricInitialized: false,
     mapTourTimer: null, mapTourToken: 0, pendingNewCaseFocus: null,
-    autoRefreshTimer: null, nextRefreshAt: null, refreshMessage: null
+    autoRefreshTimer: null, nextRefreshAt: null, refreshMessage: null,
+    sourceMeta: null
   };
 
   async function getJson(url) {
@@ -249,7 +250,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
   function initializeMap() {
     if (state.map) return true;
     if (!window.L) { setMapMessage("地圖元件無法載入","案件列表仍可正常使用，請稍後重新整理地圖。"); return false; }
-    state.map = window.L.map("caseMap",{ zoomControl:true,scrollWheelZoom:true }).setView(MAP_CENTER,11);
+    const mapConfig = state.sourceMeta && state.sourceMeta.map; const center = mapConfig && Array.isArray(mapConfig.center) ? mapConfig.center : FALLBACK_MAP_CENTER;
+    const zoom = mapConfig && Number.isFinite(mapConfig.zoom) ? mapConfig.zoom : 11;
+    state.map = window.L.map("caseMap",{ zoomControl:true,scrollWheelZoom:true }).setView(center,zoom);
     const tiles = window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{ maxZoom:19,attribution:"&copy; OpenStreetMap contributors" });
     let tileErrors = 0; tiles.on("tileerror",() => { tileErrors += 1; if (tileErrors >= 3) byId("mapWarning").hidden = false; });
     tiles.on("load",() => { tileErrors = 0; byId("mapWarning").hidden = true; }); tiles.addTo(state.map);
@@ -465,7 +468,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
     if (manual) { clearTimeout(state.refreshFeedbackTimer); setRefreshPresentation(true,"正在讀取最新資料…"); }
     else updateRefreshCountdown();
     try {
-      const results = await Promise.allSettled([loadAllActiveCases(),getJson("/api/v1/stats/summary"),getHealth()]);
+      const metadata = state.sourceMeta ? Promise.resolve({ data:state.sourceMeta }) : getJson("/api/v1/meta");
+      const results = await Promise.allSettled([loadAllActiveCases(),getJson("/api/v1/stats/summary"),getHealth(),metadata]);
+      if (results[3].status === "fulfilled") state.sourceMeta = results[3].value.data;
       if (results[0].status === "fulfilled") {
         applyCases(results[0].value,silent); casesUpdated = true;
         byId("errorBanner").hidden = true; pulseLiveIndicator();

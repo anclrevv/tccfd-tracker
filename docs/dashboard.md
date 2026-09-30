@@ -30,7 +30,7 @@ Dashboard 使用 `/api/v1/cases`、`/api/v1/cases/:id/events`、`/api/v1/stats/s
 - 初次載入只建立 baseline；相同資料不觸發 animation。離開分頁超過 2 分鐘後回來會靜默同步。單次差異超過 6 個時會抑制狀態、派遣與離場動畫，但若其中包含新案件，仍只保留時間排序最新一件的 `CASE_CREATED` motion，避免動畫風暴同時不漏掉最重要的變化。
 - `CASE_CREATED` 使用 list slide/fade、NEW badge、soft highlight 與 marker pop-in；狀態或派遣更新只動局部欄位；離開即時列表先顯示正確文字再淡出。
 - list node 與 Leaflet marker 都 keyed by `case.id` 並增量更新。新案件可短暫聚焦並回到全體預設範圍；使用者 click/tap 案件時才直接 `panTo`，手動操作地圖會取消自動鏡頭。
-- Desktop 使用結構化 list；Mobile 在 700px 以下改為 cards，地圖維持 250–270px。`prefers-reduced-motion` 會停用 pop-in、鏡頭、FLIP 與位移，保留文字提示。
+- Desktop 使用結構化 list；Mobile 在 700px 以下改為 cards，地圖維持 250–270px。主導覽與系統狀態在 Mobile 保持可見，歷史案件 table 會轉為帶欄位標籤的 cards，不再要求橫向捲動。`prefers-reduced-motion` 會停用 pop-in、鏡頭、FLIP 與位移，保留文字提示。
 
 ## 地圖
 

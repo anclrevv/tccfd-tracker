@@ -23,7 +23,11 @@ describe("D1 migrations", () => {
     const crawlerRunColumns = await env.DB.prepare("PRAGMA table_info(crawler_runs)")
       .all<{ name: string }>();
     expect(crawlerRunColumns.results.map((column) => column.name)).toEqual(expect.arrayContaining([
-      "source_page_count", "listing_complete",
+      "source_page_count", "listing_complete", "source_id",
+    ]));
+    const caseColumns = await env.DB.prepare("PRAGMA table_info(cases)").all<{ name: string }>();
+    expect(caseColumns.results.map((column) => column.name)).toEqual(expect.arrayContaining([
+      "source_id", "jurisdiction_code",
     ]));
     const indexes = await env.DB.prepare(`
       SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name
@@ -35,6 +39,8 @@ describe("D1 migrations", () => {
       "idx_crawler_runs_success_id", "idx_cases_active_status_accepted_at",
       "idx_cases_synthetic_candidate",
       "idx_case_events_observed_at_event_type",
+      "idx_cases_source_listing_accepted_at", "idx_cases_source_identity_candidate",
+      "idx_crawler_runs_source_success_id",
     ]));
   });
 
@@ -164,5 +170,21 @@ describe("D1 migrations", () => {
     expect(await env.DB.prepare(`
       SELECT source_page_count, listing_complete FROM crawler_runs
     `).first()).toMatchObject({ source_page_count: 3, listing_complete: 1 });
+  });
+
+  it("upgrades an existing 0006 database with source scope and preserves data", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 6));
+    const at = "2026-09-16T07:00:00.000Z";
+    await env.DB.prepare(`
+      INSERT INTO cases (
+        id, source_key, accepted_at, case_class, dispatch_units_json, normalized_status,
+        first_seen_at, last_seen_at, created_at, updated_at
+      ) VALUES ('case-scope', 'source-scope', ?, '火災', '[]', 'UNKNOWN', ?, ?, ?, ?)
+    `).bind(at, at, at, at, at).run();
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[6]!]);
+    expect(await env.DB.prepare(`
+      SELECT source_id, jurisdiction_code FROM cases WHERE id = 'case-scope'
+    `).first()).toEqual({ source_id: "taichung-fire", jurisdiction_code: "TXG" });
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
 import type { CaseObservation } from "../src/crawler/types";
 import { reconcileCases } from "../src/cases/reconcile";
+import { sourceDefinition } from "../src/sources/registry";
 
 const base: CaseObservation = {
   acceptedAt: "2026-09-16T07:05:45.000Z",
@@ -177,5 +178,29 @@ describe("D1 reconciliation", () => {
     await reconcileCases(env.DB, [{ ...base, rawStatus: "已返隊", normalizedStatus: "RETURNED" }], t4, config);
     expect((await env.DB.prepare("SELECT completed_at FROM cases").first<{ completed_at: string | null }>())?.completed_at)
       .toBe(t4);
+  });
+
+  it("isolates identity and missing-streak reconciliation between municipal sources", async () => {
+    const taichung = sourceDefinition("taichung-fire");
+    const futureSource = {
+      ...taichung,
+      id: "future-city-fire",
+      jurisdictionCode: "FUT",
+      municipality: "測試市",
+      displayName: "測試市消防即時災情",
+      attribution: "測試來源",
+      sourceUrl: "https://example.com/cases",
+    };
+    await reconcileCases(env.DB, [base], t1, { ...config, source: taichung });
+    await reconcileCases(env.DB, [base], t2, { ...config, source: futureSource });
+    await reconcileCases(env.DB, [], t3, { ...config, source: futureSource });
+
+    expect(await scalar("SELECT COUNT(*) AS count FROM cases")).toBe(2);
+    expect(await env.DB.prepare(`
+      SELECT missing_streak FROM cases WHERE source_id = 'taichung-fire'
+    `).first()).toMatchObject({ missing_streak: 0 });
+    expect(await env.DB.prepare(`
+      SELECT missing_streak FROM cases WHERE source_id = 'future-city-fire'
+    `).first()).toMatchObject({ missing_streak: 1 });
   });
 });

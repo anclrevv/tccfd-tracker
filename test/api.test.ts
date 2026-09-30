@@ -49,6 +49,7 @@ describe("REST API", () => {
     expect(response.headers.get("Cache-Control")).toContain("max-age=10");
     expect(body.data).toHaveLength(1);
     expect(body.data[0]?.district).toBe("豐原區");
+    expect(body.data[0]?.source_id).toBe("taichung-fire");
     expect(body.meta.source).toContain("臺中市政府消防局");
   });
 
@@ -246,6 +247,14 @@ describe("REST API", () => {
 
   it("returns system status and 404 JSON for unknown routes", async () => {
     expect((await request("/api/v1/system/status")).status).toBe(200);
+    const metadata = await request("/api/v1/meta");
+    expect(await metadata.json()).toMatchObject({
+      data: {
+        scope: "single_source",
+        active_source: { id: "taichung-fire", jurisdiction_code: "TXG" },
+        nationwide_expansion: { source_scoping_ready: true, additional_sources_enabled: false },
+      },
+    });
     const missing = await request("/api/v1/nope");
     expect(missing.status).toBe(404);
     expect(missing.headers.get("Content-Type")).toContain("application/json");

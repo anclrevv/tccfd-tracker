@@ -19,7 +19,7 @@ export function geocodeQueryForCase(row: GeocodableCase, config: AppConfig): str
     row.district,
     config.publicLocationPrecision,
   );
-  return location ? `臺中市 ${location}` : null;
+  return location ? `${config.source.municipality} ${location}` : null;
 }
 
 /**
@@ -30,7 +30,7 @@ export function geocodeQueryForCase(row: GeocodableCase, config: AppConfig): str
 export function geocodeQueryPlanForCase(row: GeocodableCase, config: AppConfig): GeocodeQueryPlan {
   const primary = geocodeQueryForCase(row, config);
   const district = row.district?.trim();
-  const fallback = district ? `臺中市 ${district}` : null;
+  const fallback = district ? `${config.source.municipality} ${district}` : null;
   return {
     primary,
     fallback: fallback && fallback !== primary ? fallback : null,
