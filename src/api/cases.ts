@@ -1,5 +1,5 @@
 import type { AppConfig } from "../config";
-import { D1_BIND_CHUNK_SIZE } from "../config";
+import { D1_COORDINATE_QUERY_CHUNK_SIZE } from "../config";
 import { geocodeQueryPlanForCase } from "../geocoding/query";
 import { isNormalizedStatus } from "../cases/status";
 import { API_ATTRIBUTION, errorResponse, jsonResponse, taipeiDisplay } from "./common";
@@ -139,8 +139,8 @@ async function loadCoordinateMap(
   })).values()];
   if (requests.length === 0) return new Map();
   const statements: D1PreparedStatement[] = [];
-  for (let index = 0; index < requests.length; index += D1_BIND_CHUNK_SIZE) {
-    const chunk = requests.slice(index, index + D1_BIND_CHUNK_SIZE);
+  for (let index = 0; index < requests.length; index += D1_COORDINATE_QUERY_CHUNK_SIZE) {
+    const chunk = requests.slice(index, index + D1_COORDINATE_QUERY_CHUNK_SIZE);
     const clauses = chunk.map(() => "(source_id = ? AND query = ?)").join(" OR ");
     const bindings = chunk.flatMap((request) => [request.sourceId, request.query]);
     statements.push(db.prepare(`

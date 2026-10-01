@@ -52,6 +52,21 @@ describe("REST API", () => {
     expect(body.data[0]?.source.attribution).toContain("臺中市政府消防局");
   });
 
+  it("keeps the default 50-case page within D1 coordinate bind limits", async () => {
+    const observations = Array.from({ length: 50 }, (_, index): CaseObservation => ({
+      ...first,
+      acceptedAt: `2026-09-16T07:${String(10 + Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}.000Z`,
+      caseType: `測試案件${index}`,
+      locationRaw: `豐原區測試路${index}號`,
+      locationNormalized: `豐原區測試路${index}號`,
+    }));
+    await reconcileCases(env.DB, observations, "2026-09-16T07:30:00.000Z", { missingThreshold: 3 });
+    const response = await request("/api/v1/cases");
+    const body = await response.json() as { data: Array<Record<string, unknown>> };
+    expect(response.status).toBe(200);
+    expect(body.data).toHaveLength(50);
+  });
+
   it("lists cases with filtering, bounded cursor pagination, attribution, and short caching", async () => {
     await seed();
     const response = await request("/api/v1/cases?district=豐原區&source_id=taichung-fire&jurisdiction=TXG&limit=1");

@@ -9,6 +9,9 @@ export const OUTBOX_MAX_BATCH_SIZE = 100;
 export const TELEGRAM_TIMEOUT_MS = 10_000;
 export const RECONCILE_MAX_STATEMENTS = 2_000;
 export const D1_BIND_CHUNK_SIZE = 80;
+// Each coordinate predicate binds (source_id, query). Keep this below SQLite/D1
+// variable limits when a page requests many cases and each case has a fallback.
+export const D1_COORDINATE_QUERY_CHUNK_SIZE = 40;
 export const HEALTH_PENDING_OUTBOX_WARN_THRESHOLD = 100;
 export const TELEGRAM_BACKOFF_BASE_SECONDS = 30;
 export const TELEGRAM_BACKOFF_MAX_SECONDS = 1_800;
