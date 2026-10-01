@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "allowImportingTsExtensions": true, "noEmit": true },
+  "include": ["src/**/*.ts", "../src/sources/registry.ts", "../src/sources/types.ts", "../src/collector/protocol.ts"]
+}

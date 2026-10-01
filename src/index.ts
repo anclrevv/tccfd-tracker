@@ -1,4 +1,5 @@
 import { routeApi } from "./api/router";
+import { routeCollector } from "./collector/ingest";
 import { getConfig } from "./config";
 import { SourceFetchError } from "./crawler/fetch";
 import { runCrawler } from "./crawler/run";
@@ -116,6 +117,8 @@ async function scheduledRun(env: Env, scheduledTime = new Date()): Promise<void>
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
+      const collector = await routeCollector(request, env);
+      if (collector) return collector;
       const dashboard = routeDashboard(request);
       if (dashboard) return dashboard;
       return await routeApi(request, env.DB, getConfig(env));

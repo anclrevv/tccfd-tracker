@@ -3,6 +3,7 @@ import type { CaseObservation, ParsedCaselistPage, RawCaseObservation } from "..
 export type SourceAvailability = "available" | "limited" | "unavailable" | "unverified";
 export type CoverageValue = boolean | "unknown";
 export type SourceLifecycle = "DISABLED" | "SHADOW" | "PUBLIC";
+export type SourceTransport = "DIRECT" | "COLLECTOR";
 
 export interface SourceDefinition {
   id: string;
@@ -15,6 +16,7 @@ export interface SourceDefinition {
   availability: SourceAvailability;
   coverage: { fire: CoverageValue; ems: CoverageValue; rescue: CoverageValue };
   adapterId: string;
+  transport: SourceTransport;
   timeZone: "Asia/Taipei";
   lastVerified: string | null;
   crawl: {

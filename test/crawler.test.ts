@@ -162,9 +162,11 @@ describe("crawler orchestration", () => {
     const hsinchu = sourceDefinition("hsinchu-city-fire");
     await reconcileCases(env.DB, [base], "2026-09-16T07:05:50.000Z", { missingThreshold: 3, source: taichung });
     vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(invalidDtsHtml)));
-    const config = { ...getConfig(env), sources: [taichung, hsinchu] };
+    // Isolate Parser Guard semantics from the new production transport gate.
+    const directHsinchu = { ...hsinchu, transport: "DIRECT" as const };
+    const config = { ...getConfig(env), sources: [taichung, directHsinchu] };
 
-    await expect(runCrawler(env.DB, config, hsinchu, new Date("2026-09-16T07:06:00.000Z")))
+    await expect(runCrawler(env.DB, config, directHsinchu, new Date("2026-09-16T07:06:00.000Z")))
       .rejects.toThrow(/Unexpected DTS headers/u);
     expect(await env.DB.prepare(`SELECT listing_state, missing_streak FROM cases WHERE source_id = ?`)
       .bind(taichung.id).first()).toMatchObject({ listing_state: "ACTIVE", missing_streak: 0 });

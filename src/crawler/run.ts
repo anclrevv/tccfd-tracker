@@ -5,6 +5,7 @@ import { SourceFetchError } from "./fetch";
 import { normalizeAcceptedAt } from "./normalize";
 import type { SourceDefinition } from "../sources/registry";
 import { sourceAdapter } from "../sources/adapters";
+import { activeTransport } from "../sources/scheduler";
 import {
   acquireCrawlerLease,
   CrawlerLeaseLostError,
@@ -69,6 +70,7 @@ export async function runCrawler(
   const source = sourceOrNow instanceof Date ? config.sources[0]! : sourceOrNow;
   const now = sourceOrNow instanceof Date ? sourceOrNow : nowArgument;
   if (!source) throw new Error("No enabled source is configured");
+  if (activeTransport(config, source) !== "DIRECT") throw new Error(`Direct crawler cannot fetch active collector source: ${source.id}`);
   const adapter = sourceAdapter(source);
   const effectiveSource: SourceDefinition = {
     ...source,

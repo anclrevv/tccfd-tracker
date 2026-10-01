@@ -1,0 +1,10 @@
+[Unit]
+Description=Run TCFD collector once per minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+Persistent=false
+Unit=tccfd-collector.service
+
+[Install]
+WantedBy=timers.target

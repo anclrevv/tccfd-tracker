@@ -1,0 +1,10 @@
+{
+  "name": "tcfd-external-collector",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "collector": "node src/index.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

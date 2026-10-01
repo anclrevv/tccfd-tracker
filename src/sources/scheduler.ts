@@ -1,6 +1,13 @@
 import type { AppConfig } from "../config";
 import type { SourceDefinition } from "./types";
 
+// Registry transport describes a verified capability. This explicit runtime
+// allowlist is the cutover switch; until then the existing direct schedule is
+// preserved, even for a collector-capable source.
+export function activeTransport(config: AppConfig, source: SourceDefinition): "DIRECT" | "COLLECTOR" {
+  return config.collectorEnabled && config.collectorSourceIds.includes(source.id) ? "COLLECTOR" : "DIRECT";
+}
+
 export function isSourceScheduled(source: SourceDefinition, scheduledTime: Date): boolean {
   const minute = Math.floor(scheduledTime.getTime() / 60_000);
   return minute % source.crawl.intervalMinutes === source.crawl.offsetMinutes;
@@ -8,7 +15,7 @@ export function isSourceScheduled(source: SourceDefinition, scheduledTime: Date)
 
 export function scheduledSources(config: AppConfig, scheduledTime: Date): readonly SourceDefinition[] {
   const due = config.ingestSources
-    .filter((source) => isSourceScheduled(source, scheduledTime))
+    .filter((source) => activeTransport(config, source) === "DIRECT" && isSourceScheduled(source, scheduledTime))
     .sort((left, right) => left.crawl.intervalMinutes - right.crawl.intervalMinutes || left.id.localeCompare(right.id));
   if (due.length <= config.maxSourcesPerInvocation) return due;
 

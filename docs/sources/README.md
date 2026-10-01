@@ -2,6 +2,8 @@
 
 最後驗證：2026-10-01。此清單描述「公開逐案資料能否安全接入」，不是各縣市消防服務完整度。`enabled` 是 registry adapter 能力；實際部署另由 `INGEST_SOURCE_IDS`（抓取／shadow）與 `PUBLIC_SOURCE_IDS`（公開）控制。Stage A 只有臺中 public；Shadow rollout 可讓已驗證 DTS source 先 ingest 而不公開。
 
+2026-10-01 **未部署的 Collector 準備版**：七個 DTS registry 來源已設 `transport=COLLECTOR`，本機 scheduler 不再 direct fetch；`COLLECTOR_ENABLED=false` 且 Pi 未上線。下表 `registry enabled=是` 只表示有 adapter，不表示這版部署後能自動 ingest。既有 production 尚在舊版 direct-fetch 行為；部署前需先處理 transport 切換與 migration gate。
+
 | source id | 縣市 | availability | coverage（火災／救護／救援） | adapter | parser | registry enabled | 實際部署 |
 |---|---|---|---|---|---|---:|---:|
 | `taipei-fire` | 臺北市 | available | 是／是／未知 | 待完成 `taipei-json` | — | 否 | 否 |
@@ -12,14 +14,14 @@
 | `hsinchu-county-fire` | 新竹縣 | unavailable | 否／否／否 | none | — | 否 | 否 |
 | `miaoli-fire` | 苗栗縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `taichung-fire` | 臺中市 | available | 是／是／未知 | `taichung-list` | `taichung-list@1.3.0` | 是 | **是** |
-| `changhua-fire` | 彰化縣 | available | 是／是／未知 | 待完成 HTML | — | 否 | 否 |
+| `changhua-fire` | 彰化縣 | available | 是／是／未知 | `changhua-list` prototype | `changhua-list@0.1.0` | 否 | 否 |
 | `nantou-fire` | 南投縣 | available | 是／是／未知 | 待完成 HTML | — | 否 | 否 |
 | `yunlin-fire` | 雲林縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `chiayi-city-fire` | 嘉義市 | limited | 是／否／未知 | 待完成 HTML | — | 否 | 否 |
 | `chiayi-county-fire` | 嘉義縣 | unverified | 未知／未知／未知 | 待驗證 HTML | — | 否 | 否 |
 | `tainan-fire` | 臺南市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `kaohsiung-fire` | 高雄市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
-| `pingtung-fire` | 屏東縣 | available | 是／是／未知 | 待完成 HTML | — | 否 | 否 |
+| `pingtung-fire` | 屏東縣 | available | 是／是／未知 | `pingtung-html` prototype | `pingtung-news119@0.1.0` | 否 | 否 |
 | `yilan-fire` | 宜蘭縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `hualien-fire` | 花蓮縣 | unavailable | 否／否／否 | none | — | 否 | 否 |
 | `taitung-fire` | 臺東縣 | unverified | 未知／未知／未知 | endpoint 待確認 | — | 否 | 否 |

@@ -1,6 +1,7 @@
 import { HEALTH_PENDING_OUTBOX_WARN_THRESHOLD, type AppConfig } from "../config";
 import { sourceAdapter } from "../sources/adapters";
 import type { SourceDefinition } from "../sources/registry";
+import { activeTransport } from "../sources/scheduler";
 import { API_ATTRIBUTION, jsonResponse } from "./common";
 
 interface CrawlerRunRow {
@@ -14,19 +15,24 @@ interface CrawlerRunRow {
 }
 interface OutboxCounts { pending: number; failed: number }
 interface GeocodeCounts { pending: number; processing: number; found: number; not_found: number; failed: number }
-interface SourceSnapshot { latest: CrawlerRunRow | null; latestOperational: CrawlerRunRow | null; latestSuccessful: CrawlerRunRow | null }
+interface CollectorStatusRow { collector_id: string; last_seen_at: string; last_kind: "HEARTBEAT" | "FETCH_FAILURE" }
+interface SourceSnapshot { latest: CrawlerRunRow | null; latestOperational: CrawlerRunRow | null; latestSuccessful: CrawlerRunRow | null; collector: CollectorStatusRow | null }
 
 const RUN_COLUMNS = `id, started_at, finished_at, success, row_count, ems_count,
   page_count, source_page_count, listing_complete, source_last_modified_at,
   parser_version, adapter_id, error_message, outcome, skipped_reason, error_type, duration_ms`;
 
-async function sourceSnapshot(db: D1Database, sourceId: string): Promise<SourceSnapshot> {
-  const [latest, latestOperational, latestSuccessful] = await Promise.all([
-    db.prepare(`SELECT ${RUN_COLUMNS} FROM crawler_runs WHERE source_id = ? ORDER BY id DESC LIMIT 1`).bind(sourceId).first<CrawlerRunRow>(),
-    db.prepare(`SELECT ${RUN_COLUMNS} FROM crawler_runs WHERE source_id = ? AND outcome != 'SKIPPED' ORDER BY id DESC LIMIT 1`).bind(sourceId).first<CrawlerRunRow>(),
-    db.prepare(`SELECT ${RUN_COLUMNS} FROM crawler_runs WHERE source_id = ? AND success = 1 ORDER BY id DESC LIMIT 1`).bind(sourceId).first<CrawlerRunRow>(),
+async function sourceSnapshot(db: D1Database, source: SourceDefinition): Promise<SourceSnapshot> {
+  const [latest, latestOperational, latestSuccessful, collector] = await Promise.all([
+    db.prepare(`SELECT ${RUN_COLUMNS} FROM crawler_runs WHERE source_id = ? ORDER BY id DESC LIMIT 1`).bind(source.id).first<CrawlerRunRow>(),
+    db.prepare(`SELECT ${RUN_COLUMNS} FROM crawler_runs WHERE source_id = ? AND outcome != 'SKIPPED' ORDER BY id DESC LIMIT 1`).bind(source.id).first<CrawlerRunRow>(),
+    db.prepare(`SELECT ${RUN_COLUMNS} FROM crawler_runs WHERE source_id = ? AND success = 1 ORDER BY id DESC LIMIT 1`).bind(source.id).first<CrawlerRunRow>(),
+    source.transport === "COLLECTOR"
+      ? db.prepare(`SELECT collector_id, last_seen_at, last_kind FROM collector_status WHERE source_id = ? ORDER BY last_seen_at DESC LIMIT 1`)
+        .bind(source.id).first<CollectorStatusRow>()
+      : Promise.resolve(null),
   ]);
-  return { latest, latestOperational, latestSuccessful };
+  return { latest, latestOperational, latestSuccessful, collector };
 }
 
 async function globalCounts(db: D1Database): Promise<{ outbox: OutboxCounts; geocoding: GeocodeCounts }> {
@@ -46,6 +52,7 @@ async function globalCounts(db: D1Database): Promise<{ outbox: OutboxCounts; geo
 }
 
 function sourceHealth(source: SourceDefinition, snapshot: SourceSnapshot, config: AppConfig, now: Date) {
+  const transport = activeTransport(config, source);
   const successTime = snapshot.latestSuccessful?.finished_at ?? snapshot.latestSuccessful?.started_at ?? null;
   const freshnessMinutes = Math.max(config.healthMaxCrawlAgeMinutes, source.crawl.intervalMinutes * 3);
   const age = successTime ? now.getTime() - Date.parse(successTime) : Number.POSITIVE_INFINITY;
@@ -54,7 +61,11 @@ function sourceHealth(source: SourceDefinition, snapshot: SourceSnapshot, config
     ? Math.max(0, now.getTime() - Date.parse(snapshot.latestOperational.started_at))
     : Number.POSITIVE_INFINITY;
   const reasons: string[] = [];
-  if (!recent) reasons.push("no_recent_successful_crawl");
+  if (!recent) reasons.push(transport === "COLLECTOR" ? "no_recent_successful_observation" : "no_recent_successful_crawl");
+  if (transport === "COLLECTOR" && (!snapshot.collector || now.getTime() - Date.parse(snapshot.collector.last_seen_at) > freshnessMinutes * 60_000)) {
+    reasons.push("collector_offline");
+  }
+  if (transport === "COLLECTOR" && snapshot.collector?.last_kind === "FETCH_FAILURE") reasons.push("collector_fetch_failed");
   if (snapshot.latestOperational?.outcome === "FAILED") reasons.push("latest_crawl_failed");
   if (snapshot.latestOperational?.outcome === "RUNNING") {
     reasons.push(runningAge <= config.crawlerLeaseSeconds * 1_000 ? "crawl_in_progress" : "crawler_run_stalled");
@@ -64,6 +75,11 @@ function sourceHealth(source: SourceDefinition, snapshot: SourceSnapshot, config
     status: reasons.length === 0 ? "healthy" : "degraded",
     reasons,
     cadence_minutes: source.crawl.intervalMinutes,
+    transport: source.transport,
+    active_transport: transport,
+    collector_enabled: transport === "COLLECTOR",
+    state: source.transport === "COLLECTOR" && transport === "DIRECT" ? "WAITING_FOR_COLLECTOR" : "ACTIVE",
+    lastCollectorSeenAt: snapshot.collector?.last_seen_at ?? null,
     freshness_threshold_minutes: freshnessMinutes,
     lastSuccessfulFetch: successTime,
     lastSourceUpdate: snapshot.latestSuccessful?.source_last_modified_at ?? null,
@@ -79,7 +95,7 @@ type SourceHealth = ReturnType<typeof sourceHealth>;
 
 export async function health(db: D1Database, config: AppConfig, now = new Date()): Promise<Response> {
   const [snapshots, counts] = await Promise.all([
-    Promise.all(config.sources.map(async (source) => [source, await sourceSnapshot(db, source.id)] as const)),
+    Promise.all(config.sources.map(async (source) => [source, await sourceSnapshot(db, source)] as const)),
     globalCounts(db),
   ]);
   const ingestionSources = Object.fromEntries(snapshots.map(([source, snapshot]) => [source.id, sourceHealth(source, snapshot, config, now)]));
@@ -101,7 +117,9 @@ export async function health(db: D1Database, config: AppConfig, now = new Date()
   const ingestionStatus = ingestionReasons.length === 0 ? "healthy" : "degraded";
   const singleSource = config.publicSources.length === 1 ? sources[config.publicSources[0]!.id] : null;
   const compactIngestion = Object.fromEntries(Object.entries(ingestionSources).map(([id, source]) => [id, {
-    status: source.status, reasons: source.reasons, lastSuccessfulFetch: source.lastSuccessfulFetch,
+    status: source.status, reasons: source.reasons, transport: source.transport,
+    active_transport: source.active_transport, collector_enabled: source.collector_enabled, state: source.state,
+    lastSuccessfulFetch: source.lastSuccessfulFetch, lastCollectorSeenAt: source.lastCollectorSeenAt,
   }]));
   return jsonResponse({
     // `status` remains the public serving contract. Shadow degradation is
@@ -118,7 +136,7 @@ export async function health(db: D1Database, config: AppConfig, now = new Date()
 
 export async function systemStatus(db: D1Database, config: AppConfig): Promise<Response> {
   const [snapshots, counts] = await Promise.all([
-    Promise.all(config.publicSources.map(async (source) => [source.id, await sourceSnapshot(db, source.id)] as const)),
+    Promise.all(config.publicSources.map(async (source) => [source.id, await sourceSnapshot(db, source)] as const)),
     globalCounts(db),
   ]);
   return jsonResponse({ data: { sources: Object.fromEntries(snapshots), ...counts }, meta: API_ATTRIBUTION });

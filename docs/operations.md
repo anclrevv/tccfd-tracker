@@ -2,6 +2,10 @@
 
 本文件描述 staging／production 維運流程。Repository 的一般測試與 CI 不會建立或變更任何 remote Cloudflare 或 Telegram 資源；所有遠端 migration、secret 與 deployment 都必須由維運者明確執行。
 
+2026-10-02 Collector 準備架構詳見 [`../collector/README.md`](../collector/README.md)。七個 DTS 是 COLLECTOR candidate，但直到 `COLLECTOR_ENABLED=true` 且逐一加入 `COLLECTOR_SOURCE_IDS`，新程式仍保留原有 DIRECT 排程。這只是維持既有行為，並未修復 Worker 對 DTS 的抓取失敗。production 尚未部署這版，也未接通 Pi。
+
+0009 套用後的本機／未來非正式環境可用 `collector_observations`（`source_id/status/fetched_at/received_at/parser_version/row_count/error_type`）、`collector_status`（heartbeat/fetch failure）與 `crawler_runs` 做只讀品質統計；`/health` 的 ingestion scope 另顯示 transport 與最近 collector seen。完整 HTML 不落 D1。HMAC/nonce 拒絕目前只有 HTTP code，尚未建立持久化的 `signature_failure_count`／`replay_rejected_count` 聚合；不應在 production 宣稱這兩個計數已可用。此設計避免未認證流量每次都對 D1 寫入造成擴大攻擊面。
+
 目前 production rollout 以 `INGEST_SOURCE_IDS` 與 `PUBLIC_SOURCE_IDS` 分離 ingestion/public。Shadow source 會完整保存案件、events、crawler audit、health 與 bounded quality metrics，但不進入 public API／Dashboard。`TELEGRAM_ENABLED=false` 時任何 source 都不建立通知工作；完整部署流程見 [`deployment.md`](deployment.md)。
 
 ## Source quality snapshot

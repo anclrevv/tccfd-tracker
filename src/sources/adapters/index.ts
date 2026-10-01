@@ -1,10 +1,14 @@
 import type { SourceAdapter, SourceDefinition } from "../types";
 import { taichungAdapter } from "./taichung";
 import { dtsAdapter } from "../families/dts";
+import { changhuaAdapter } from "./changhua";
+import { pingtungAdapter } from "./pingtung";
 
 const ADAPTERS = new Map<string, SourceAdapter>([
   [taichungAdapter.id, taichungAdapter],
   [dtsAdapter.id, dtsAdapter],
+  [changhuaAdapter.id, changhuaAdapter],
+  [pingtungAdapter.id, pingtungAdapter],
 ]);
 
 export function sourceAdapter(source: SourceDefinition): SourceAdapter {

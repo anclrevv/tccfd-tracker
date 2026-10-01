@@ -1,0 +1,16 @@
+[Unit]
+Description=TCFD external source collector (one bounded cycle)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=CHANGE_ME
+WorkingDirectory=CHANGE_ME_REPOSITORY_PATH
+EnvironmentFile=/etc/tccfd-collector.env
+ExecStart=CHANGE_ME_NODE_PATH CHANGE_ME_REPOSITORY_PATH/collector/src/index.ts --run-once
+TimeoutStartSec=120
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

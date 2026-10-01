@@ -49,6 +49,7 @@ flowchart LR
 模組責任：
 
 - `src/sources/`：22 縣市 registry、availability/coverage、deterministic scheduler、adapter registry 與 DTS family。
+- `transport=DIRECT|COLLECTOR`：Cron 只排程 DIRECT。七個 DTS 已標為 COLLECTOR candidate，但 Worker 端 `COLLECTOR_ENABLED=false` 且本輪未部署，Pi 未上線；其狀態不應被解讀為已開始 collector ingestion。見 [`collector/README.md`](collector/README.md)。
 - `src/crawler/`：有界下載、臺中 parser、source-aware 正規化、identity 與單來源 crawler orchestration。
 - `src/cases/`：observed events 與 D1 reconciliation；沒有 enforced workflow state machine。
 - `src/telegram/`：HTML-safe formatter、Bot API client、可恢復 lease、SEND/EDIT 與 bounded retry。
@@ -56,6 +57,8 @@ flowchart LR
 - `src/dashboard/`：同源 HTML/CSS/JavaScript Dashboard 與安全標頭。
 - `src/geocoding/`：Cron 背景定位、D1 cache、claim lease、bounded retry 與公開精度 query。
 - `src/config.ts`：`INGEST_SOURCE_IDS`／`PUBLIC_SOURCE_IDS`、單輪來源上限與所有可調整限制的集中入口。兩個清單都必須明確設定；PUBLIC 必須是 INGEST 子集。
+
+Non-DTS 本輪實測與 adapter prototype 見 [`docs/source-discovery/`](docs/source-discovery/)；彰化、屏東 parser 仍 fail closed，尚未加入 runtime ingest allowlist。
 
 ### Source lifecycle（Shadow rollout）
 
@@ -126,6 +129,9 @@ Migration 建立：
 | `notification_outbox_manual_retries` | 指定 FAILED 工作的人工重排紀錄 |
 | `crawler_runs` | 每次來源請求、SKIPPED/成功/失敗、筆數與錯誤摘要 |
 | `crawler_leases` | Cron 重疊防護與 owner/expiry fencing |
+| `collector_nonces` | Collector request replay protection（TTL 清理） |
+| `collector_observations` | 原始 observation hash、來源、parser version 與處理結果；不存完整 HTML |
+| `collector_status` | Collector heartbeat 與 fetch failure（不進 reconciliation） |
 | `geocode_cache` | 背景地址定位結果、claim lease、attempts 與 bounded retry |
 
 Indexes：

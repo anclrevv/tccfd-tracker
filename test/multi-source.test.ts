@@ -4,7 +4,7 @@ import { getConfig } from "../src/config";
 import { generateCaseIdentity } from "../src/crawler/identity";
 import { acquireCrawlerLease, releaseCrawlerLease } from "../src/crawler/lease";
 import { normalizeObservation } from "../src/crawler/normalize";
-import { scheduledSources } from "../src/sources/scheduler";
+import { activeTransport, scheduledSources } from "../src/sources/scheduler";
 import { enabledSources, registeredSources, sourceDefinition } from "../src/sources/registry";
 import { health } from "../src/api/health";
 import { apiMetadata } from "../src/api/meta";
@@ -86,6 +86,7 @@ describe("multi-source architecture", () => {
     const taichung = sourceDefinition("taichung-fire");
     const candidates = ["keelung-fire", "miaoli-fire", "yunlin-fire"].map((id) => ({
       ...sourceDefinition(id),
+      transport: "DIRECT" as const,
       crawl: { ...sourceDefinition(id).crawl, intervalMinutes: 5, offsetMinutes: 0 },
     }));
     const config = {
@@ -101,18 +102,41 @@ describe("multi-source architecture", () => {
     expect(first[1]).not.toBe(second[1]);
   });
 
-  it("gives all eight Stage A ingest sources a deterministic five-minute slot", () => {
+  it("preserves direct scheduling until each collector source is explicitly cut over", () => {
     const base = getConfig(env);
     const ids = ["taichung-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "yunlin-fire", "tainan-fire", "kaohsiung-fire", "yilan-fire"];
     const sources = ids.map((id) => sourceDefinition(id));
     const config = { ...base, sources, ingestSources: sources, ingestSourceIds: ids, maxSourcesPerInvocation: 3 };
+    expect(activeTransport(config, sourceDefinition("tainan-fire"))).toBe("DIRECT");
     const observed = new Set<string>();
     for (let minute = 0; minute < 5; minute += 1) {
       const due = scheduledSources(config, new Date(Date.UTC(2026, 9, 1, 0, minute)));
       expect(due.length).toBeLessThanOrEqual(3);
       for (const source of due) observed.add(source.id);
     }
-    expect([...observed].sort()).toEqual(ids.slice().sort());
+    expect(observed.has("taichung-fire")).toBe(true);
+    expect(observed.has("tainan-fire")).toBe(true);
+    const switched = { ...config, collectorEnabled: true, collectorSourceIds: ["tainan-fire"] };
+    expect(activeTransport(switched, sourceDefinition("tainan-fire"))).toBe("COLLECTOR");
+    const afterCutover = new Set<string>();
+    for (let minute = 0; minute < 5; minute += 1) {
+      for (const source of scheduledSources(switched, new Date(Date.UTC(2026, 9, 1, 0, minute)))) {
+        afterCutover.add(source.id);
+      }
+    }
+    expect(afterCutover.has("tainan-fire")).toBe(false);
+    expect(afterCutover.has("keelung-fire")).toBe(true);
+  });
+
+  it("rejects unknown, non-ingested, or non-collector source cutover settings", () => {
+    const base = { ...env, INGEST_SOURCE_IDS: "taichung-fire,tainan-fire",
+      PUBLIC_SOURCE_IDS: "taichung-fire", COLLECTOR_ENABLED: "true" };
+    expect(() => getConfig({ ...base, COLLECTOR_SOURCE_IDS: "tainan-fire" })).not.toThrow();
+    expect(() => getConfig({ ...base, COLLECTOR_SOURCE_IDS: "taichung-fire" })).toThrow("not collector-capable");
+    expect(() => getConfig({ ...base, COLLECTOR_SOURCE_IDS: "keelung-fire" })).toThrow("not ingest-enabled");
+    expect(() => getConfig({ ...base, COLLECTOR_SOURCE_IDS: "tainan-fier" })).toThrow("not registered");
+    expect(() => getConfig({ ...base, COLLECTOR_ENABLED: "false", COLLECTOR_SOURCE_IDS: "tainan-fire" }))
+      .toThrow("requires COLLECTOR_ENABLED=true");
   });
 
   it("reports aggregate and per-source health without hiding a healthy source", async () => {

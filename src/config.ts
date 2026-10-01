@@ -34,6 +34,8 @@ export interface AppConfig {
   publicSources: readonly SourceDefinition[];
   ingestSourceIds: readonly string[];
   publicSourceIds: readonly string[];
+  collectorEnabled: boolean;
+  collectorSourceIds: readonly string[];
   maxSourcesPerInvocation: number;
   crawlMaxPages: number;
   crawlTimeoutMs: number;
@@ -46,6 +48,15 @@ export interface AppConfig {
   healthMaxCrawlAgeMinutes: number;
   crawlerLeaseSeconds: number;
 }
+
+// Wrangler generates literal types for local vars. Runtime deployments and
+// tests may select different allowlists without redefining platform bindings.
+type RuntimeConfigEnv = Omit<Env, "INGEST_SOURCE_IDS" | "PUBLIC_SOURCE_IDS" | "COLLECTOR_ENABLED" | "COLLECTOR_SOURCE_IDS"> & {
+  INGEST_SOURCE_IDS?: string;
+  PUBLIC_SOURCE_IDS?: string;
+  COLLECTOR_ENABLED?: string;
+  COLLECTOR_SOURCE_IDS?: string;
+};
 
 function booleanSetting(name: string, value: string): boolean {
   if (value === "true") return true;
@@ -68,7 +79,7 @@ function enumSetting<T extends string>(name: string, value: string, allowed: rea
   return value as T;
 }
 
-export function getConfig(env: Env): AppConfig {
+export function getConfig(env: RuntimeConfigEnv): AppConfig {
   // INGEST_SOURCE_IDS is the explicit runtime allowlist. ENABLED_SOURCE_IDS is
   // accepted only as a backwards-compatible alias for older deployments; it
   // never falls back to every registry source.
@@ -99,6 +110,17 @@ export function getConfig(env: Env): AppConfig {
     if (!ingestIdSet.has(id)) throw new Error(`PUBLIC_SOURCE_IDS must be a subset of INGEST_SOURCE_IDS: ${id}`);
   }
   const publicSources = publicSourceIds.map((id) => sourceDefinition(id));
+  const collectorEnabled = booleanSetting("COLLECTOR_ENABLED", env.COLLECTOR_ENABLED ?? "false");
+  const collectorSourceIds = [...new Set((env.COLLECTOR_SOURCE_IDS ?? "")
+    .split(",").map((value) => value.trim()).filter(Boolean))];
+  if (!collectorEnabled && collectorSourceIds.length) {
+    throw new Error("COLLECTOR_SOURCE_IDS requires COLLECTOR_ENABLED=true");
+  }
+  for (const id of collectorSourceIds) {
+    const source = sourceDefinition(id);
+    if (!ingestIdSet.has(id)) throw new Error(`Collector source is not ingest-enabled: ${id}`);
+    if (source.transport !== "COLLECTOR") throw new Error(`Source is not collector-capable: ${id}`);
+  }
   const telegramUpdateMode = enumSetting(
     "TELEGRAM_UPDATE_MODE",
     env.TELEGRAM_UPDATE_MODE,
@@ -114,6 +136,8 @@ export function getConfig(env: Env): AppConfig {
     publicSources,
     ingestSourceIds,
     publicSourceIds,
+    collectorEnabled,
+    collectorSourceIds,
     maxSourcesPerInvocation: integerSetting(
       "MAX_SOURCES_PER_INVOCATION",
       env.MAX_SOURCES_PER_INVOCATION || String(DEFAULT_MAX_SOURCES_PER_INVOCATION),

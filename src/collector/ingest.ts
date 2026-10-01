@@ -1,0 +1,205 @@
+import { getConfig } from "../config";
+import { reconcileCases } from "../cases/reconcile";
+import { acquireCrawlerLease, fenceCrawlerLease, releaseCrawlerLease } from "../crawler/lease";
+import { sourceAdapter } from "../sources/adapters";
+import { sourceDefinition } from "../sources/registry";
+import {
+  canonicalSignature, COLLECTOR_CLOCK_SKEW_MS, COLLECTOR_NONCE_RETENTION_MS,
+  COLLECTOR_OBSERVATION_PATH, COLLECTOR_PROTOCOL_VERSION, COLLECTOR_STATUS_PATH,
+  MAX_COLLECTOR_BODY_BYTES, MAX_COLLECTOR_REQUEST_BYTES, sha256Hex, verifyCollectorSignature,
+  type CollectorObservation, type CollectorStatus,
+} from "./protocol";
+
+type CollectorEnv = Env & { COLLECTOR_CREDENTIALS?: string };
+type Credential = { secret: string; allowed_sources: string[] };
+
+function response(code: string, status: number): Response {
+  return Response.json({ error: code }, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+}
+
+function credentials(env: CollectorEnv, id: string): Credential | null {
+  if (!env.COLLECTOR_CREDENTIALS) return null;
+  try {
+    const registry: unknown = JSON.parse(env.COLLECTOR_CREDENTIALS);
+    if (!registry || typeof registry !== "object" || Array.isArray(registry)) return null;
+    const item: unknown = (registry as Record<string, unknown>)[id];
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const value = item as Record<string, unknown>;
+    if (typeof value.secret !== "string" || !Array.isArray(value.allowed_sources) ||
+        !value.allowed_sources.every((source) => typeof source === "string")) return null;
+    return { secret: value.secret, allowed_sources: value.allowed_sources as string[] };
+  } catch { return null; }
+}
+
+async function readBounded(request: Request): Promise<Uint8Array | null> {
+  const length = Number(request.headers.get("content-length"));
+  if (length > MAX_COLLECTOR_REQUEST_BYTES || !request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_COLLECTOR_REQUEST_BYTES) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function validObservation(value: unknown): value is CollectorObservation {
+  return isRecord(value) && value.protocol_version === COLLECTOR_PROTOCOL_VERSION &&
+    typeof value.collector_id === "string" && typeof value.source_id === "string" &&
+    typeof value.fetched_at === "string" && typeof value.http_status === "number" &&
+    typeof value.content_type === "string" && value.body_encoding === "utf-8" &&
+    typeof value.body === "string" && typeof value.body_sha256 === "string" &&
+    typeof value.final_url === "string" && typeof value.fetch_duration_ms === "number";
+}
+
+function validStatus(value: unknown): value is CollectorStatus {
+  return isRecord(value) && value.protocol_version === COLLECTOR_PROTOCOL_VERSION &&
+    typeof value.collector_id === "string" && typeof value.source_id === "string" &&
+    (value.kind === "HEARTBEAT" || value.kind === "FETCH_FAILURE") && typeof value.observed_at === "string";
+}
+
+export async function routeCollector(request: Request, env: CollectorEnv): Promise<Response | null> {
+  const path = new URL(request.url).pathname;
+  if (path !== COLLECTOR_OBSERVATION_PATH && path !== COLLECTOR_STATUS_PATH) return null;
+  // This gate defaults closed even if code is deployed before secrets and D1 migration.
+  if (String(env.COLLECTOR_ENABLED) !== "true") return response("NOT_FOUND", 404);
+  if (request.method !== "POST") return response("METHOD_NOT_ALLOWED", 405);
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return response("INVALID_CONTENT_TYPE", 415);
+  const bytes = await readBounded(request);
+  if (!bytes) return response("PAYLOAD_TOO_LARGE", 413);
+  const id = request.headers.get("X-Collector-ID") ?? "";
+  const timestamp = request.headers.get("X-Collector-Timestamp") ?? "";
+  const nonce = request.headers.get("X-Collector-Nonce") ?? "";
+  const suppliedHash = request.headers.get("X-Collector-Content-SHA256") ?? "";
+  const signature = request.headers.get("X-Collector-Signature") ?? "";
+  const credential = credentials(env, id);
+  if (!credential || !/^[a-zA-Z0-9_-]{16,128}$/u.test(nonce)) return response("UNAUTHORIZED", 401);
+  const timestampMs = Date.parse(timestamp);
+  const now = Date.now();
+  if (!Number.isFinite(timestampMs) || Math.abs(now - timestampMs) > COLLECTOR_CLOCK_SKEW_MS) return response("STALE_REQUEST", 401);
+  if (suppliedHash !== await sha256Hex(bytes)) return response("INVALID_HASH", 401);
+  if (!await verifyCollectorSignature(credential.secret,
+    canonicalSignature("POST", path, timestamp, nonce, suppliedHash), signature)) return response("UNAUTHORIZED", 401);
+  let payload: unknown;
+  try { payload = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes)); }
+  catch { return response("INVALID_JSON", 400); }
+  if (!isRecord(payload) || payload.collector_id !== id || typeof payload.source_id !== "string" ||
+      !credential.allowed_sources.includes(payload.source_id)) return response("UNAUTHORIZED_SOURCE", 403);
+  const config = getConfig(env);
+  if (!config.ingestSourceIds.includes(payload.source_id)) return response("SOURCE_NOT_INGEST_ENABLED", 403);
+  if (!config.collectorSourceIds.includes(payload.source_id)) return response("SOURCE_NOT_COLLECTOR_ENABLED", 403);
+  const source = sourceDefinition(payload.source_id);
+  if (source.transport !== "COLLECTOR") return response("WRONG_TRANSPORT", 403);
+  // Incremental TTL cleanup avoids a table scan or an unbounded delete per request.
+  await env.DB.prepare(`DELETE FROM collector_nonces WHERE rowid IN (
+    SELECT rowid FROM collector_nonces WHERE expires_at < ? LIMIT 50
+  )`).bind(new Date(now).toISOString()).run();
+  const nonceStored = await env.DB.prepare(`
+    INSERT INTO collector_nonces (collector_id, nonce, received_at, expires_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(collector_id, nonce) DO NOTHING RETURNING nonce
+  `).bind(id, nonce, new Date(now).toISOString(), new Date(now + COLLECTOR_NONCE_RETENTION_MS).toISOString())
+    .first<{ nonce: string }>();
+  if (!nonceStored) return response("REPLAY", 409);
+
+  if (path === COLLECTOR_STATUS_PATH) {
+    if (!validStatus(payload) || !Number.isFinite(Date.parse(payload.observed_at)) ||
+        Math.abs(now - Date.parse(payload.observed_at)) > COLLECTOR_CLOCK_SKEW_MS) return response("INVALID_STATUS", 422);
+    await env.DB.prepare(`INSERT INTO collector_status (collector_id, source_id, last_seen_at, last_kind, last_fetch_error)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(collector_id, source_id) DO UPDATE SET
+        last_seen_at = excluded.last_seen_at, last_kind = excluded.last_kind,
+        last_fetch_error = excluded.last_fetch_error`).bind(
+      id, source.id, new Date(now).toISOString(), payload.kind,
+      payload.kind === "FETCH_FAILURE" ? String(payload.error_kind ?? "NETWORK").slice(0, 80) : null,
+    ).run();
+    return Response.json({ accepted: true, reconciled: false }, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  if (!validObservation(payload)) return response("INVALID_OBSERVATION", 422);
+  if (!Number.isInteger(payload.http_status) || payload.http_status < 200 || payload.http_status >= 300 ||
+      !/^text\/html(?:;|$)/iu.test(payload.content_type)) return response("FETCH_NOT_SUCCESSFUL", 422);
+  const fetchedAtMs = Date.parse(payload.fetched_at);
+  // The latest-observation fence compares stored timestamps lexically. Require
+  // one canonical UTC representation so an offset cannot bypass that ordering.
+  if (!Number.isFinite(fetchedAtMs) || new Date(fetchedAtMs).toISOString() !== payload.fetched_at ||
+      Math.abs(now - fetchedAtMs) > COLLECTOR_CLOCK_SKEW_MS) return response("STALE_OBSERVATION", 422);
+  if (new TextEncoder().encode(payload.body).byteLength > Math.min(MAX_COLLECTOR_BODY_BYTES, source.crawl.maxResponseBytes)) {
+    return response("BODY_TOO_LARGE", 413);
+  }
+  let finalUrl: URL;
+  try { finalUrl = new URL(payload.final_url); } catch { return response("INVALID_FINAL_URL", 422); }
+  if (finalUrl.protocol !== "https:" || finalUrl.origin !== new URL(source.sourceUrl).origin) return response("INVALID_FINAL_URL", 422);
+  if (payload.body_sha256 !== await sha256Hex(new TextEncoder().encode(payload.body))) return response("INVALID_BODY_HASH", 422);
+  const key = await sha256Hex(new TextEncoder().encode([id, source.id, payload.fetched_at, payload.body_sha256].join("|")));
+  const adapter = sourceAdapter(source);
+  if (!adapter.parse) return response("ADAPTER_NOT_READY", 422);
+  const lease = await acquireCrawlerLease(env.DB, new Date(now), config.crawlerLeaseSeconds, crypto.randomUUID(), source.id);
+  if (!lease) return response("SOURCE_BUSY", 409);
+  try {
+    const existing = await env.DB.prepare("SELECT status FROM collector_observations WHERE observation_key = ?")
+      .bind(key).first<{ status: string }>();
+    if (existing?.status === "COMPLETED") return Response.json({ accepted: true, already_processed: true });
+    const latest = await env.DB.prepare(`SELECT fetched_at FROM collector_observations
+      WHERE source_id = ? AND status = 'COMPLETED' ORDER BY fetched_at DESC LIMIT 1`)
+      .bind(source.id).first<{ fetched_at: string }>();
+    if (latest && payload.fetched_at <= latest.fetched_at) return response("OUT_OF_ORDER_OBSERVATION", 409);
+    await env.DB.prepare(`INSERT INTO collector_observations (
+      observation_key, collector_id, source_id, fetched_at, received_at, body_sha256, body_bytes, parser_version, status, owner_token
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSING', ?)
+    ON CONFLICT(observation_key) DO UPDATE SET status = 'PROCESSING', owner_token = excluded.owner_token,
+      error_type = NULL`).bind(key, id, source.id, payload.fetched_at, new Date(now).toISOString(),
+      payload.body_sha256, new TextEncoder().encode(payload.body).byteLength, adapter.parserVersion, lease.ownerToken).run();
+    const run = await env.DB.prepare(`INSERT INTO crawler_runs (
+      source_id, adapter_id, started_at, success, parser_version, created_at, outcome
+    ) VALUES (?, ?, ?, 0, ?, ?, 'RUNNING')`).bind(
+      source.id, adapter.id, new Date(now).toISOString(), adapter.parserVersion, new Date(now).toISOString(),
+    ).run();
+    const runId = Number(run.meta.last_row_id);
+    if (!Number.isInteger(runId) || runId < 1) throw new Error("Collector crawler audit insert failed");
+    try {
+      const parsed = adapter.parse(payload.body, source);
+      const observations = parsed.observations.map((raw) => adapter.normalize(raw, source));
+      const result = await reconcileCases(env.DB, observations, new Date(now).toISOString(), {
+        missingThreshold: config.missingThreshold, telegramEnabled: config.telegramEnabled,
+        listingComplete: true, source,
+      }, {
+        before: [fenceCrawlerLease(env.DB, lease)],
+        after: (result) => [
+          env.DB.prepare(`UPDATE collector_observations SET status = 'COMPLETED', row_count = ?, completed_at = ?
+            WHERE observation_key = ? AND owner_token = ?`).bind(observations.length, new Date().toISOString(), key, lease.ownerToken),
+          env.DB.prepare(`UPDATE crawler_runs SET finished_at = ?, success = 1, http_status = ?, page_count = 1,
+            source_page_count = 1, listing_complete = 1, row_count = ?, ems_count = ?, new_cases = ?, updated_cases = ?,
+            outcome = 'COMPLETED', duration_ms = ? WHERE id = ? AND outcome = 'RUNNING'`).bind(
+            new Date().toISOString(), payload.http_status, observations.length,
+            observations.filter((caseObservation) => caseObservation.caseClass === "緊急救護").length,
+            result.newCases, result.updatedCases, Date.now() - now, runId,
+          ),
+        ],
+      });
+      return Response.json({ accepted: true, already_processed: false, row_count: observations.length,
+        new_cases: result.newCases, updated_cases: result.updatedCases }, { headers: { "Cache-Control": "no-store" } });
+    } catch (error) {
+      const errorType = error instanceof Error ? error.name : "UnknownError";
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE collector_observations SET status = 'FAILED', error_type = ?
+          WHERE observation_key = ? AND owner_token = ?`).bind(errorType, key, lease.ownerToken),
+        env.DB.prepare(`UPDATE crawler_runs SET finished_at = ?, success = 0, outcome = 'FAILED', error_type = ?, duration_ms = ?
+          WHERE id = ? AND outcome = 'RUNNING'`).bind(new Date().toISOString(), errorType, Date.now() - now, runId),
+      ]);
+      return response("PARSER_OR_RECONCILIATION_FAILED", 422);
+    }
+  } finally { await releaseCrawlerLease(env.DB, lease); }
+}

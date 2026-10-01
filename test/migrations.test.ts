@@ -14,6 +14,7 @@ describe("D1 migrations", () => {
     expect(await tableNames()).toEqual(expect.arrayContaining([
       "cases", "case_events", "crawler_leases", "crawler_runs",
       "geocode_cache", "notification_outbox", "notification_outbox_events", "notification_outbox_manual_retries",
+      "collector_nonces", "collector_observations", "collector_status",
     ]));
     const outboxColumns = await env.DB.prepare("PRAGMA table_info(notification_outbox)")
       .all<{ name: string }>();
@@ -45,6 +46,8 @@ describe("D1 migrations", () => {
       "idx_crawler_runs_source_success_id",
       "idx_cases_source_accepted_at", "idx_cases_jurisdiction_accepted_at",
       "idx_crawler_runs_source_outcome_started", "idx_geocode_cache_source_status",
+      "idx_collector_nonces_expires", "idx_collector_observations_source_received",
+      "idx_collector_observations_source_order",
     ]));
   });
 
@@ -222,5 +225,25 @@ describe("D1 migrations", () => {
     `).first()).toEqual({
       id: "existing-taichung-case", source_id: "taichung-fire", jurisdiction_code: "TXG", source_key: "synthetic:existing-key",
     });
+  });
+
+  it("upgrades populated 0008 to 0009 without changing Taichung identity or events", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 8));
+    const at = "2026-10-01T00:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO cases (
+        id, source_id, jurisdiction_code, source_key, accepted_at, case_class, dispatch_units_json,
+        normalized_status, first_seen_at, last_seen_at, created_at, updated_at
+      ) VALUES ('txg-legacy', 'taichung-fire', 'TXG', 'synthetic:unchanged', ?, '緊急救護', '[]',
+        'DISPATCHED', ?, ?, ?, ?)`).bind(at, at, at, at, at),
+      env.DB.prepare(`INSERT INTO case_events (case_id, event_type, observed_at, created_at)
+        VALUES ('txg-legacy', 'CASE_CREATED', ?, ?)`).bind(at, at),
+    ]);
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[8]!]);
+    expect(await env.DB.prepare("SELECT id, source_id, jurisdiction_code, source_key FROM cases").first())
+      .toEqual({ id: "txg-legacy", source_id: "taichung-fire", jurisdiction_code: "TXG", source_key: "synthetic:unchanged" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM case_events").first()).toEqual({ n: 1 });
+    expect(await tableNames()).toEqual(expect.arrayContaining(["collector_nonces", "collector_observations", "collector_status"]));
   });
 });
