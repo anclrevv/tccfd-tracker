@@ -3,6 +3,7 @@ import { reconcileCases } from "../cases/reconcile";
 import { acquireCrawlerLease, fenceCrawlerLease, releaseCrawlerLease } from "../crawler/lease";
 import { sourceAdapter } from "../sources/adapters";
 import { sourceDefinition } from "../sources/registry";
+import { recordCollectorRejection, type CollectorRejection } from "./rejections";
 import {
   canonicalSignature, COLLECTOR_CLOCK_SKEW_MS, COLLECTOR_NONCE_RETENTION_MS,
   COLLECTOR_OBSERVATION_PATH, COLLECTOR_PROTOCOL_VERSION, COLLECTOR_STATUS_PATH,
@@ -11,7 +12,7 @@ import {
 } from "./protocol";
 
 type CollectorEnv = Env & { COLLECTOR_CREDENTIALS?: string };
-type Credential = { secret: string; allowed_sources: string[] };
+type Credential = { secrets: string[]; allowed_sources: string[] };
 
 function response(code: string, status: number): Response {
   return Response.json({ error: code }, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -25,9 +26,11 @@ function credentials(env: CollectorEnv, id: string): Credential | null {
     const item: unknown = (registry as Record<string, unknown>)[id];
     if (!item || typeof item !== "object" || Array.isArray(item)) return null;
     const value = item as Record<string, unknown>;
-    if (typeof value.secret !== "string" || !Array.isArray(value.allowed_sources) ||
+    if (typeof value.secret !== "string" || (value.next_secret !== undefined && typeof value.next_secret !== "string") ||
+        !Array.isArray(value.allowed_sources) ||
         !value.allowed_sources.every((source) => typeof source === "string")) return null;
-    return { secret: value.secret, allowed_sources: value.allowed_sources as string[] };
+    return { secrets: [value.secret, ...(typeof value.next_secret === "string" ? [value.next_secret] : [])],
+      allowed_sources: value.allowed_sources as string[] };
   } catch { return null; }
 }
 
@@ -76,33 +79,44 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
   if (path !== COLLECTOR_OBSERVATION_PATH && path !== COLLECTOR_STATUS_PATH) return null;
   // This gate defaults closed even if code is deployed before secrets and D1 migration.
   if (String(env.COLLECTOR_ENABLED) !== "true") return response("NOT_FOUND", 404);
-  if (request.method !== "POST") return response("METHOD_NOT_ALLOWED", 405);
-  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return response("INVALID_CONTENT_TYPE", 415);
-  const bytes = await readBounded(request);
-  if (!bytes) return response("PAYLOAD_TOO_LARGE", 413);
   const id = request.headers.get("X-Collector-ID") ?? "";
+  const credential = credentials(env, id);
+  async function reject(code: string, status: number, reason: CollectorRejection): Promise<Response> {
+    // Unknown IDs never create rows. Known IDs use a single aggregate row;
+    // persistence failure cannot turn an invalid request into acceptance.
+    if (credential) {
+      try { await recordCollectorRejection(env.DB, id, reason); }
+      catch { /* fail closed; rejection response still stands */ }
+    }
+    return response(code, status);
+  }
+  if (request.method !== "POST") return reject("METHOD_NOT_ALLOWED", 405, "invalid_protocol");
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return reject("INVALID_CONTENT_TYPE", 415, "invalid_protocol");
+  const bytes = await readBounded(request);
+  if (!bytes) return reject("PAYLOAD_TOO_LARGE", 413, "oversized_payload");
   const timestamp = request.headers.get("X-Collector-Timestamp") ?? "";
   const nonce = request.headers.get("X-Collector-Nonce") ?? "";
   const suppliedHash = request.headers.get("X-Collector-Content-SHA256") ?? "";
   const signature = request.headers.get("X-Collector-Signature") ?? "";
-  const credential = credentials(env, id);
-  if (!credential || !/^[a-zA-Z0-9_-]{16,128}$/u.test(nonce)) return response("UNAUTHORIZED", 401);
+  if (!credential) return response("UNAUTHORIZED", 401);
+  if (!/^[a-zA-Z0-9_-]{16,128}$/u.test(nonce)) return reject("UNAUTHORIZED", 401, "invalid_protocol");
   const timestampMs = Date.parse(timestamp);
   const now = Date.now();
-  if (!Number.isFinite(timestampMs) || Math.abs(now - timestampMs) > COLLECTOR_CLOCK_SKEW_MS) return response("STALE_REQUEST", 401);
-  if (suppliedHash !== await sha256Hex(bytes)) return response("INVALID_HASH", 401);
-  if (!await verifyCollectorSignature(credential.secret,
-    canonicalSignature("POST", path, timestamp, nonce, suppliedHash), signature)) return response("UNAUTHORIZED", 401);
+  if (!Number.isFinite(timestampMs) || Math.abs(now - timestampMs) > COLLECTOR_CLOCK_SKEW_MS) return reject("STALE_REQUEST", 401, "timestamp_rejected");
+  if (suppliedHash !== await sha256Hex(bytes)) return reject("INVALID_HASH", 401, "body_hash_failure");
+  const canonical = canonicalSignature("POST", path, timestamp, nonce, suppliedHash);
+  const verified = await Promise.all(credential.secrets.map((secret) => verifyCollectorSignature(secret, canonical, signature)));
+  if (!verified.some(Boolean)) return reject("UNAUTHORIZED", 401, "signature_failure");
   let payload: unknown;
   try { payload = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes)); }
-  catch { return response("INVALID_JSON", 400); }
+  catch { return reject("INVALID_JSON", 400, "invalid_protocol"); }
   if (!isRecord(payload) || payload.collector_id !== id || typeof payload.source_id !== "string" ||
-      !credential.allowed_sources.includes(payload.source_id)) return response("UNAUTHORIZED_SOURCE", 403);
+      !credential.allowed_sources.includes(payload.source_id)) return reject("UNAUTHORIZED_SOURCE", 403, "source_unauthorized");
   const config = getConfig(env);
-  if (!config.ingestSourceIds.includes(payload.source_id)) return response("SOURCE_NOT_INGEST_ENABLED", 403);
-  if (!config.collectorSourceIds.includes(payload.source_id)) return response("SOURCE_NOT_COLLECTOR_ENABLED", 403);
+  if (!config.ingestSourceIds.includes(payload.source_id)) return reject("SOURCE_NOT_INGEST_ENABLED", 403, "source_unauthorized");
+  if (!config.collectorSourceIds.includes(payload.source_id)) return reject("SOURCE_NOT_COLLECTOR_ENABLED", 403, "source_unauthorized");
   const source = sourceDefinition(payload.source_id);
-  if (source.transport !== "COLLECTOR") return response("WRONG_TRANSPORT", 403);
+  if (source.transport !== "COLLECTOR") return reject("WRONG_TRANSPORT", 403, "source_unauthorized");
   // Incremental TTL cleanup avoids a table scan or an unbounded delete per request.
   await env.DB.prepare(`DELETE FROM collector_nonces WHERE rowid IN (
     SELECT rowid FROM collector_nonces WHERE expires_at < ? LIMIT 50
@@ -112,11 +126,11 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
     ON CONFLICT(collector_id, nonce) DO NOTHING RETURNING nonce
   `).bind(id, nonce, new Date(now).toISOString(), new Date(now + COLLECTOR_NONCE_RETENTION_MS).toISOString())
     .first<{ nonce: string }>();
-  if (!nonceStored) return response("REPLAY", 409);
+  if (!nonceStored) return reject("REPLAY", 409, "replay_rejected");
 
   if (path === COLLECTOR_STATUS_PATH) {
     if (!validStatus(payload) || !Number.isFinite(Date.parse(payload.observed_at)) ||
-        Math.abs(now - Date.parse(payload.observed_at)) > COLLECTOR_CLOCK_SKEW_MS) return response("INVALID_STATUS", 422);
+        Math.abs(now - Date.parse(payload.observed_at)) > COLLECTOR_CLOCK_SKEW_MS) return reject("INVALID_STATUS", 422, "invalid_observation");
     await env.DB.prepare(`INSERT INTO collector_status (collector_id, source_id, last_seen_at, last_kind, last_fetch_error)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(collector_id, source_id) DO UPDATE SET
@@ -128,24 +142,24 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
     return Response.json({ accepted: true, reconciled: false }, { headers: { "Cache-Control": "no-store" } });
   }
 
-  if (!validObservation(payload)) return response("INVALID_OBSERVATION", 422);
+  if (!validObservation(payload)) return reject("INVALID_OBSERVATION", 422, "invalid_observation");
   if (!Number.isInteger(payload.http_status) || payload.http_status < 200 || payload.http_status >= 300 ||
-      !/^text\/html(?:;|$)/iu.test(payload.content_type)) return response("FETCH_NOT_SUCCESSFUL", 422);
+      !/^text\/html(?:;|$)/iu.test(payload.content_type)) return reject("FETCH_NOT_SUCCESSFUL", 422, "invalid_observation");
   const fetchedAtMs = Date.parse(payload.fetched_at);
   // The latest-observation fence compares stored timestamps lexically. Require
   // one canonical UTC representation so an offset cannot bypass that ordering.
   if (!Number.isFinite(fetchedAtMs) || new Date(fetchedAtMs).toISOString() !== payload.fetched_at ||
-      Math.abs(now - fetchedAtMs) > COLLECTOR_CLOCK_SKEW_MS) return response("STALE_OBSERVATION", 422);
+      Math.abs(now - fetchedAtMs) > COLLECTOR_CLOCK_SKEW_MS) return reject("STALE_OBSERVATION", 422, "timestamp_rejected");
   if (new TextEncoder().encode(payload.body).byteLength > Math.min(MAX_COLLECTOR_BODY_BYTES, source.crawl.maxResponseBytes)) {
-    return response("BODY_TOO_LARGE", 413);
+    return reject("BODY_TOO_LARGE", 413, "oversized_payload");
   }
   let finalUrl: URL;
-  try { finalUrl = new URL(payload.final_url); } catch { return response("INVALID_FINAL_URL", 422); }
-  if (finalUrl.protocol !== "https:" || finalUrl.origin !== new URL(source.sourceUrl).origin) return response("INVALID_FINAL_URL", 422);
-  if (payload.body_sha256 !== await sha256Hex(new TextEncoder().encode(payload.body))) return response("INVALID_BODY_HASH", 422);
+  try { finalUrl = new URL(payload.final_url); } catch { return reject("INVALID_FINAL_URL", 422, "invalid_observation"); }
+  if (finalUrl.protocol !== "https:" || finalUrl.origin !== new URL(source.sourceUrl).origin) return reject("INVALID_FINAL_URL", 422, "invalid_observation");
+  if (payload.body_sha256 !== await sha256Hex(new TextEncoder().encode(payload.body))) return reject("INVALID_BODY_HASH", 422, "body_hash_failure");
   const key = await sha256Hex(new TextEncoder().encode([id, source.id, payload.fetched_at, payload.body_sha256].join("|")));
   const adapter = sourceAdapter(source);
-  if (!adapter.parse) return response("ADAPTER_NOT_READY", 422);
+  if (!adapter.parse) return reject("ADAPTER_NOT_READY", 422, "invalid_observation");
   const lease = await acquireCrawlerLease(env.DB, new Date(now), config.crawlerLeaseSeconds, crypto.randomUUID(), source.id);
   if (!lease) return response("SOURCE_BUSY", 409);
   try {

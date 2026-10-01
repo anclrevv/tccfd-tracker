@@ -51,7 +51,8 @@ export interface AppConfig {
 
 // Wrangler generates literal types for local vars. Runtime deployments and
 // tests may select different allowlists without redefining platform bindings.
-type RuntimeConfigEnv = Omit<Env, "INGEST_SOURCE_IDS" | "PUBLIC_SOURCE_IDS" | "COLLECTOR_ENABLED" | "COLLECTOR_SOURCE_IDS"> & {
+type RuntimeConfigEnv = Omit<Env, "ENVIRONMENT" | "INGEST_SOURCE_IDS" | "PUBLIC_SOURCE_IDS" | "COLLECTOR_ENABLED" | "COLLECTOR_SOURCE_IDS"> & {
+  ENVIRONMENT: string;
   INGEST_SOURCE_IDS?: string;
   PUBLIC_SOURCE_IDS?: string;
   COLLECTOR_ENABLED?: string;
@@ -102,8 +103,9 @@ export function getConfig(env: RuntimeConfigEnv): AppConfig {
     if (new URL(source.sourceUrl).protocol !== "https:") throw new Error(`Source URL must use HTTPS: ${source.id}`);
   }
   const publicRaw = env.PUBLIC_SOURCE_IDS ?? (env.INGEST_SOURCE_IDS ? "" : (legacyEnv.ENABLED_SOURCE_IDS ?? ""));
-  const publicSourceIds = [...new Set(publicRaw.split(",").map((value) => value.trim()).filter(Boolean))];
-  if (publicSourceIds.length === 0) throw new Error("PUBLIC_SOURCE_IDS must contain at least one source");
+  const collectorOnlyStaging = env.ENVIRONMENT === "collector-staging" && publicRaw === "none";
+  const publicSourceIds = collectorOnlyStaging ? [] : [...new Set(publicRaw.split(",").map((value) => value.trim()).filter(Boolean))];
+  if (publicSourceIds.length === 0 && !collectorOnlyStaging) throw new Error("PUBLIC_SOURCE_IDS must contain at least one source");
   const ingestIdSet = new Set(ingestSourceIds);
   for (const id of publicSourceIds) {
     sourceDefinition(id);

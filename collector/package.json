@@ -5,6 +5,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "collector": "node src/index.ts",
+    "doctor": "node src/doctor.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   }
 }

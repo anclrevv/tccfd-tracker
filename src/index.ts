@@ -119,6 +119,11 @@ export default {
     try {
       const collector = await routeCollector(request, env);
       if (collector) return collector;
+      // A collector-only staging Worker has no public API, dashboard or health
+      // route; operators inspect its isolated D1 through authenticated tools.
+      if (String(env.ENVIRONMENT) === "collector-staging") {
+        return Response.json({ error: "NOT_FOUND" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+      }
       const dashboard = routeDashboard(request);
       if (dashboard) return dashboard;
       return await routeApi(request, env.DB, getConfig(env));

@@ -11,6 +11,7 @@ coverage/
 .env.*
 !.env.example
 wrangler.production.jsonc
+wrangler.collector-staging.jsonc
 worker-configuration.d.ts.tmp
 *.log
 .DS_Store

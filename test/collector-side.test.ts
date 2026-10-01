@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { collectorSource, readCollectorConfig } from "../collector/src/config.ts";
 import { fetchCollectorSource } from "../collector/src/fetch-source.ts";
+import { runStaggered } from "../collector/src/scheduler.ts";
+import { clockSkewState } from "../collector/src/doctor-checks.ts";
 
 describe("Pi collector bounded source fetch", () => {
   it("accepts only allowlisted registry collector sources", () => {
@@ -26,5 +28,25 @@ describe("Pi collector bounded source fetch", () => {
     const result = await fetchCollectorSource("tainan-fire", fetcher as typeof fetch);
     expect(result).toMatchObject({ sourceId: "tainan-fire", httpStatus: 200, bodyBytes: 19 });
     expect(result.bodySha256).toMatch(/^[0-9a-f]{64}$/u);
+  });
+  it("staggered cycle limits concurrency and isolates failures", async () => {
+    let active = 0;
+    let peak = 0;
+    const result = await runStaggered(["a", "b", "c", "d"], async (id) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 8));
+      active -= 1;
+      if (id === "b") throw new Error("source failed");
+      return id;
+    }, 1, 2);
+    expect(peak).toBeLessThanOrEqual(2);
+    expect(result.map((item) => item.status)).toEqual(["fulfilled", "rejected", "fulfilled", "fulfilled"]);
+  });
+  it("doctor flags clock drift without showing or reading a secret", () => {
+    const now = Date.parse("2026-10-02T00:00:00.000Z");
+    expect(clockSkewState("Fri, 02 Oct 2026 00:00:00 GMT", now)).toBe("OK");
+    expect(clockSkewState("Fri, 02 Oct 2026 00:06:00 GMT", now)).toBe("OUT_OF_TOLERANCE");
+    expect(clockSkewState(null, now)).toBe("UNKNOWN");
   });
 });

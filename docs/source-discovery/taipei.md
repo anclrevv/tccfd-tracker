@@ -6,3 +6,9 @@
 - 隔離的暫時 Worker 以同樣 POST：HTTP 200、約 2.7 秒、同樣的 response keys/row keys。未驗證更多輪次、empty schema、identity 穩定性、可能的查詢上限。
 - 座標是來源為不同類型案件選擇公開精度後的 map input；需先驗證語意與隱私政策，不能直接視為精確案件座標。
 - 目前不修改 registry、也不啟用 ingestion；下一步先存匿名最小 JSON fixtures 與明確的 JSON guard。
+
+## 2026-10-02 identity 與分頁補充
+
+再次檢視官方頁面內嵌程式：datagrid 實際設定 `pagination:false`、`pageSize:10`、POST `citizenCase/caseList`，只帶隨機 `t`；不能單憑 `pageSize` 推論伺服器截斷。兩次相隔約 2.5 秒、免 cookie 的 bounded POST 均回 `total=rows.length=17`，17 個由 `inTime|csKindName|csCodeName|csPlaceFuzzy` 暫組的比較鍵都相同，沒有觀察到變更。這只證明短暫窗口內一致，**不證明鍵穩定或不存在隱藏分頁**。
+
+回應只有 `inTime, dpKdid, csKindName, csCodeName, caseStatus, csPlaceFuzzy, fuzzyAble, fuzzyX, fuzzyY`，沒有已確認官方案件 ID；`dpKdid` 是分類碼。頁面明確將 `csPlaceFuzzy` 作公開模糊地點，且按案類／`fuzzyAble` 決定是否使用 `csX/csY` 或 `fuzzyX/fuzzyY` 於地圖。不得把模糊地址或座標當成精確案件位置。Adapter 前仍需跨多輪記錄狀態／地址是否修改，評估 synthetic collision，驗證合法空清單、完整性與欄位限制；本輪不啟用。

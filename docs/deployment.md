@@ -40,6 +40,8 @@ Production Shadow rollout 的設定為：
 
 **Collector 準備版安全語意（2026-10-02）：**七個 DTS registry 來源是 `transport=COLLECTOR` 候選，但只有 `COLLECTOR_ENABLED=true` 且 source 明列在 `COLLECTOR_SOURCE_IDS` 時才切換。兩者未開啟時保留既有 DIRECT Cron 行為；這不表示已修復 DTS 的 Worker direct-fetch 失敗。`/health` 另顯示候選來源 `state=WAITING_FOR_COLLECTOR`、`active_transport=DIRECT`。來源切換必須逐一進行，不能只把 endpoint 打開就一次切七個。此版本仍不得在本輪部署 production。
 
+Collector 上線程序另見 [`collector-staging.md`](collector-staging.md)：專用 staging Worker/D1、0009/0010、Pi dry-run、TNN 單來源 canary、雙密鑰輪替、停機與回退驗證。`COLLECTOR_SOURCE_IDS` 是唯一切換清單；`transport=COLLECTOR` 不會自動切換，也不提供失敗後自動 fallback。Production 必須先備份並套用 additive migrations，部署程式時仍關閉 collector，最後逐來源切換，所有 DTS 保持 SHADOW 且 Telegram 停用。
+
 Shadow DTS endpoint 在 production 使用 `CRAWL_TIMEOUT_MS=30000`，原因是 Cloudflare egress 對部分政府 HTTPS endpoint 的連線延遲高於本機 probe；這不是無界等待，仍受 3 sources/invocation、120 秒 lease、response size 與 parser bounds 限制。
 
 Shadow cases、events、crawler runs 與 geocode quality 會保留在 D1；public query 會以 `PUBLIC_SOURCE_IDS` 加上 request scope 的交集過濾，不能用 `source_id`、`jurisdiction` 或 case ID 繞過。

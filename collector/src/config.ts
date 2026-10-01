@@ -1,9 +1,10 @@
 import { sourceDefinition } from "../../src/sources/registry.ts";
 
-const COLLECTOR_IDS = new Set([
+export const COLLECTOR_SOURCE_IDS = [
   "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "yunlin-fire",
   "tainan-fire", "kaohsiung-fire", "yilan-fire",
-]);
+] as const;
+const COLLECTOR_IDS = new Set<string>(COLLECTOR_SOURCE_IDS);
 
 export interface CollectorConfig {
   collectorId: string;
@@ -21,8 +22,9 @@ export function collectorSource(sourceId: string) {
   return source;
 }
 
-export function readCollectorConfig(environment: NodeJS.ProcessEnv, dryRun: boolean): CollectorConfig {
-  const sourceIds = [...new Set((environment.SOURCE_IDS ?? "")
+export function readCollectorConfig(environment: NodeJS.ProcessEnv, dryRun: boolean,
+  selectedSourceIds?: readonly string[]): CollectorConfig {
+  const sourceIds = [...new Set(selectedSourceIds ?? (environment.SOURCE_IDS ?? "")
     .split(",").map((id) => id.trim()).filter(Boolean))];
   if (!sourceIds.length) throw new Error("SOURCE_IDS must contain at least one collector source");
   sourceIds.forEach(collectorSource);

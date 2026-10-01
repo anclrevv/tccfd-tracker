@@ -49,7 +49,7 @@ flowchart LR
 模組責任：
 
 - `src/sources/`：22 縣市 registry、availability/coverage、deterministic scheduler、adapter registry 與 DTS family。
-- `transport=DIRECT|COLLECTOR`：Cron 只排程 DIRECT。七個 DTS 已標為 COLLECTOR candidate，但 Worker 端 `COLLECTOR_ENABLED=false` 且本輪未部署，Pi 未上線；其狀態不應被解讀為已開始 collector ingestion。見 [`collector/README.md`](collector/README.md)。
+- `transport=DIRECT|COLLECTOR` 表示來源可使用的目標 transport；只有 `COLLECTOR_ENABLED=true` 且明列於 `COLLECTOR_SOURCE_IDS`，該來源才停止 DIRECT Cron 並接受簽署 observation。未切換的 DTS 保留既有 direct 嘗試，health 標示 `WAITING_FOR_COLLECTOR`；這不是 direct-fetch 故障已修復。見 [`collector/README.md`](collector/README.md)。
 - `src/crawler/`：有界下載、臺中 parser、source-aware 正規化、identity 與單來源 crawler orchestration。
 - `src/cases/`：observed events 與 D1 reconciliation；沒有 enforced workflow state machine。
 - `src/telegram/`：HTML-safe formatter、Bot API client、可恢復 lease、SEND/EDIT 與 bounded retry。
@@ -132,6 +132,7 @@ Migration 建立：
 | `collector_nonces` | Collector request replay protection（TTL 清理） |
 | `collector_observations` | 原始 observation hash、來源、parser version 與處理結果；不存完整 HTML |
 | `collector_status` | Collector heartbeat 與 fetch failure（不進 reconciliation） |
+| `collector_rejection_metrics` | 每個已知 collector 固定一列的安全拒絕彙總（0010） |
 | `geocode_cache` | 背景地址定位結果、claim lease、attempts 與 bounded retry |
 
 Indexes：

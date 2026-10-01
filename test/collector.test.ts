@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
 import worker from "../src/index";
+import { getConfig } from "../src/config";
+import { health } from "../src/api/health";
+import { scheduledSources } from "../src/sources/scheduler";
 import {
   canonicalSignature, COLLECTOR_OBSERVATION_PATH, COLLECTOR_STATUS_PATH,
   sha256Hex, signCollectorRequest,
@@ -57,6 +60,15 @@ describe("collector authenticated local D1 integration", () => {
       headers: { "Content-Type": "application/json" } }), configured)).status).toBe(401);
     const denied = await worker.fetch(await signedRequest(await observation(), { secret: "ab".repeat(32) }), configured);
     expect(denied.headers.has("Access-Control-Allow-Origin")).toBe(false);
+  });
+
+  it("collector-only staging exposes no dashboard, public API, or public metadata", async () => {
+    const staging = collectorEnv();
+    Object.defineProperties(staging, { ENVIRONMENT: { value: "collector-staging" }, PUBLIC_SOURCE_IDS: { value: "none" } });
+    for (const path of ["/", "/health", "/api/v1/cases", "/api/v1/meta", "/api/v1/system/status"]) {
+      expect((await worker.fetch(new Request(BASE + path), staging)).status).toBe(404);
+    }
+    expect((await worker.fetch(await signedRequest(await observation()), staging)).status).toBe(200);
   });
 
   it("processes a signed DTS observation once, preserves identity and status history", async () => {
@@ -126,5 +138,56 @@ describe("collector authenticated local D1 integration", () => {
     const olderBody = normal.replace("已到達", "已出動");
     expect((await worker.fetch(await signedRequest(await observation(olderBody, old)), configured)).status).toBe(409);
     expect(await env.DB.prepare("SELECT raw_status FROM cases").first()).toMatchObject({ raw_status: "已到達" });
+  });
+
+  it("aggregates security rejections without storing payloads and accepts staged secret rotation", async () => {
+    const next = "a7".repeat(32);
+    const configured = { ...collectorEnv(), COLLECTOR_CREDENTIALS: JSON.stringify({
+      "pi5-test": { secret: SECRET, next_secret: next, allowed_sources: ["tainan-fire"] },
+    }) };
+    const payload = await observation();
+    expect((await worker.fetch(await signedRequest(payload, { secret: next }), configured)).status).toBe(200);
+    expect((await worker.fetch(await signedRequest(payload, { secret: "ab".repeat(32) }), configured)).status).toBe(401);
+    expect((await worker.fetch(await signedRequest(payload, { timestamp: new Date(Date.now() - 3600_000).toISOString() }), configured)).status).toBe(401);
+    const nonce = "rotation-replay-nonce-01";
+    expect((await worker.fetch(await signedRequest(payload, { nonce }), configured)).status).toBe(200);
+    expect((await worker.fetch(await signedRequest(payload, { nonce }), configured)).status).toBe(409);
+    expect((await worker.fetch(await signedRequest({ ...payload, source_id: "taichung-fire" }), configured)).status).toBe(403);
+    expect((await worker.fetch(await signedRequest(payload, { tamperBody: true }), configured)).status).toBe(401);
+    expect((await worker.fetch(await signedRequest({ ...payload, protocol_version: 2 }), configured)).status).toBe(422);
+    expect((await worker.fetch(new Request(BASE + COLLECTOR_OBSERVATION_PATH, { method: "POST", body: "{}",
+      headers: { "X-Collector-ID": "pi5-test", "Content-Type": "text/plain" } }), configured)).status).toBe(415);
+    expect((await worker.fetch(await signedRequest(await observation("x".repeat(1_200_001))), configured)).status).toBe(413);
+    const metric = await env.DB.prepare(`SELECT signature_failure_count, replay_rejected_count,
+      timestamp_rejected_count, source_unauthorized_count, body_hash_failure_count,
+      invalid_protocol_count, oversized_payload_count, invalid_observation_count
+      FROM collector_rejection_metrics WHERE collector_id = 'pi5-test'`).first();
+    expect(metric).toMatchObject({ signature_failure_count: 1, replay_rejected_count: 1,
+      timestamp_rejected_count: 1, source_unauthorized_count: 1, body_hash_failure_count: 1,
+      invalid_protocol_count: 1, oversized_payload_count: 1, invalid_observation_count: 1 });
+    const columns = await env.DB.prepare("PRAGMA table_info(collector_rejection_metrics)").all<{ name: string }>();
+    expect(columns.results.map((column) => column.name)).not.toContain("payload");
+  });
+
+  it("keeps cases untouched while collector is offline and restores direct schedule on explicit rollback", async () => {
+    const configured = collectorEnv();
+    expect((await worker.fetch(await signedRequest(await observation()), configured)).status).toBe(200);
+    const heartbeat = { protocol_version: 1, collector_id: "pi5-test", source_id: "tainan-fire",
+      kind: "HEARTBEAT", observed_at: new Date().toISOString() };
+    expect((await worker.fetch(await signedRequest(heartbeat, { path: COLLECTOR_STATUS_PATH }), configured)).status).toBe(200);
+    const before = await env.DB.prepare("SELECT missing_streak, listing_state FROM cases").first();
+    const events = await env.DB.prepare("SELECT COUNT(*) AS n FROM case_events").first();
+    const later = new Date(Date.now() + 20 * 60_000);
+    const healthBody = await (await health(env.DB, getConfig(configured), later)).json() as {
+      ingestion_sources: Record<string, { reasons: string[] }>;
+    };
+    expect(healthBody.ingestion_sources["tainan-fire"]?.reasons).toContain("collector_offline");
+    expect(await env.DB.prepare("SELECT missing_streak, listing_state FROM cases").first()).toEqual(before);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM case_events").first()).toEqual(events);
+    const rollback = { ...configured, COLLECTOR_ENABLED: "false", COLLECTOR_SOURCE_IDS: "" };
+    const minute = new Date("2026-10-02T00:04:00.000Z");
+    expect(scheduledSources(getConfig(configured), minute).map((source) => source.id)).not.toContain("tainan-fire");
+    expect(scheduledSources(getConfig(rollback), minute).map((source) => source.id)).toContain("tainan-fire");
+    expect(await env.DB.prepare("SELECT missing_streak, listing_state FROM cases").first()).toEqual(before);
   });
 });

@@ -3,12 +3,14 @@ import { taichungAdapter } from "./taichung";
 import { dtsAdapter } from "../families/dts";
 import { changhuaAdapter } from "./changhua";
 import { pingtungAdapter } from "./pingtung";
+import { nantouAdapter } from "./nantou";
 
 const ADAPTERS = new Map<string, SourceAdapter>([
   [taichungAdapter.id, taichungAdapter],
   [dtsAdapter.id, dtsAdapter],
   [changhuaAdapter.id, changhuaAdapter],
   [pingtungAdapter.id, pingtungAdapter],
+  [nantouAdapter.id, nantouAdapter],
 ]);
 
 export function sourceAdapter(source: SourceDefinition): SourceAdapter {

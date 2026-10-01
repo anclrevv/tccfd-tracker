@@ -15,6 +15,7 @@ describe("D1 migrations", () => {
       "cases", "case_events", "crawler_leases", "crawler_runs",
       "geocode_cache", "notification_outbox", "notification_outbox_events", "notification_outbox_manual_retries",
       "collector_nonces", "collector_observations", "collector_status",
+      "collector_rejection_metrics",
     ]));
     const outboxColumns = await env.DB.prepare("PRAGMA table_info(notification_outbox)")
       .all<{ name: string }>();
@@ -245,5 +246,27 @@ describe("D1 migrations", () => {
       .toEqual({ id: "txg-legacy", source_id: "taichung-fire", jurisdiction_code: "TXG", source_key: "synthetic:unchanged" });
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM case_events").first()).toEqual({ n: 1 });
     expect(await tableNames()).toEqual(expect.arrayContaining(["collector_nonces", "collector_observations", "collector_status"]));
+  });
+
+  it("upgrades populated 0009 to 0010 without changing cases, events, or observations", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 9));
+    const at = "2026-10-02T00:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO cases (id, source_id, jurisdiction_code, source_key, accepted_at, case_class,
+        dispatch_units_json, normalized_status, first_seen_at, last_seen_at, created_at, updated_at)
+        VALUES ('txg-preserved', 'taichung-fire', 'TXG', 'synthetic:stable', ?, '緊急救護', '[]',
+          'DISPATCHED', ?, ?, ?, ?)`).bind(at, at, at, at, at),
+      env.DB.prepare(`INSERT INTO case_events (case_id, event_type, observed_at, created_at)
+        VALUES ('txg-preserved', 'CASE_CREATED', ?, ?)`).bind(at, at),
+      env.DB.prepare(`INSERT INTO collector_observations (observation_key, collector_id, source_id, fetched_at,
+        received_at, body_sha256, body_bytes, status, owner_token)
+        VALUES ('obs-stable', 'pi-test', 'tainan-fire', ?, ?, 'abc', 100, 'COMPLETED', 'owner')`).bind(at, at),
+    ]);
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[9]!]);
+    expect(await env.DB.prepare("SELECT id, source_key FROM cases").first()).toEqual({ id: "txg-preserved", source_key: "synthetic:stable" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM case_events").first()).toEqual({ n: 1 });
+    expect(await env.DB.prepare("SELECT observation_key FROM collector_observations").first()).toEqual({ observation_key: "obs-stable" });
+    expect(await tableNames()).toContain("collector_rejection_metrics");
   });
 });
