@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import sixColumn from "./fixtures/sources/dts-six-column-normal.html?raw";
+import sevenColumn from "./fixtures/sources/dts-seven-column-normal.html?raw";
+import numbered from "./fixtures/sources/dts-numbered-normal.html?raw";
+import empty from "./fixtures/sources/dts-empty.html?raw";
+import unknown from "./fixtures/sources/dts-unknown-status.html?raw";
+import invalid from "./fixtures/sources/dts-invalid.html?raw";
+import kaohsiung from "./fixtures/sources/dts-kaohsiung-normal.html?raw";
+import { parseDtsHtml } from "../src/sources/families/dts";
+import { normalizeObservation } from "../src/crawler/normalize";
+import { sourceDefinition } from "../src/sources/registry";
+import { ParserStructureError } from "../src/crawler/parser";
+
+describe("DTS source family", () => {
+  it("parses the verified six-column variant without inventing a case type", () => {
+    const source = sourceDefinition("hsinchu-city-fire");
+    const parsed = parseDtsHtml(sixColumn, source);
+    const normalized = normalizeObservation(parsed.observations[0]!, source);
+    expect(normalized).toMatchObject({ caseType: null, district: "東區", dispatchUnits: ["金山分隊", "竹光分隊"], normalizedStatus: "DISPATCHED" });
+  });
+
+  it("parses the verified seven-column variant with township-aware normalization", () => {
+    const source = sourceDefinition("yunlin-fire");
+    const parsed = parseDtsHtml(sevenColumn, source);
+    expect(normalizeObservation(parsed.observations[0]!, source)).toMatchObject({ caseType: "車禍", district: "莿桐鄉" });
+  });
+
+  it("does not treat Tainan's short display number as a stable official id", () => {
+    const source = sourceDefinition("tainan-fire");
+    const parsed = parseDtsHtml(numbered, source);
+    expect(parsed.observations[0]?.sourceCaseId).toBeNull();
+    expect(normalizeObservation(parsed.observations[0]!, source).district).toBe("安南區");
+  });
+
+  it("accepts a structurally valid empty listing", () => {
+    expect(parseDtsHtml(empty, sourceDefinition("yilan-fire")).observations).toEqual([]);
+  });
+
+  it("preserves an unknown raw status", () => {
+    const source = sourceDefinition("yunlin-fire");
+    const raw = parseDtsHtml(unknown, source).observations[0]!;
+    expect(normalizeObservation(raw, source)).toMatchObject({ rawStatus: "處理中", normalizedStatus: "UNKNOWN" });
+  });
+
+  it("preserves Kaohsiung's verified split sequence header as an exact source guard", () => {
+    const source = sourceDefinition("kaohsiung-fire");
+    expect(parseDtsHtml(kaohsiung, source)).toMatchObject({
+      headers: ["序 號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"],
+      observations: [{ caseClassRaw: "緊急救護" }],
+    });
+  });
+
+  it("fails closed when required headers change", () => {
+    expect(() => parseDtsHtml(invalid, sourceDefinition("kaohsiung-fire"))).toThrow(ParserStructureError);
+  });
+});

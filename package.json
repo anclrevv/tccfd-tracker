@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "臺中市消防即時災情追蹤與分析系統",
+  "description": "全台消防救護公開即時資訊聚合、追蹤與分析系統",
   "engines": {
     "node": ">=24"
   },

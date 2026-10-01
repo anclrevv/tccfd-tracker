@@ -20,6 +20,8 @@ interface OutboxRow {
 
 interface TelegramCaseRow {
   id: string;
+  source_id: string;
+  jurisdiction_code: string;
   accepted_at: string;
   case_class: string;
   case_type: string | null;
@@ -205,7 +207,7 @@ export async function processNotificationOutbox(
         throw new Error("Invalid outbox payload");
       }
       const caseRow = await db.prepare(`
-        SELECT id, accepted_at, case_class, case_type, location_raw, dispatch_units_json,
+        SELECT id, source_id, jurisdiction_code, accepted_at, case_class, case_type, location_raw, dispatch_units_json,
           raw_status, listing_state, updated_at, telegram_chat_id, telegram_message_id
         FROM cases WHERE id = ?
       `).bind(claimed.case_id).first<TelegramCaseRow>();
@@ -225,6 +227,8 @@ export async function processNotificationOutbox(
         continue;
       }
       const message = formatCaseMessage({
+        sourceId: caseRow.source_id,
+        jurisdictionCode: caseRow.jurisdiction_code,
         acceptedAt: caseRow.accepted_at,
         caseClass: caseRow.case_class,
         caseType: caseRow.case_type,

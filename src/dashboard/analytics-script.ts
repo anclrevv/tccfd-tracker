@@ -4,7 +4,7 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
   const statusLabels = { DISPATCHED:"已出動",ARRIVED_SCENE:"已到達",TRANSPORTING:"送醫中",LEFT_HOSPITAL:"已離院",RETURNING:"返隊中",RETURNED:"已返隊",UNKNOWN:"未知狀態" };
   const eventLabels = { CASE_CREATED:"首次觀察",STATUS_CHANGED:"狀態更新",UNITS_CHANGED:"派遣更新",LOCATION_CHANGED:"地點更新",CASE_NOT_LISTED:"離開即時列表",CASE_REAPPEARED:"重新出現",IDENTITY_AMBIGUITY:"識別待確認" };
   const weekdayLabels = { 0:"週日",1:"週一",2:"週二",3:"週三",4:"週四",5:"週五",6:"週六" };
-  const state = { loading:false };
+  const state = { loading:false, sourceId:"" };
 
   async function getJson(url) {
     const response = await fetch(url,{ cache:"no-store",headers:{ Accept:"application/json" } });
@@ -13,6 +13,8 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
     return body;
   }
   function showError(error) { const banner = byId("errorBanner"); banner.textContent = error instanceof Error ? error.message : "分析資料讀取失敗"; banner.hidden = false; }
+  function scopedParams(values) { const params = new URLSearchParams(values); if (state.sourceId) params.set("source_id",state.sourceId); return params; }
+  async function populateSources() { const meta = await getJson("/api/v1/meta"); const select = byId("analyticsScope"); const fragment = document.createDocumentFragment(); const all = document.createElement("option"); all.value = ""; all.textContent = "全台公開來源"; fragment.append(all); (meta.data.registered_sources || []).filter((source) => source.enabled).forEach((source) => { const option = document.createElement("option"); option.value = source.id; option.textContent = source.municipality; fragment.append(option); }); select.replaceChildren(fragment); }
   function entries(values, labels) { return Object.entries(values || {}).map(([label,count]) => [labels && labels[label] ? labels[label] : label,Number(count)]).sort((a,b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]),"zh-TW")); }
   function renderBars(targetId, values, labels) {
     const target = byId(targetId); target.replaceChildren(); const rows = entries(values,labels); const max = rows.reduce((value,row) => Math.max(value,row[1]),0);
@@ -50,12 +52,13 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
   }
   async function loadAnalytics() {
     if (state.loading) return; state.loading = true; byId("errorBanner").hidden = true; const button = byId("analyticsForm").querySelector("button"); button.disabled = true;
-    try { const result = await getJson("/api/v1/stats/analytics?days=" + encodeURIComponent(byId("analyticsDays").value)); const data = result.data; setSummary(data); renderTrend(data); renderHours(data.by_hour || {}); renderBars("weekdayChart",data.by_weekday,weekdayLabels); renderBars("analyticsClassChart",data.by_class); renderBars("analyticsDistrictChart",data.by_district); renderBars("analyticsTypeChart",data.by_type); renderBars("analyticsUnitChart",data.by_unit); renderBars("analyticsStatusChart",data.by_status,statusLabels); renderBars("analyticsEventChart",data.events,eventLabels); renderQuality(data); }
+    try { const result = await getJson("/api/v1/stats/analytics?" + scopedParams({ days:byId("analyticsDays").value }).toString()); const data = result.data; setSummary(data); renderTrend(data); renderHours(data.by_hour || {}); renderBars("weekdayChart",data.by_weekday,weekdayLabels); renderBars("analyticsClassChart",data.by_class); renderBars("analyticsDistrictChart",data.by_district); renderBars("analyticsTypeChart",data.by_type); renderBars("analyticsUnitChart",data.by_unit); renderBars("analyticsStatusChart",data.by_status,statusLabels); renderBars("analyticsEventChart",data.events,eventLabels); renderQuality(data); }
     catch (error) { showError(error); }
     finally { state.loading = false; button.disabled = false; }
   }
   async function loadHealth() { try { const response = await fetch("/health",{ cache:"no-store",headers:{Accept:"application/json"} }); const data = await response.json(); byId("systemState").textContent = data.status === "healthy" ? "系統正常" : "系統狀態需注意"; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy"); } catch { byId("systemState").textContent = "狀態無法取得"; } }
   byId("analyticsForm").addEventListener("submit",(event) => { event.preventDefault(); void loadAnalytics(); });
   byId("analyticsDays").addEventListener("change",() => { void loadAnalytics(); });
-  void Promise.all([loadAnalytics(),loadHealth()]);
+  byId("analyticsScope").addEventListener("change",() => { state.sourceId = byId("analyticsScope").value; void loadAnalytics(); });
+  void populateSources().then(() => loadAnalytics()).catch(showError); void loadHealth();
 })();`;

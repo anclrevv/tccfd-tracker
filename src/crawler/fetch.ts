@@ -1,25 +1,28 @@
-import type { AppConfig } from "../config";
 import { parseCaselistPage, ParserStructureError } from "./parser";
 import type { RawCaseObservation } from "./types";
 import { parseSafePaginationUrl } from "./pagination";
 
 const USER_AGENT = "TCFD-Tracker/0.1 (public-safety open-data monitor; respectful 1-minute polling)";
+const MAX_SAME_ORIGIN_REDIRECTS = 3;
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
 export class SourceFetchError extends Error {
   override readonly name = "SourceFetchError";
   constructor(
     message: string,
     readonly httpStatus: number | null = null,
-    readonly kind: "NETWORK" | "HTTP" | "CONTENT_TYPE" | "SIZE" | "PAGINATION" = "NETWORK",
+    readonly kind: "NETWORK" | "HTTP" | "CONTENT_TYPE" | "SIZE" | "PAGINATION" | "REDIRECT" = "NETWORK",
   ) {
     super(message);
   }
 }
 
-export type SourceFetchConfig = Pick<
-  AppConfig,
-  "sourceUrl" | "crawlMaxPages" | "crawlTimeoutMs" | "crawlMaxHtmlBytes"
->;
+export interface SourceFetchConfig {
+  sourceUrl: string;
+  crawlMaxPages: number;
+  crawlTimeoutMs: number;
+  crawlMaxHtmlBytes: number;
+}
 
 export interface FetchCaselistResult {
   observations: RawCaseObservation[];
@@ -66,21 +69,45 @@ async function readBoundedHtml(response: Response, maxBytes: number): Promise<{ 
   }
 }
 
-async function fetchPage(
+export async function fetchHtmlPage(
   url: string,
   config: SourceFetchConfig,
 ): Promise<{ response: Response; html: string; htmlBytes: number }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort("source timeout"), config.crawlTimeoutMs);
   try {
-    const response = await fetch(url, {
-      headers: {
-        Accept: "text/html,application/xhtml+xml",
-        "User-Agent": USER_AGENT,
-      },
-      redirect: "follow",
-      signal: controller.signal,
-    });
+    const approvedOrigin = new URL(config.sourceUrl).origin;
+    let current = new URL(url);
+    if (current.origin !== approvedOrigin || current.protocol !== "https:") {
+      throw new SourceFetchError("Source URL left the approved origin", null, "REDIRECT");
+    }
+    let response: Response | null = null;
+    for (let redirectCount = 0; redirectCount <= MAX_SAME_ORIGIN_REDIRECTS; redirectCount += 1) {
+      response = await fetch(current, {
+        headers: {
+          Accept: "text/html,application/xhtml+xml",
+          "User-Agent": USER_AGENT,
+        },
+        // Do not let fetch contact an unvalidated Location. Redirects are
+        // followed manually only after checking the configured source origin.
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      if (!REDIRECT_STATUS.has(response.status)) break;
+      const location = response.headers.get("location");
+      if (!location || redirectCount === MAX_SAME_ORIGIN_REDIRECTS) {
+        await response.body?.cancel();
+        throw new SourceFetchError("Source redirect is missing or exceeds the approved limit", response.status, "REDIRECT");
+      }
+      const target = new URL(location, current);
+      if (target.protocol !== "https:" || target.origin !== approvedOrigin) {
+        await response.body?.cancel();
+        throw new SourceFetchError("Source redirect left the approved origin", response.status, "REDIRECT");
+      }
+      await response.body?.cancel();
+      current = target;
+    }
+    if (!response) throw new SourceFetchError("Source fetch did not return a response");
     if (!response.ok) throw new SourceFetchError(`Source returned HTTP ${response.status}`, response.status, "HTTP");
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
     if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
@@ -128,7 +155,7 @@ export async function fetchCaselist(config: SourceFetchConfig): Promise<FetchCas
     if (!next || visited.has(next.number)) continue;
     visited.add(next.number);
 
-    const { response, html, htmlBytes: pageHtmlBytes } = await fetchPage(next.url, config);
+    const { response, html, htmlBytes: pageHtmlBytes } = await fetchHtmlPage(next.url, config);
     htmlBytes += pageHtmlBytes;
     const page = parseCaselistPage(html, config.sourceUrl);
     declaredPageCount = Math.max(declaredPageCount, page.pageCount);

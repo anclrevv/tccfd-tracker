@@ -1,4 +1,8 @@
+import { sourceDefinition } from "../sources/registry";
+
 export interface TelegramCaseView {
+  sourceId?: string;
+  jurisdictionCode?: string;
   acceptedAt: string;
   caseClass: string;
   caseType: string | null;
@@ -38,6 +42,7 @@ export function formatTaipeiTime(iso: string): string {
 }
 
 export function formatCaseMessage(caseView: TelegramCaseView): string {
+  const source = sourceDefinition(caseView.sourceId ?? "taichung-fire");
   const units = caseView.dispatchUnits.length > 0 ? caseView.dispatchUnits.join("、") : "（未提供）";
   const listingNote = caseView.listingState === "NOT_LISTED" ? "\n\n⚪ 清單狀態\n已不在官方即時清單" : "";
   const dynamic = {
@@ -50,7 +55,7 @@ export function formatCaseMessage(caseView: TelegramCaseView): string {
     updatedAt: escapeTelegramHtml(formatTaipeiTime(caseView.updatedAt)),
   };
   return [
-    `🚒 <b>臺中市即時災情 · ${dynamic.caseClass}</b>`,
+    `🚒 <b>${escapeTelegramHtml(source.municipality)}即時災情 · ${dynamic.caseClass}</b>`,
     "",
     "🕒 <b>受理時間</b>",
     dynamic.acceptedAt,
@@ -68,7 +73,7 @@ export function formatCaseMessage(caseView: TelegramCaseView): string {
     dynamic.status + listingNote,
     "",
     `最後更新：${dynamic.updatedAt}`,
-    "資料來源：臺中市政府消防局「即時災情」",
-    "本系統非臺中市政府消防局官方服務，資料可能因來源更新及輪詢機制存在時間差。",
+    `資料來源：${escapeTelegramHtml(source.attribution)}`,
+    "本系統非各縣市消防局官方服務，資料可能因來源更新及輪詢機制存在時間差。",
   ].join("\n");
 }

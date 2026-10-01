@@ -1,7 +1,7 @@
 export const API_ATTRIBUTION = {
-  source: "臺中市政府消防局「即時災情」",
-  source_url: "https://www.fire.taichung.gov.tw/caselist/index.asp?Parser=99,8,226",
-  disclaimer: "本系統非臺中市政府消防局官方服務。資料可能因來源更新及輪詢機制存在時間差。",
+  source: "各縣市消防局／政府公開即時資訊",
+  source_url: null,
+  disclaimer: "本系統非各縣市消防局官方服務。資料可能因來源更新及輪詢機制存在時間差。",
   observation_note: "事件時間是系統第一次觀察到該狀態的時間，不是消防局內部狀態發生的精確時間。",
 } as const;
 

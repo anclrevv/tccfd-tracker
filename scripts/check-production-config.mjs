@@ -25,7 +25,12 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}
 
 if (config.name !== "tcfd-tracker") fail("name must be tcfd-tracker");
 if (vars.ENVIRONMENT !== "production") fail("ENVIRONMENT must be production");
-if (vars.SOURCE_ID !== "taichung-fire") fail("SOURCE_ID must identify the reviewed source adapter");
+if (vars.ENABLED_SOURCE_IDS !== "taichung-fire") {
+  fail("ENABLED_SOURCE_IDS must remain the reviewed taichung-fire Stage A allowlist");
+}
+if (!/^\d+$/u.test(vars.MAX_SOURCES_PER_INVOCATION ?? "") || Number(vars.MAX_SOURCES_PER_INVOCATION) > 3) {
+  fail("MAX_SOURCES_PER_INVOCATION must be a bounded integer no greater than 3");
+}
 if (vars.CRAWL_MAX_PAGES !== "5") fail("CRAWL_MAX_PAGES must use the paid-plan five-page bounded budget");
 if (!Number.isInteger(config.limits?.cpu_ms) || config.limits.cpu_ms < 100 || config.limits.cpu_ms > 1_000) {
   fail("limits.cpu_ms must be an explicit 100-1000ms production safety ceiling");

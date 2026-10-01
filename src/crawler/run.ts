@@ -1,9 +1,10 @@
 import type { AppConfig } from "../config";
 import { CRAWLER_LEASE_RENEW_THRESHOLD_SECONDS } from "../config";
 import { reconcileCases, type ReconcileResult } from "../cases/reconcile";
-import { fetchCaselist, SourceFetchError } from "./fetch";
-import { normalizeAcceptedAt, normalizeObservation } from "./normalize";
-import { PARSER_VERSION } from "./parser";
+import { SourceFetchError } from "./fetch";
+import { normalizeAcceptedAt } from "./normalize";
+import type { SourceDefinition } from "../sources/registry";
+import { sourceAdapter } from "../sources/adapters";
 import {
   acquireCrawlerLease,
   CrawlerLeaseLostError,
@@ -16,6 +17,7 @@ export interface CrawlerRunResult extends ReconcileResult {
   runId: number;
   outcome: "COMPLETED" | "SKIPPED";
   parserVersion: string;
+  adapterId: string;
   durationMs: number;
   rowCount: number;
   emsCount: number;
@@ -47,27 +49,45 @@ function normalizeRunError(error: unknown): unknown {
   return message.includes("crawler_leases.owner_token") ? new CrawlerLeaseLostError() : error;
 }
 
-async function recoverAbandonedRuns(db: D1Database, takeoverAt: string): Promise<void> {
+async function recoverAbandonedRuns(db: D1Database, sourceId: string, takeoverAt: string): Promise<void> {
   await db.prepare(`
     UPDATE crawler_runs SET
       finished_at = ?, success = 0,
       error_message = COALESCE(error_message, 'Crawler invocation ended before releasing its expired lease'),
       outcome = 'FAILED', error_type = 'AbandonedCrawlerRun',
       duration_ms = MAX(0, CAST((julianday(?) - julianday(started_at)) * 86400000 AS INTEGER))
-    WHERE outcome = 'RUNNING' AND started_at < ?
-  `).bind(takeoverAt, takeoverAt, takeoverAt).run();
+    WHERE source_id = ? AND outcome = 'RUNNING' AND started_at < ?
+  `).bind(takeoverAt, takeoverAt, sourceId, takeoverAt).run();
 }
 
-export async function runCrawler(db: D1Database, config: AppConfig, now = new Date()): Promise<CrawlerRunResult> {
+export async function runCrawler(
+  db: D1Database,
+  config: AppConfig,
+  sourceOrNow: SourceDefinition | Date = config.sources[0]!,
+  nowArgument = new Date(),
+): Promise<CrawlerRunResult> {
+  const source = sourceOrNow instanceof Date ? config.sources[0]! : sourceOrNow;
+  const now = sourceOrNow instanceof Date ? sourceOrNow : nowArgument;
+  if (!source) throw new Error("No enabled source is configured");
+  const adapter = sourceAdapter(source);
+  const effectiveSource: SourceDefinition = {
+    ...source,
+    crawl: {
+      ...source.crawl,
+      maxPages: Math.min(source.crawl.maxPages, config.crawlMaxPages),
+      timeoutMs: Math.min(source.crawl.timeoutMs, config.crawlTimeoutMs),
+      maxResponseBytes: Math.min(source.crawl.maxResponseBytes, config.crawlMaxHtmlBytes),
+    },
+  };
   const startedAt = now.toISOString();
-  let lease = await acquireCrawlerLease(db, now, config.crawlerLeaseSeconds);
+  let lease = await acquireCrawlerLease(db, now, config.crawlerLeaseSeconds, crypto.randomUUID(), source.id);
   if (!lease) {
     const skipped = await db.prepare(`
       INSERT INTO crawler_runs (
-        source_id, started_at, finished_at, success, parser_version, created_at,
+        source_id, adapter_id, started_at, finished_at, success, parser_version, created_at,
         outcome, skipped_reason, duration_ms
-      ) VALUES (?, ?, ?, 0, ?, ?, 'SKIPPED', 'LEASE_HELD', 0)
-    `).bind(config.source.id, startedAt, startedAt, PARSER_VERSION, startedAt).run();
+      ) VALUES (?, ?, ?, ?, 0, ?, ?, 'SKIPPED', 'LEASE_HELD', 0)
+    `).bind(source.id, adapter.id, startedAt, startedAt, adapter.parserVersion, startedAt).run();
     const skippedRunId = Number(skipped.meta.last_row_id);
     if (!Number.isInteger(skippedRunId) || skippedRunId < 1) {
       throw new Error("Could not create skipped crawler run record");
@@ -75,7 +95,8 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
     return {
       runId: skippedRunId,
       outcome: "SKIPPED",
-      parserVersion: PARSER_VERSION,
+      parserVersion: adapter.parserVersion,
+      adapterId: adapter.id,
       durationMs: 0,
       rowCount: 0,
       emsCount: 0,
@@ -94,16 +115,16 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
     // Acquiring an expired lease fences the previous invocation. If that
     // invocation was terminated by the platform (for example CPU exhaustion),
     // its catch/finally blocks never ran, so close its audit row explicitly.
-    await recoverAbandonedRuns(db, startedAt);
+    await recoverAbandonedRuns(db, source.id, startedAt);
     const inserted = await db.prepare(`
-      INSERT INTO crawler_runs (source_id, started_at, success, parser_version, created_at, outcome)
-      VALUES (?, ?, 0, ?, ?, 'RUNNING')
-    `).bind(config.source.id, startedAt, PARSER_VERSION, startedAt).run();
+      INSERT INTO crawler_runs (source_id, adapter_id, started_at, success, parser_version, created_at, outcome)
+      VALUES (?, ?, ?, 0, ?, ?, 'RUNNING')
+    `).bind(source.id, adapter.id, startedAt, adapter.parserVersion, startedAt).run();
     runId = Number(inserted.meta.last_row_id);
     if (!Number.isInteger(runId) || runId < 1) throw new Error("Could not create crawler run record");
 
-    const fetched = await fetchCaselist(config);
-    const normalized = fetched.observations.map(normalizeObservation);
+    const fetched = await adapter.fetch(effectiveSource);
+    const normalized = fetched.observations.map((observation) => adapter.normalize(observation, source));
     const emsCount = normalized.filter((observation) => observation.caseClass === "緊急救護").length;
     const leaseNow = new Date(now.getTime() + Math.max(0, Date.now() - wallStartedAt));
     const renewThresholdMs = Math.min(
@@ -131,7 +152,7 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
       missingThreshold: config.missingThreshold,
       telegramEnabled: config.telegramEnabled,
       listingComplete: fetched.listingComplete,
-      source: config.source,
+      source,
     }, {
       before: [fenceCrawlerLease(db, lease)],
       after: (result) => [db.prepare(`
@@ -160,7 +181,8 @@ export async function runCrawler(db: D1Database, config: AppConfig, now = new Da
     return {
       runId,
       outcome: "COMPLETED",
-      parserVersion: PARSER_VERSION,
+      parserVersion: adapter.parserVersion,
+      adapterId: adapter.id,
       durationMs,
       rowCount: normalized.length,
       emsCount,

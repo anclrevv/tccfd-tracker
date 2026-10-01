@@ -32,6 +32,14 @@ Dashboard 使用 `/api/v1/cases`、`/api/v1/cases/:id/events`、`/api/v1/stats/s
 - list node 與 Leaflet marker 都 keyed by `case.id` 並增量更新。新案件可短暫聚焦並回到全體預設範圍；使用者 click/tap 案件時才直接 `panTo`，手動操作地圖會取消自動鏡頭。
 - Desktop 使用結構化 list；Mobile 在 700px 以下改為 cards，地圖維持 250–270px。主導覽與系統狀態在 Mobile 保持可見，歷史案件 table 會轉為帶欄位標籤的 cards，不再要求橫向捲動。`prefers-reduced-motion` 會停用 pop-in、鏡頭、FLIP 與位移，保留文字提示。
 
+## 全台／縣市 scope
+
+- 首頁 scope selector 只列出 runtime config 中已啟用且有 adapter 的來源；unavailable/unverified 來源只出現在 `/api/v1/sources` 涵蓋狀態，不提供誤導性的空選項。
+- 全台模式 API 不加 filter，每筆 Live Feed 顯示縣市 badge；KPI 使用「今日公開案件／即時案件／目前有資料縣市／案件最多縣市」。
+- 單一來源模式以 `source_id` filter 查 cases/stats，KPI 改回分隊與行政區，地圖切到該 SourceDefinition 的 center/zoom。
+- 歷史與進階分析共用相同 scope；全台的行政區與分隊 labels 由 API 加上 municipality，避免跨縣市同名 merge。
+- scope 切換是使用者操作，會重建 client baseline，避免把另一來源既有案件誤判為 CASE_CREATED。
+
 ## 地圖
 
 消防局來源沒有提供經緯度；每分鐘 Cron 會在 crawler 完成後，以 API 可公開的位置文字進行 bounded Nominatim best-effort 定位並寫入 D1 `geocode_cache`。道路查詢無結果時，系統會再排入行政區 fallback；API 以 `coordinate_precision: "DISTRICT"` 明確標示，Dashboard 在 marker popup 顯示「行政區約略位置」，但不使用虛線圖示。Dashboard 只讀取已保存的座標並立即建立或更新標記，不會由每位訪客的瀏覽器逐筆查詢 Nominatim。這不是消防局提供的精確座標。

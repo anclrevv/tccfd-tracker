@@ -1,4 +1,7 @@
 export const CRAWLER_LEASE_NAME = "scheduled-crawler";
+export function crawlerLeaseName(sourceId: string): string {
+  return `${CRAWLER_LEASE_NAME}:${sourceId}`;
+}
 
 export class CrawlerLeaseLostError extends Error {
   override readonly name = "CrawlerLeaseLostError";
@@ -21,7 +24,9 @@ export async function acquireCrawlerLease(
   now: Date,
   leaseSeconds: number,
   ownerToken = crypto.randomUUID(),
+  sourceId?: string,
 ): Promise<CrawlerLease | null> {
+  const name = sourceId ? crawlerLeaseName(sourceId) : CRAWLER_LEASE_NAME;
   const acquiredAt = now.toISOString();
   const expiresAt = addSeconds(now, leaseSeconds);
   const row = await db.prepare(`
@@ -35,7 +40,7 @@ export async function acquireCrawlerLease(
     WHERE crawler_leases.expires_at <= ?
     RETURNING owner_token
   `).bind(
-    CRAWLER_LEASE_NAME,
+    name,
     ownerToken,
     acquiredAt,
     expiresAt,
@@ -44,7 +49,7 @@ export async function acquireCrawlerLease(
   ).first<{ owner_token: string }>();
 
   if (row?.owner_token !== ownerToken) return null;
-  return { name: CRAWLER_LEASE_NAME, ownerToken, acquiredAt, expiresAt };
+  return { name, ownerToken, acquiredAt, expiresAt };
 }
 
 export async function releaseCrawlerLease(db: D1Database, lease: CrawlerLease): Promise<boolean> {

@@ -3,10 +3,14 @@
 來源探測是明確 opt-in 的線上檢查，不屬於一般 `pnpm test`，也不會永久保存完整 HTML。
 
 ```bash
-pnpm source:probe
+SOURCE_ID=taichung-fire pnpm source:probe
+SOURCE_ID=keelung-fire pnpm source:probe
+SOURCE_ID=all pnpm source:probe
 ```
 
-探測沿用正式 crawler 的 User-Agent、timeout、單頁大小上限、分頁上限與 Parser Guard，輸出：抓取時間、HTTP status、Content-Type、ETag、Last-Modified、HTML bytes、實抓頁數 `page_count`、官方宣告頁數 `source_page_count`、`listing_complete`、總列數、緊急救護子集列數、受理時間範圍、headers、pagination links、狀態詞彙、DOM 結構 fingerprint 與 parser version。正式 ingestion 會保存全部案類；`ems_count` 只是來源組成的診斷指標。
+未指定時預設 `taichung-fire`。`all` 只探測 registry 中已具 adapter 且標記 enabled 的來源，並硬性限制最多 8 個，不會無界掃描全部候選。每個來源仍使用自己的 timeout、body size 與 page 上限。一般 `pnpm test` 不會連網。
+
+探測沿用該 SourceAdapter 的 User-Agent、timeout、response size、分頁上限與 Parser Guard，輸出 source/adapter、抓取時間、HTTP status、Content-Type、ETag、Last-Modified、bytes、實抓頁數 `page_count`、官方宣告頁數 `source_page_count`、`listing_complete`、總列數、緊急救護子集列數、受理時間範圍、headers、pagination links、狀態詞彙、結構 fingerprint 與 source-specific parser version。正式 ingestion 會保存來源公開的全部案類；`ems_count` 只是來源組成診斷。
 
 失敗會分類為：
 
@@ -43,3 +47,20 @@ pnpm source:probe
 ## 解讀限制
 
 結構 fingerprint 只描述 parser 所依賴的 DOM/header 形狀，不代表案件內容未變，也不能證明來源完整。當 `listing_complete=false` 時，超過上限頁面的案件明確不在本輪觀察範圍；系統會停用缺席推論。即使已抓取來源當下所有可見分頁，案件仍可能在兩次輪詢間短暫出現又消失；TCFD Tracker 不能保證捕捉未曾被任何一次輪詢觀察到的案件。
+
+## 2026-10-01 12:45（Asia/Taipei）multi-source probe
+
+`SOURCE_ID=all pnpm source:probe` 依序探測 8 個具 adapter 的來源；第一次執行在前六個成功後，由高雄 exact Guard 發現第一欄實際為換行的 `序 號`，因此當輪正確以 `PARSER` 失敗。加入高雄專屬 fixture/schema 後，個別重測高雄與宜蘭通過，最後再執行一次完整 `all` probe，8 個來源皆通過。沒有將 Guard 全域放寬。
+
+| source | rows / EMS | pages | parser | 結果 |
+|---|---:|---:|---|---|
+| keelung-fire | 6 / 4 | 1 | `dts@1.0.0` | pass |
+| hsinchu-city-fire | 10 / 5 | 1 | `dts@1.0.0` | pass |
+| miaoli-fire | 5 / 4 | 1 | `dts@1.0.0` | pass |
+| taichung-fire | 20 / 19 | 2 | `taichung-list@1.3.0` | pass，listing complete |
+| yunlin-fire | 7 / 4 | 1 | `dts@1.0.0` | pass |
+| tainan-fire | 19 / 12 | 1 | `dts@1.0.0` | pass |
+| kaohsiung-fire | 22 / 21 | 1 | `dts@1.0.0` | source-specific Guard 修正後 pass |
+| yilan-fire | 0 / 0 | 1 | `dts@1.0.0` | valid empty listing pass |
+
+實際詞彙另出現 `已受理`、`已派遣`、`已到院` 與空字串。沒有充分語意證據的值維持 `raw_status` 並正規化為 `UNKNOWN`；不為了降低 UNKNOWN 數量猜測狀態。

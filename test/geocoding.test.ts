@@ -4,6 +4,7 @@ import { getConfig } from "../src/config";
 import { reconcileCases } from "../src/cases/reconcile";
 import type { CaseObservation } from "../src/crawler/types";
 import { processBackgroundGeocoding } from "../src/geocoding/background";
+import { sourceDefinition } from "../src/sources/registry";
 
 const observation: CaseObservation = {
   acceptedAt: "2026-09-16T07:05:45.000Z",
@@ -84,5 +85,28 @@ describe("background geocoding", () => {
     }
     expect(await env.DB.prepare("SELECT status, attempts, last_error FROM geocode_cache").first())
       .toMatchObject({ status: "FAILED", attempts: 4, last_error: "Geocoding HTTP 503" });
+  });
+
+  it("uses each case source municipality and bounds instead of the configured Taichung profile", async () => {
+    const hsinchu = sourceDefinition("hsinchu-city-fire");
+    await reconcileCases(env.DB, [{
+      ...observation,
+      district: "東區",
+      locationRaw: "新竹市東區光復路二段",
+      locationNormalized: "東區光復路二段",
+    }], "2026-09-16T07:06:00.000Z", { missingThreshold: 3, source: hsinchu });
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      expect(url.searchParams.get("q")).toBe("新竹市 東區光復路二段");
+      expect(url.searchParams.get("viewbox")).toBe(hsinchu.geocoding.viewbox);
+      return Response.json([{ lat: "24.8000", lon: "120.9800" }]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await processBackgroundGeocoding(env.DB, getConfig(env))).toMatchObject({ found: 1 });
+    expect(await env.DB.prepare("SELECT source_id, query FROM geocode_cache").first()).toEqual({
+      source_id: "hsinchu-city-fire",
+      query: "新竹市 東區光復路二段",
+    });
   });
 });

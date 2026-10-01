@@ -4,16 +4,18 @@
 
 目前部署基準為 `TELEGRAM_ENABLED=false`。停用時 reconciliation 不建立 outbox 工作，案件、events 與 crawler audit 仍正常保存；完整部署流程見 [`deployment.md`](deployment.md)。
 
+Cloudflare 行為以官方文件為準：[`ScheduledController.scheduledTime`](https://developers.cloudflare.com/workers/runtime-apis/handlers/scheduled/) 是 Unix epoch milliseconds；[`D1Database.batch()`](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch) 依序執行且任一 statement 失敗會 rollback 整個 batch；來源數與頁數上限則是為了遵守 [Workers CPU、subrequest、connection 與 Cron wall-time limits](https://developers.cloudflare.com/workers/platform/limits/)。
+
 ## Crawler lease
 
-`crawler_leases` 使用固定名稱 `scheduled-crawler`。claim 是 D1 `INSERT ... ON CONFLICT ... WHERE expires_at <= ? RETURNING`，同一時間只有一個 owner token 成功。owner token 由 Web Crypto `crypto.randomUUID()` 產生。
+`crawler_leases` 使用 source-scoped 名稱 `scheduled-crawler:<source-id>`。claim 是 D1 `INSERT ... ON CONFLICT ... WHERE expires_at <= ? RETURNING`，同一來源同一時間只有一個 owner token 成功，不同來源不互相阻擋。owner token 由 Web Crypto `crypto.randomUUID()` 產生。
 
 - 預設 lease 為 `CRAWLER_LEASE_SECONDS=120`。
 - fetch/parse 後若 lease 剩餘時間已進入集中設定的續租門檻，crawler 只允許目前 owner token 原子延長 expiry；過期或已被接管的 owner 無法續租。
 - 重疊 Cron 建立 `crawler_runs.outcome=SKIPPED`、`skipped_reason=LEASE_HELD`，但不 fetch、不更新 cases/events/missing streak/outbox。
 - reconciliation D1 batch 的第一個 statement 是 owner/expiry fence；若執行期間 lease 過期或被接管，整個 batch rollback。
 - 正常或異常結束都在 `finally` 嘗試 release；DELETE 同時比對 lock name 與 owner token，舊 owner 無法刪除新 owner 的 lease。
-- 如果 Worker 因 CPU/平台中止而來不及執行 `catch/finally`，下一個成功取得 lease 的 owner 會先把先前殘留的 `RUNNING` audit rows 關閉為 `FAILED`，並標記 `error_type=AbandonedCrawlerRun`。這不會修改案件、events、missing streak 或 outbox。
+- 如果 Worker 因 CPU/平台中止而來不及執行 `catch/finally`，下一個成功取得同來源 lease 的 owner 只會把該 `source_id` 先前殘留的 `RUNNING` audit rows 關閉為 `FAILED`，並標記 `error_type=AbandonedCrawlerRun`。這不會修改其他來源案件、events、missing streak 或 outbox。
 - `/health` 只有在最新 `RUNNING` 尚未超過 crawler lease 時回報 `crawl_in_progress`；超過 lease 的舊紀錄改回報 `crawler_run_stalled`，避免把已停止的程序顯示成持續執行中。
 
 lease 應長於正常 p99 crawler 時間，但不應長到故障後無法及時接管。若 staging 觀察到正常執行接近 120 秒，先調查來源延遲與 D1 statement 數，再決定是否調整。
@@ -31,7 +33,7 @@ Dashboard 不直接呼叫 Nominatim。每次成功 crawler 後，scheduled handl
 - query 先經 `PUBLIC_LOCATION_PRECISION`，避免座標精度高於公開地址政策。
 - 公開道路 query 回傳無結果時，會排入同一行政區 fallback；API 以 `coordinate_precision=DISTRICT` 標示，不能當成道路精確座標。
 - 每次 claim 使用 Web Crypto owner token 與 30 秒 expiry；過期的 `PROCESSING` 可被下一輪接管，舊 owner 無法完成新 owner 的工作。
-- 請求間隔至少 1.1 秒，具有 8 秒 timeout、64 KiB response limit、可辨識 User-Agent/Referer 與臺中範圍驗證。
+- 請求間隔至少 1.1 秒，具有 8 秒 timeout、64 KiB response limit 與可辨識 User-Agent/Referer；每筆 case 依 `source_id` 套用對應縣市與座標範圍，不共用臺中 viewbox。
 - 成功、找不到與失敗都快取；暫時錯誤 exponential backoff，最多 4 次後標記 `FAILED`。
 - enqueue 前會批次讀取既有 cache key，只對新 query 建立工作，避免每分鐘對已存在地址進行無效寫入。
 - Geocoder 故障不會回滾已成功的案件 crawl，也不會把無座標案件丟棄。

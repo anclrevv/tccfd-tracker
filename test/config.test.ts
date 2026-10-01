@@ -7,7 +7,8 @@ describe("configuration", () => {
     const config = getConfig(env);
     expect(config).toMatchObject({
       crawlMaxPages: 5,
-      source: { id: "taichung-fire", jurisdictionCode: "TXG", municipality: "臺中市" },
+      sources: [{ id: "taichung-fire", jurisdictionCode: "TXG", municipality: "臺中市" }],
+      maxSourcesPerInvocation: 3,
       crawlTimeoutMs: 15_000,
       missingThreshold: 3,
       telegramEnabled: false,
@@ -29,12 +30,22 @@ describe("configuration", () => {
   });
 
   it("fails closed for an unreviewed source adapter", () => {
-    expect(() => getConfig({ ...env, SOURCE_ID: "unreviewed-city" } as unknown as Env))
-      .toThrow(/SOURCE_ID is not registered/u);
+    expect(() => getConfig({ ...env, ENABLED_SOURCE_IDS: "taichung-fier" } as unknown as Env))
+      .toThrow(/not registered/u);
   });
 
-  it("does not let a registered source id point at an unreviewed URL", () => {
-    expect(() => getConfig({ ...env, SOURCE_URL: "https://example.com/cases" } as unknown as Env))
-      .toThrow(/does not match the registered/u);
+  it("requires an explicit source allowlist instead of silently enabling registry entries", () => {
+    expect(() => getConfig({ ...env, ENABLED_SOURCE_IDS: "" } as unknown as Env))
+      .toThrow(/ENABLED_SOURCE_IDS must contain at least one source/u);
+  });
+
+  it("does not accept an unavailable source in the schedule", () => {
+    expect(() => getConfig({ ...env, ENABLED_SOURCE_IDS: "hsinchu-county-fire" } as unknown as Env))
+      .toThrow(/not enabled in the registry/u);
+  });
+
+  it("takes source URLs only from the server-side registry", () => {
+    const config = getConfig({ ...env, SOURCE_URL: "https://example.com/cases" } as unknown as Env);
+    expect(config.sources[0]?.sourceUrl).toContain("fire.taichung.gov.tw");
   });
 });

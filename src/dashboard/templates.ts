@@ -2,14 +2,14 @@ const HEAD = `<meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#0b3b46">
-  <meta name="description" content="臺中市消防局即時災情的非官方追蹤儀表板，涵蓋緊急救護、火災與災害搶救等公開案類">
+  <meta name="description" content="彙整各縣市目前公開可取得的消防與救護即時案件資訊">
   <link rel="stylesheet" href="/dashboard.css?v=14">`;
 
 function header(showLiveStatus: boolean): string {
   return `<header class="site-header">
     <a class="brand-wrap" href="/" aria-label="TCFD Tracker 首頁">
       <span class="brand-mark" aria-hidden="true">十</span>
-      <span><span class="eyebrow">TAICHUNG FIRE &amp; EMS OBSERVATORY</span><strong>TCFD Tracker</strong></span>
+      <span><span class="eyebrow">TAIWAN FIRE &amp; EMS OBSERVATORY</span><strong>Taiwan Fire &amp; EMS Tracker</strong></span>
     </a>
     <nav class="site-nav" aria-label="主要導覽">
       <a href="/">即時總覽</a><a href="/analytics">進階分析</a><a href="/history">歷史統計</a>
@@ -22,15 +22,15 @@ function header(showLiveStatus: boolean): string {
 }
 
 const FOOTER = `<footer>
-    <p>資料來源：<a href="https://www.fire.taichung.gov.tw/caselist/index.asp?Parser=99,8,226" target="_blank" rel="noopener noreferrer">臺中市政府消防局「即時災情」</a></p>
-    <p>本系統非臺中市政府消防局官方服務。資料可能因來源更新及輪詢機制存在時間差。</p>
+    <p>資料來源：各縣市消防局／政府公開即時資訊 · <a href="/api/v1/sources">資料來源與涵蓋狀態</a></p>
+    <p>本系統非各縣市消防局官方服務；僅彙整目前公開可取得的資料，不代表完整涵蓋全台所有 119 案件。</p>
   </footer>`;
 
 export const DASHBOARD_HTML = `<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
   ${HEAD}
-  <title>TCFD Tracker｜臺中市消防即時災情追蹤</title>
+  <title>Taiwan Fire &amp; EMS Tracker｜全台消防救護公開即時資訊</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
   <script src="/dashboard.js?v=14" defer></script>
@@ -40,8 +40,9 @@ export const DASHBOARD_HTML = `<!doctype html>
   ${header(true)}
   <main>
     <section class="live-intro" aria-labelledby="heroTitle">
-      <div><p class="section-kicker">TAICHUNG FIRE &amp; EMS LIVE OBSERVATORY</p><h1 id="heroTitle">臺中市消防即時災情觀測站</h1>
-        <p class="hero-copy">地圖顯示案件所在區域，Live Feed 呈現目前仍在消防局即時列表中的案件變化。</p></div>
+      <div><p class="section-kicker">TAIWAN FIRE &amp; EMS LIVE OBSERVATORY</p><h1 id="heroTitle">全台消防救護即時資訊觀測站</h1>
+        <p class="hero-copy">彙整各縣市目前公開可取得的消防／救護即時案件；地圖顯示案件所在區域，Live Feed 呈現來源列表中的變化。</p>
+        <label class="scope-selector">資料範圍<select id="scopeSelector"><option value="">全台公開來源</option></select></label></div>
       <div class="refresh-block">
         <button id="refreshButton" class="button button-secondary refresh-button" type="button" aria-busy="false"><span class="refresh-icon" aria-hidden="true">↻</span><span id="refreshButtonLabel">立即同步</span></button>
         <p id="lastUpdated">準備自動同步</p>
@@ -50,10 +51,10 @@ export const DASHBOARD_HTML = `<!doctype html>
     </section>
 
     <section class="stat-grid" aria-label="今日案件摘要">
-      <article class="stat-card stat-accent"><span>今日案件</span><strong id="todayTotal">—</strong><small>Asia/Taipei</small></article>
-      <article class="stat-card"><span>即時案件 <button class="info-tip" type="button" aria-label="即時案件說明" title="目前仍出現在臺中市政府消防局即時災情列表中的案件數。">i</button></span><strong id="currentDispatch">—</strong><small>官方列表目前可見</small></article>
-      <article class="stat-card"><span>出勤最多分隊</span><strong id="topUnit">—</strong><small id="topUnitCount">今日統計</small></article>
-      <article class="stat-card"><span>案件最多行政區</span><strong id="topDistrict">—</strong><small id="topDistrictCount">今日統計</small></article>
+      <article class="stat-card stat-accent"><span id="todayLabel">今日公開案件</span><strong id="todayTotal">—</strong><small>Asia/Taipei</small></article>
+      <article class="stat-card"><span>即時案件 <button class="info-tip" type="button" aria-label="即時案件說明" title="目前仍出現在各公開來源即時案件列表中的案件數。">i</button></span><strong id="currentDispatch">—</strong><small>公開列表目前可見</small></article>
+      <article class="stat-card"><span id="topUnitLabel">目前有資料縣市</span><strong id="topUnit">—</strong><small id="topUnitCount">公開來源</small></article>
+      <article class="stat-card"><span id="topDistrictLabel">案件最多縣市</span><strong id="topDistrict">—</strong><small id="topDistrictCount">今日統計</small></article>
     </section>
 
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
@@ -117,7 +118,7 @@ export const HISTORY_HTML = `<!doctype html>
   <main>
     <section class="hero history-hero" aria-labelledby="historyTitle">
       <div><p class="section-kicker">DAILY ARCHIVE</p><h1 id="historyTitle">歷史統計</h1><p class="hero-copy">依 Asia/Taipei 日期檢視當日完整案件。歷史資料保留於資料庫，不因離開官方即時列表而刪除。</p></div>
-      <form id="dateForm" class="date-form"><label>統計日期<input id="historyDate" type="date" required></label><button class="button button-primary" type="submit">載入日期</button></form>
+      <form id="dateForm" class="date-form"><label>資料範圍<select id="historyScope"><option value="">全台公開來源</option></select></label><label>統計日期<input id="historyDate" type="date" required></label><button class="button button-primary" type="submit">載入日期</button></form>
     </section>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
     <section class="stat-grid" aria-label="指定日期案件摘要">
@@ -134,7 +135,7 @@ export const HISTORY_HTML = `<!doctype html>
     </section>
     <section class="case-panel history-table-panel">
       <div class="panel-heading"><div><p class="section-kicker">FULL DAY</p><h2>當日案件歸檔</h2></div><span id="historyCaseCount" class="count-pill">0 筆</span></div>
-      <div class="table-wrap"><table id="historyTable"><caption class="sr-only">指定日期的案件歸檔</caption><thead><tr><th scope="col">受理時間</th><th scope="col">行政區／案類／案別</th><th scope="col">地點</th><th scope="col">派遣分隊</th><th scope="col">狀態</th><th scope="col">歸檔狀態</th></tr></thead><tbody id="historyRows"></tbody></table></div>
+      <div class="table-wrap"><table id="historyTable"><caption class="sr-only">指定日期的案件歸檔</caption><thead><tr><th scope="col">受理時間</th><th scope="col">縣市</th><th scope="col">行政區／案類／案別</th><th scope="col">地點</th><th scope="col">派遣分隊</th><th scope="col">狀態</th><th scope="col">歸檔狀態</th></tr></thead><tbody id="historyRows"></tbody></table></div>
       <div class="panel-footer"><span>事件時間為系統觀察時間，不代表消防局內部精確事件時間。</span><div class="pager"><button id="historyPrevious" class="button button-quiet" type="button">上一頁</button><span id="historyPageIndicator">1 / 1</span><button id="historyNext" class="button button-secondary" type="button">下一頁</button></div></div>
     </section>
   </main>
@@ -153,7 +154,7 @@ export const ANALYTICS_HTML = `<!doctype html>
     <section class="hero analytics-hero" aria-labelledby="analyticsTitle">
       <div><p class="section-kicker">OBSERVED DATA ANALYTICS</p><h1 id="analyticsTitle">消防災情進階分析</h1>
         <p class="hero-copy">以系統保存的官方公開列表觀察資料，分析案件量、時段、地區、案類、分隊與資料品質。事件時間代表系統觀察時間，不是消防局內部精確事件時間。</p></div>
-      <form id="analyticsForm" class="date-form analytics-range-form"><label>分析期間<select id="analyticsDays"><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option></select></label><button class="button button-primary" type="submit">更新分析</button></form>
+      <form id="analyticsForm" class="date-form analytics-range-form"><label>資料範圍<select id="analyticsScope"><option value="">全台公開來源</option></select></label><label>分析期間<select id="analyticsDays"><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option></select></label><button class="button button-primary" type="submit">更新分析</button></form>
     </section>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
     <section class="stat-grid" aria-label="期間摘要">

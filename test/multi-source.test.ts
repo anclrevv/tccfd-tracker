@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { env } from "cloudflare:test";
+import { getConfig } from "../src/config";
+import { generateCaseIdentity } from "../src/crawler/identity";
+import { acquireCrawlerLease, releaseCrawlerLease } from "../src/crawler/lease";
+import { normalizeObservation } from "../src/crawler/normalize";
+import { scheduledSources } from "../src/sources/scheduler";
+import { enabledSources, registeredSources, sourceDefinition } from "../src/sources/registry";
+import { health } from "../src/api/health";
+
+describe("multi-source architecture", () => {
+  beforeEach(async () => {
+    await env.DB.exec("DELETE FROM crawler_leases");
+  });
+
+  it("registers unavailable jurisdictions without scheduling them", () => {
+    expect(registeredSources()).toHaveLength(22);
+    expect(sourceDefinition("hsinchu-county-fire")).toMatchObject({ enabled: false, availability: "unavailable" });
+    expect(enabledSources().some((source) => source.availability === "unavailable")).toBe(false);
+  });
+
+  it("keeps Taichung synthetic identity unchanged and namespaces other sources", async () => {
+    const observation = normalizeObservation({
+      acceptedAtRaw: "2026/10/01 10:00:00", caseClassRaw: "緊急救護", caseTypeRaw: "急病",
+      locationRaw: "臺中市中正區A路", dispatchUnitsRaw: "第一分隊", rawStatus: "已出動", sourceCaseId: null,
+    });
+    const legacy = await generateCaseIdentity(observation);
+    const explicitLegacy = await generateCaseIdentity(observation, "");
+    const taipei = await generateCaseIdentity(observation, "taipei-fire");
+    expect(legacy).toEqual(explicitLegacy);
+    expect(taipei.sourceKey).not.toBe(legacy.sourceKey);
+  });
+
+  it.each([
+    ["苗栗縣頭份市中正路", "miaoli-fire", "頭份市"],
+    ["苗栗縣竹南鎮中正路", "miaoli-fire", "竹南鎮"],
+    ["苗栗縣大湖鄉中正路", "miaoli-fire", "大湖鄉"],
+    ["高雄市三民區中正路", "kaohsiung-fire", "三民區"],
+  ])("extracts source-aware township from %s", (location, sourceId, district) => {
+    const normalized = normalizeObservation({
+      acceptedAtRaw: "2026/10/01 10:00:00", caseClassRaw: "緊急救護", caseTypeRaw: "",
+      locationRaw: location, dispatchUnitsRaw: "", rawStatus: "已出動", sourceCaseId: null,
+    }, sourceDefinition(sourceId));
+    expect(normalized.district).toBe(district);
+  });
+
+  it("uses source-scoped leases so different crawlers do not block each other", async () => {
+    const now = new Date("2026-10-01T00:00:00.000Z");
+    const taichung = await acquireCrawlerLease(env.DB, now, 60, "txg-owner", "taichung-fire");
+    const taipei = await acquireCrawlerLease(env.DB, now, 60, "tpe-owner", "taipei-fire");
+    expect(taichung?.name).toBe("scheduled-crawler:taichung-fire");
+    expect(taipei?.name).toBe("scheduled-crawler:taipei-fire");
+    expect(await acquireCrawlerLease(env.DB, now, 60, "overlap", "taichung-fire")).toBeNull();
+    await releaseCrawlerLease(env.DB, taichung!);
+    await releaseCrawlerLease(env.DB, taipei!);
+  });
+
+  it("keeps Stage A scheduling explicitly limited to Taichung even though the registry has many sources", () => {
+    const config = getConfig(env);
+    const due = scheduledSources(config, new Date("2026-10-01T00:00:00.000Z"));
+    expect(registeredSources().length).toBeGreaterThan(1);
+    expect(config.sources.map((source) => source.id)).toEqual(["taichung-fire"]);
+    expect(due.map((source) => source.id)).toEqual(["taichung-fire"]);
+  });
+
+  it("rotates bounded non-priority sources instead of starving the same tail forever", () => {
+    const base = getConfig(env);
+    const taichung = sourceDefinition("taichung-fire");
+    const candidates = ["keelung-fire", "miaoli-fire", "yunlin-fire"].map((id) => ({
+      ...sourceDefinition(id),
+      crawl: { ...sourceDefinition(id).crawl, intervalMinutes: 5, offsetMinutes: 0 },
+    }));
+    const config = { ...base, sources: [taichung, ...candidates], maxSourcesPerInvocation: 2 };
+    const first = scheduledSources(config, new Date("2026-10-01T00:00:00.000Z")).map((source) => source.id);
+    const second = scheduledSources(config, new Date("2026-10-01T00:05:00.000Z")).map((source) => source.id);
+    expect(first).toContain("taichung-fire"); expect(second).toContain("taichung-fire");
+    expect(first[1]).not.toBe(second[1]);
+  });
+
+  it("reports aggregate and per-source health without hiding a healthy source", async () => {
+    const now = new Date("2026-10-01T00:10:00.000Z");
+    const taichung = sourceDefinition("taichung-fire");
+    const hsinchu = sourceDefinition("hsinchu-city-fire");
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO crawler_runs (
+        source_id, adapter_id, started_at, finished_at, success, row_count, parser_version, created_at, outcome
+      ) VALUES (?, ?, ?, ?, 1, 3, ?, ?, 'COMPLETED')`)
+        .bind(taichung.id, taichung.adapterId, now.toISOString(), now.toISOString(), "taichung-list@1.3.0", now.toISOString()),
+      env.DB.prepare(`INSERT INTO crawler_runs (
+        source_id, adapter_id, started_at, finished_at, success, parser_version, error_type, created_at, outcome
+      ) VALUES (?, ?, ?, ?, 0, ?, 'ParserStructureError', ?, 'FAILED')`)
+        .bind(hsinchu.id, hsinchu.adapterId, now.toISOString(), now.toISOString(), "dts@1.0.0", now.toISOString()),
+    ]);
+    const response = await health(env.DB, { ...getConfig(env), sources: [taichung, hsinchu] }, now);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "degraded", healthy_sources: 1, enabled_sources: 2,
+      sources: { "taichung-fire": { status: "healthy" }, "hsinchu-city-fire": { status: "degraded" } },
+    });
+  });
+
+  it("does not count disabled registry sources as degraded in Stage A health", async () => {
+    const now = new Date("2026-10-01T00:10:00.000Z");
+    await env.DB.prepare(`INSERT INTO crawler_runs (
+      source_id, adapter_id, started_at, finished_at, success, row_count, parser_version, created_at, outcome
+    ) VALUES ('taichung-fire', 'taichung-list', ?, ?, 1, 3, 'taichung-list@1.3.0', ?, 'COMPLETED')`)
+      .bind(now.toISOString(), now.toISOString(), now.toISOString()).run();
+    await env.DB.prepare(`INSERT INTO crawler_runs (
+      source_id, adapter_id, started_at, finished_at, success, parser_version, created_at, outcome
+    ) VALUES ('hsinchu-city-fire', 'dts', ?, ?, 0, 'dts@1.0.0', ?, 'FAILED')`)
+      .bind(now.toISOString(), now.toISOString(), now.toISOString()).run();
+
+    const response = await health(env.DB, getConfig(env), now);
+    expect(await response.json()).toMatchObject({
+      status: "healthy", healthy_sources: 1, enabled_sources: 1,
+      sources: { "taichung-fire": { status: "healthy" } },
+    });
+  });
+});

@@ -5,6 +5,7 @@ import { reconcileCases } from "../src/cases/reconcile";
 import type { CaseObservation } from "../src/crawler/types";
 import { publicLocation } from "../src/api/location";
 import { statsAnalytics, statsSummary } from "../src/api/stats";
+import { sourceDefinition } from "../src/sources/registry";
 
 const first: CaseObservation = {
   acceptedAt: "2026-09-16T07:05:45.000Z",
@@ -41,16 +42,27 @@ async function request(path: string): Promise<Response> {
 }
 
 describe("REST API", () => {
+  it("keeps the Stage A unscoped cases endpoint backward compatible", async () => {
+    await seed();
+    const response = await request("/api/v1/cases?limit=100");
+    const body = await response.json() as { data: Array<{ source_id: string; municipality: string; source: { attribution: string } }> };
+    expect(response.status).toBe(200);
+    expect(body.data).toHaveLength(2);
+    expect(body.data.every((item) => item.source_id === "taichung-fire" && item.municipality === "臺中市")).toBe(true);
+    expect(body.data[0]?.source.attribution).toContain("臺中市政府消防局");
+  });
+
   it("lists cases with filtering, bounded cursor pagination, attribution, and short caching", async () => {
     await seed();
-    const response = await request("/api/v1/cases?district=豐原區&limit=1");
+    const response = await request("/api/v1/cases?district=豐原區&source_id=taichung-fire&jurisdiction=TXG&limit=1");
     const body = await response.json() as { data: Array<Record<string, unknown>>; meta: { source: string } };
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toContain("max-age=10");
     expect(body.data).toHaveLength(1);
     expect(body.data[0]?.district).toBe("豐原區");
     expect(body.data[0]?.source_id).toBe("taichung-fire");
-    expect(body.meta.source).toContain("臺中市政府消防局");
+    expect(body.meta.source).toContain("各縣市消防局");
+    expect(body.data[0]?.municipality).toBe("臺中市");
   });
 
   it("filters current and archived cases and validates Taipei dates", async () => {
@@ -114,7 +126,7 @@ describe("REST API", () => {
 
   it("returns summary statistics without inventing unobserved transition times", async () => {
     await seed();
-    const response = await statsSummary(env.DB, new Date("2026-09-16T12:00:00.000Z"));
+    const response = await statsSummary(new Request("https://tracker.example/api/v1/stats/summary?jurisdiction=TXG"), env.DB, new Date("2026-09-16T12:00:00.000Z"));
     const body = await response.json() as {
       data: Record<string, unknown> & { by_class: Record<string, number>; by_type: Record<string, number> };
     };
@@ -128,7 +140,7 @@ describe("REST API", () => {
   it("returns complete daily history statistics and rejects invalid dates", async () => {
     await seed();
     await env.DB.prepare("UPDATE cases SET listing_state = 'NOT_LISTED' WHERE case_type = '車禍'").run();
-    const response = await request("/api/v1/stats/daily?date=2026-09-16");
+    const response = await request("/api/v1/stats/daily?date=2026-09-16&jurisdiction=TXG");
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       data: {
@@ -144,7 +156,7 @@ describe("REST API", () => {
   it("returns bounded multi-day analytics without inventing exact operational timing", async () => {
     await seed();
     const response = await statsAnalytics(
-      new Request("https://tracker.example/api/v1/stats/analytics?days=7"),
+      new Request("https://tracker.example/api/v1/stats/analytics?days=7&jurisdiction=TXG"),
       env.DB,
       new Date("2026-09-21T02:00:00.000Z"),
     );
@@ -176,6 +188,22 @@ describe("REST API", () => {
   it("rejects unbounded analytics periods", async () => {
     expect((await request("/api/v1/stats/analytics?days=365")).status).toBe(400);
     expect((await request("/api/v1/stats/analytics?days=30x")).status).toBe(400);
+  });
+
+  it("keeps identical district and unit names separated in nationwide analytics", async () => {
+    await reconcileCases(env.DB, [first], "2026-09-16T07:07:00.000Z", {
+      missingThreshold: 3,
+      source: sourceDefinition("taichung-fire"),
+    });
+    await reconcileCases(env.DB, [{ ...first, locationRaw: "新竹市豐原區中正路", locationNormalized: "豐原區中正路" }],
+      "2026-09-16T07:08:00.000Z", { missingThreshold: 3, source: sourceDefinition("hsinchu-city-fire") });
+    const response = await statsAnalytics(
+      new Request("https://tracker.example/api/v1/stats/analytics?days=7"), env.DB,
+      new Date("2026-09-21T02:00:00.000Z"),
+    );
+    const body = await response.json() as { data: { by_district: Record<string, number>; by_unit: Record<string, number> } };
+    expect(body.data.by_district).toMatchObject({ "臺中市 · 豐原區": 1, "新竹市 · 豐原區": 1 });
+    expect(body.data.by_unit).toMatchObject({ "臺中市 · 葫蘆墩高級救護隊": 1, "新竹市 · 葫蘆墩高級救護隊": 1 });
   });
 
   it("reports health from recent crawler and outbox state", async () => {
@@ -218,7 +246,7 @@ describe("REST API", () => {
     ]);
     const response = await request("/health");
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ status: "degraded", reasons: ["latest_crawl_failed"] });
+    expect(await response.json()).toMatchObject({ status: "degraded", reasons: expect.arrayContaining(["latest_crawl_failed"]) });
   });
 
   it("distinguishes a current crawl from a RUNNING row older than its lease", async () => {
@@ -250,11 +278,14 @@ describe("REST API", () => {
     const metadata = await request("/api/v1/meta");
     expect(await metadata.json()).toMatchObject({
       data: {
-        scope: "single_source",
-        active_source: { id: "taichung-fire", jurisdiction_code: "TXG" },
-        nationwide_expansion: { source_scoping_ready: true, additional_sources_enabled: false },
+        scope: "nationwide_public_sources",
+        enabled_sources: ["taichung-fire"],
+        coverage_notice: expect.stringContaining("不代表完整涵蓋"),
       },
     });
+    expect((await request("/api/v1/sources")).status).toBe(200);
+    expect((await request("/api/v1/cases?source_id=not-registered")).status).toBe(400);
+    expect((await request("/api/v1/cases?jurisdiction=BAD")).status).toBe(400);
     const missing = await request("/api/v1/nope");
     expect(missing.status).toBe(404);
     expect(missing.headers.get("Content-Type")).toContain("application/json");

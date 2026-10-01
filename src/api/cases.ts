@@ -5,6 +5,7 @@ import { isNormalizedStatus } from "../cases/status";
 import { API_ATTRIBUTION, errorResponse, jsonResponse, taipeiDisplay } from "./common";
 import { taipeiDayRange } from "./date";
 import { publicLocation } from "./location";
+import { registeredSources, sourceDefinition } from "../sources/registry";
 
 interface CaseApiRow {
   id: string;
@@ -33,6 +34,7 @@ interface CaseCursor {
 
 interface GeocodeRow {
   query: string;
+  source_id: string;
   latitude: number;
   longitude: number;
 }
@@ -88,10 +90,22 @@ function serializeCase(
   coordinates: PublicCoordinates | null = null,
   coordinatePrecision: AppConfig["publicLocationPrecision"] | null = null,
 ): Record<string, unknown> {
+  const source = sourceDefinition(row.source_id);
   return {
     id: row.id,
     source_id: row.source_id,
     jurisdiction_code: row.jurisdiction_code,
+    municipality: source.municipality,
+    source_display_name: source.displayName,
+    source: {
+      id: source.id,
+      jurisdiction_code: source.jurisdictionCode,
+      municipality: source.municipality,
+      name: source.displayName,
+      attribution: source.attribution,
+      url: source.sourceUrl,
+      coverage: source.coverage,
+    },
     accepted_at: row.accepted_at,
     accepted_at_taipei: taipeiDisplay(row.accepted_at),
     case_class: row.case_class,
@@ -117,23 +131,26 @@ async function loadCoordinateMap(
   rows: CaseApiRow[],
   config: AppConfig,
 ): Promise<Map<string, PublicCoordinates>> {
-  const queries = [...new Set(rows.flatMap((row) => {
+  const cacheKey = (sourceId: string, query: string) => `${sourceId}\0${query}`;
+  const requests = [...new Map(rows.flatMap((row) => {
     const plan = geocodeQueryPlanForCase(row, config);
-    return [plan.primary, plan.fallback].filter((value): value is string => Boolean(value));
-  }))];
-  if (queries.length === 0) return new Map();
+    return [plan.primary, plan.fallback].filter((query): query is string => Boolean(query))
+      .map((query) => [cacheKey(row.source_id, query), { sourceId: row.source_id, query }]);
+  })).values()];
+  if (requests.length === 0) return new Map();
   const statements: D1PreparedStatement[] = [];
-  for (let index = 0; index < queries.length; index += D1_BIND_CHUNK_SIZE) {
-    const chunk = queries.slice(index, index + D1_BIND_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
+  for (let index = 0; index < requests.length; index += D1_BIND_CHUNK_SIZE) {
+    const chunk = requests.slice(index, index + D1_BIND_CHUNK_SIZE);
+    const clauses = chunk.map(() => "(source_id = ? AND query = ?)").join(" OR ");
+    const bindings = chunk.flatMap((request) => [request.sourceId, request.query]);
     statements.push(db.prepare(`
-      SELECT query, latitude, longitude FROM geocode_cache
-      WHERE status = 'FOUND' AND query IN (${placeholders})
-    `).bind(...chunk));
+      SELECT query, source_id, latitude, longitude FROM geocode_cache
+      WHERE status = 'FOUND' AND (${clauses})
+    `).bind(...bindings));
   }
   const results = await db.batch<GeocodeRow>(statements);
   return new Map(results.flatMap((result) => result.results).map((row) => [
-    row.query,
+    cacheKey(row.source_id, row.query),
     { latitude: row.latitude, longitude: row.longitude },
   ]));
 }
@@ -144,12 +161,13 @@ function resolveCoordinates(
   config: AppConfig,
 ): ResolvedCoordinates {
   const plan = geocodeQueryPlanForCase(row, config);
+  const cacheKey = (query: string) => `${row.source_id}\0${query}`;
   if (plan.primary) {
-    const primary = coordinates.get(plan.primary);
+    const primary = coordinates.get(cacheKey(plan.primary));
     if (primary) return { coordinates: primary, precision: config.publicLocationPrecision };
   }
   if (plan.fallback) {
-    const fallback = coordinates.get(plan.fallback);
+    const fallback = coordinates.get(cacheKey(plan.fallback));
     if (fallback) return { coordinates: fallback, precision: "DISTRICT" };
   }
   return { coordinates: null, precision: null };
@@ -160,6 +178,14 @@ export async function listCases(request: Request, db: D1Database, config: AppCon
   const status = url.searchParams.get("status");
   const district = url.searchParams.get("district");
   const caseType = url.searchParams.get("type");
+  const sourceId = url.searchParams.get("source_id");
+  const jurisdiction = url.searchParams.get("jurisdiction");
+  if (sourceId && !registeredSources().some((source) => source.id === sourceId)) {
+    return errorResponse(400, "INVALID_SOURCE", "source_id is not registered");
+  }
+  if (jurisdiction && !registeredSources().some((source) => source.jurisdictionCode === jurisdiction)) {
+    return errorResponse(400, "INVALID_JURISDICTION", "jurisdiction is not registered");
+  }
   const limitRaw = url.searchParams.get("limit") ?? "50";
   const limit = Number.parseInt(limitRaw, 10);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -187,6 +213,8 @@ export async function listCases(request: Request, db: D1Database, config: AppCon
   if (listingState) { conditions.push("listing_state = ?"); bindings.push(listingState); }
   if (district) { conditions.push("district = ?"); bindings.push(district); }
   if (caseType) { conditions.push("case_type = ?"); bindings.push(caseType); }
+  if (sourceId) { conditions.push("source_id = ?"); bindings.push(sourceId); }
+  if (jurisdiction) { conditions.push("jurisdiction_code = ?"); bindings.push(jurisdiction); }
   if (dateRange) {
     conditions.push("accepted_at >= ? AND accepted_at < ?");
     bindings.push(dateRange.start, dateRange.end);
@@ -212,7 +240,10 @@ export async function listCases(request: Request, db: D1Database, config: AppCon
       return serializeCase(row, config, resolved.coordinates, resolved.precision);
     }),
     next_cursor: hasMore && last ? encodeCursor({ acceptedAt: last.accepted_at, id: last.id }) : null,
-    meta: { ...API_ATTRIBUTION, limit, listing_state: listingState, date: dateRange?.date ?? null },
+    meta: {
+      ...API_ATTRIBUTION, limit, listing_state: listingState, date: dateRange?.date ?? null,
+      scope: { source_id: sourceId, jurisdiction },
+    },
   }, 200, "public, max-age=10, stale-while-revalidate=20");
 }
 

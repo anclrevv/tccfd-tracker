@@ -3,10 +3,13 @@ import { env } from "cloudflare:workers";
 import normalHtml from "./fixtures/caselist-normal.html?raw";
 import invalidHtml from "./fixtures/caselist-invalid.html?raw";
 import officialPaginationHtml from "./fixtures/caselist-pagination-official.html?raw";
+import invalidDtsHtml from "./fixtures/sources/dts-invalid.html?raw";
 import { getConfig } from "../src/config";
+import { fetchHtmlPage } from "../src/crawler/fetch";
 import { runCrawler } from "../src/crawler/run";
 import { reconcileCases } from "../src/cases/reconcile";
 import type { CaseObservation } from "../src/crawler/types";
+import { sourceDefinition } from "../src/sources/registry";
 
 const base: CaseObservation = {
   acceptedAt: "2026-09-16T07:05:45.000Z",
@@ -127,5 +130,64 @@ describe("crawler orchestration", () => {
   it("rejects source HTML larger than the configured maximum", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(normalHtml, { "Content-Length": "9999999" })));
     await expect(runCrawler(env.DB, getConfig(env), new Date())).rejects.toThrow(/exceeds/u);
+  });
+
+  it("rejects a redirect that leaves the registry-approved source origin", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, {
+      status: 302,
+      headers: { Location: "https://example.invalid/cases" },
+    })));
+    await expect(fetchHtmlPage(sourceDefinition("taichung-fire").sourceUrl, {
+      sourceUrl: sourceDefinition("taichung-fire").sourceUrl,
+      crawlMaxPages: 1, crawlTimeoutMs: 10_000, crawlMaxHtmlBytes: 1_048_576,
+    })).rejects.toMatchObject({ kind: "REDIRECT" });
+  });
+
+  it("follows a bounded same-origin redirect without weakening the origin policy", async () => {
+    const source = sourceDefinition("taichung-fire");
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (!url.endsWith("approved")) return new Response(null, { status: 302, headers: { Location: "/approved" } });
+      return htmlResponse(normalHtml);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchHtmlPage(source.sourceUrl, {
+      sourceUrl: source.sourceUrl, crawlMaxPages: 1, crawlTimeoutMs: 10_000, crawlMaxHtmlBytes: 1_048_576,
+    })).resolves.toMatchObject({ html: expect.stringContaining("rwd-table") });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not advance another source when one source fails Parser Guard", async () => {
+    const taichung = sourceDefinition("taichung-fire");
+    const hsinchu = sourceDefinition("hsinchu-city-fire");
+    await reconcileCases(env.DB, [base], "2026-09-16T07:05:50.000Z", { missingThreshold: 3, source: taichung });
+    vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(invalidDtsHtml)));
+    const config = { ...getConfig(env), sources: [taichung, hsinchu] };
+
+    await expect(runCrawler(env.DB, config, hsinchu, new Date("2026-09-16T07:06:00.000Z")))
+      .rejects.toThrow(/Unexpected DTS headers/u);
+    expect(await env.DB.prepare(`SELECT listing_state, missing_streak FROM cases WHERE source_id = ?`)
+      .bind(taichung.id).first()).toMatchObject({ listing_state: "ACTIVE", missing_streak: 0 });
+  });
+
+  it("recovers abandoned crawler runs only inside the current source", async () => {
+    const taichung = sourceDefinition("taichung-fire");
+    const hsinchu = sourceDefinition("hsinchu-city-fire");
+    const runAt = new Date();
+    const stale = new Date(runAt.getTime() - 60 * 60_000).toISOString();
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO crawler_runs (source_id, started_at, success, parser_version, created_at, outcome)
+        VALUES (?, ?, 0, 'old', ?, 'RUNNING')`).bind(taichung.id, stale, stale),
+      env.DB.prepare(`INSERT INTO crawler_runs (source_id, started_at, success, parser_version, created_at, outcome)
+        VALUES (?, ?, 0, 'old', ?, 'RUNNING')`).bind(hsinchu.id, stale, stale),
+    ]);
+    vi.stubGlobal("fetch", vi.fn(async () => htmlResponse(normalHtml)));
+
+    await runCrawler(env.DB, { ...getConfig(env), sources: [taichung, hsinchu] }, taichung, runAt);
+
+    expect(await env.DB.prepare("SELECT outcome FROM crawler_runs WHERE source_id=? AND started_at=?")
+      .bind(taichung.id, stale).first()).toEqual({ outcome: "FAILED" });
+    expect(await env.DB.prepare("SELECT outcome FROM crawler_runs WHERE source_id=? AND started_at=?")
+      .bind(hsinchu.id, stale).first()).toEqual({ outcome: "RUNNING" });
   });
 });

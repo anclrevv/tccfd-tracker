@@ -1,10 +1,10 @@
 # TCFD Tracker
 
-TCFD Tracker 是「臺中市消防即時災情追蹤系統」：每分鐘檢查臺中市政府消防局「即時災情」，追蹤來源公開的全部案類（包含緊急救護、火災、災害搶救等）與可觀察欄位變化，保存完整事件歷史，並提供 Dashboard 與 REST API。Telegram outbox 已完成，但目前部署基準明確停用通知。
+TCFD Tracker 正在擴充為「全台消防救護公開即時資訊聚合系統」：以可驗證、來源隔離的 adapters 彙整各縣市目前公開可取得的逐案資訊，保存完整觀察歷史，並提供 Dashboard 與 REST API。Repository 已具 nationwide architecture，但 deployment Stage A 仍只排程既有 `taichung-fire`，不宣稱完整涵蓋全台所有 119 案件。Telegram outbox 已完成但目前停用。
 
-資料來源：[臺中市政府消防局「即時災情」](https://www.fire.taichung.gov.tw/caselist/index.asp?Parser=99,8,226)
+資料來源矩陣：[`docs/sources/README.md`](docs/sources/README.md)。臺中 regression baseline：[臺中市政府消防局「即時災情」](https://www.fire.taichung.gov.tw/caselist/index.asp?Parser=99,8,226)。
 
-> 本系統非臺中市政府消防局官方服務。資料可能因來源更新及輪詢機制存在時間差。
+> 本系統非各縣市消防局官方服務。資料可能因來源更新及輪詢機制存在時間差；只呈現各來源公開範圍，不代表完整涵蓋全台所有案件。
 
 `fd.hacandrew.net` 已有既有 Cloudflare Worker 與 production D1；repository 仍不保存 production D1 ID 或 secrets。Telegram Bot 與 secrets 暫緩。
 
@@ -25,9 +25,10 @@ TCFD Tracker 是「臺中市消防即時災情追蹤系統」：每分鐘檢查�
 
 ```mermaid
 flowchart LR
-  Cron --> Lease[D1 crawler lease]
-  Lease --> Fetch
-  Fetch --> Guard[Parser Guard]
+  Cron --> Scheduler[Bounded Source Scheduler]
+  Scheduler --> Lease[Source-scoped D1 leases]
+  Lease --> Adapters[Source Adapter Registry]
+  Adapters --> Guard[Per-source Parser Guard]
   Guard --> Normalize[Normalize all validated case classes]
   Normalize --> Identity[Official ID or synthetic key]
   Identity --> Reconcile[D1 reconciliation batch]
@@ -47,13 +48,14 @@ flowchart LR
 
 模組責任：
 
-- `src/crawler/`：有界下載、DOM 驗證、解析、正規化、identity 與單輪 crawler orchestration。
+- `src/sources/`：22 縣市 registry、availability/coverage、deterministic scheduler、adapter registry 與 DTS family。
+- `src/crawler/`：有界下載、臺中 parser、source-aware 正規化、identity 與單來源 crawler orchestration。
 - `src/cases/`：observed events 與 D1 reconciliation；沒有 enforced workflow state machine。
 - `src/telegram/`：HTML-safe formatter、Bot API client、可恢復 lease、SEND/EDIT 與 bounded retry。
 - `src/api/`：cases、events、stats、system status、health 與公開地點精度。
 - `src/dashboard/`：同源 HTML/CSS/JavaScript Dashboard 與安全標頭。
 - `src/geocoding/`：Cron 背景定位、D1 cache、claim lease、bounded retry 與公開精度 query。
-- `src/config.ts`：所有可調整限制與模式的集中入口。
+- `src/config.ts`：enabled source allowlist、單輪來源上限與所有可調整限制的集中入口。
 
 刻意未加入 Durable Objects、R2、Queues、React、認證或 AI。地址定位只使用既有 Cron、D1 與受限的 Nominatim 查詢。
 
@@ -62,6 +64,7 @@ flowchart LR
 開啟 `/` 或 `/dashboard` 可使用圖形化介面：
 
 - 首屏以約 58/42 的 Live Map 與 Live Feed 為核心；Mobile 保留 250–270px 地圖並將案件改為 cards，且保留即時總覽、進階分析、歷史統計與完整系統狀態入口。
+- 首頁、歷史與分析頁提供「全台／單一已啟用縣市」範圍選擇；全台案件顯示 municipality badge，地圖使用全台或來源 map 設定。
 - 今日案件、即時案件（官方列表可見且未觀察為已返隊）、今日出勤最多分隊與案件最多行政區。
 - 首頁只顯示 `ACTIVE` 即時案件；歸檔與今日完整案件統一由 `/history` 查詢，不混入 Live Feed。
 - 快速狀態 chips、搜尋與案類／行政區／案別／分隊／狀態下拉選單都在 client 端篩選同一份資料，不重複查詢 D1。
@@ -157,7 +160,7 @@ synthetic:SHA-256(
 ## Normalization
 
 - 來源時間視為 `Asia/Taipei`，D1 保存 UTC ISO 8601。
-- `location_raw` 保存來源文字；`location_normalized` 只做 Unicode NFKC、空白收斂與來源範圍內的 `臺中市` 前綴一致化，不移除路、段、巷、弄或門牌數字。
+- `location_raw` 保存來源文字；`location_normalized` 只做 Unicode NFKC、空白收斂與依 SourceDefinition municipality context 的安全前綴處理，不移除路、段、巷、弄或門牌數字。鄉鎮市區 extraction 依來源縣市判讀 `區／鄉／鎮／市`，不以全域寬鬆 regex 猜測。
 - 派遣分隊在程式內是 `string[]`，D1 第一版存 JSON TEXT，保留原順序並去除完全重複項。
 - `raw_status` 永遠保留來源字串；未知或空狀態正規化為 `UNKNOWN`。
 
@@ -173,7 +176,7 @@ synthetic:SHA-256(
 
 ## Parser Guard
 
-Parser version：`1.3.0`。Production crawler 會先用官方清單的 `rwd-table` 結構標記定位唯一且受 Guard 保護的案件片段，再用小型 strict tokenizer 處理該片段；不把通用 DOM parser 打進 production bundle。Tokenizer 要求 tag 正確閉合，並保留 header/row 結構驗證、HTML entity 解碼、排除 map/modal 內容與官方 ID 探測。常用 attribute patterns 於 isolate 啟動時預先編譯，文字與 descendant traversal 採單次迭代，降低每分鐘排程的 CPU 成本。分頁只掃描案件清單後方最多 32 KiB 的 bounded region；同時支援一般 page query 與已實際確認的消防局 `Parser=99,8,226,,,,,,,,N` 格式，只追蹤同 origin、同 path、同 filter 的已觀察連結。付費方案 production 的 `CRAWL_MAX_PAGES` 提升為 5，仍是固定上限；Worker 另設 250ms CPU safety ceiling。
+Parser version 改為逐 adapter 記錄，例如臺中 `taichung-list@1.3.0`、已驗證 DTS family `dts@1.0.0`。臺中 adapter 會先用官方清單的 `rwd-table` 結構標記定位唯一且受 Guard 保護的案件片段，再用小型 strict tokenizer 處理該片段；不把通用 DOM parser 打進 production bundle。Tokenizer 要求 tag 正確閉合，並保留 header/row 結構驗證、HTML entity 解碼、排除 map/modal 內容與官方 ID 探測。常用 attribute patterns 於 isolate 啟動時預先編譯，文字與 descendant traversal 採單次迭代，降低每分鐘排程的 CPU 成本。分頁只掃描案件清單後方最多 32 KiB 的 bounded region；同時支援一般 page query 與已實際確認的消防局 `Parser=99,8,226,,,,,,,,N` 格式，只追蹤同 origin、同 path、同 filter 的已觀察連結。每個 DTS 來源另有精確欄位 schema Guard，不因同屬 DTS family 就放寬驗證。付費方案 production 的臺中 `CRAWL_MAX_PAGES` 提升為 5，仍是固定上限；Worker 另設 250ms CPU safety ceiling。
 
 每個實際抓取頁必須恰有一個 `ul.list.rwd-table`，且 header 必須依序完整符合六個欄位；每個案件 row 也必須有六個直接欄位。結構遺失、header 改名、row 欄數改變、HTML 過大、非 HTML content type、超時、HTTP 非 2xx，或在允許抓取的 bounded prefix 內缺頁／出現不安全連結都會 throw。
 
@@ -222,15 +225,15 @@ wrangler secret put TELEGRAM_CHANNEL_ID
 
 | Endpoint | 說明 |
 |---|---|
-| `GET /api/v1/cases` | 案件清單；query：`status`、`district`、`type`、`listing_state`、Asia/Taipei `date`、`limit`（1–100）、opaque `cursor` |
+| `GET /api/v1/cases` | 案件清單；query 增加 `source_id`、`jurisdiction`，另支援 `status`、`district`、`type`、`listing_state`、Asia/Taipei `date`、`limit`、cursor |
 | `GET /api/v1/cases/:id` | 案件目前觀察值 |
 | `GET /api/v1/cases/:id/events` | 事件歷史，依觀察時間排序，第一版最多 500 筆 |
-| `GET /api/v1/stats/summary` | 今日總數、目前出勤、分隊／行政區排行與今日分布 |
+| `GET /api/v1/stats/summary` | 今日總數、即時數與來源範圍統計；支援 `source_id`／`jurisdiction` |
 | `GET /api/v1/stats/daily?date=YYYY-MM-DD` | 指定 Asia/Taipei 日期的完整每日統計與歸檔數 |
 | `GET /api/v1/stats/analytics?days=7\|30\|90` | 有界期間趨勢、時段、分布、事件及來源可靠性分析 |
 | `GET /api/v1/system/status` | 最新 crawler run、最近成功 run、outbox counts |
-| `GET /api/v1/meta` | 目前啟用來源、行政區域、地圖設定與全台擴充狀態 |
-| `GET /health` | 最近成功 crawl、最新 crawl、parser version、pending/failed outbox |
+| `GET /api/v1/meta`、`GET /api/v1/sources` | registry、enabled、availability、coverage、adapter、map 與 last verified |
+| `GET /health` | aggregate 與 per-source freshness、最近 crawl、parser version、outbox/geocoding |
 
 案件回應包含可用時的 `coordinates` 與 `coordinate_precision`；座標來自背景 best-effort 定位，不是官方座標。道路搜尋無結果時可能回傳 `coordinate_precision = DISTRICT` 的行政區約略位置。即時案件 cache 10 秒，summary cache 30 秒；health/system status 不 cache。所有 SQL 值都用 D1 bind parameter，API 不回傳 stack trace。
 
@@ -252,8 +255,8 @@ D1 始終保留 `location_raw` 供稽核，但 API 只輸出單一 `location` �
 
 非 secret 設定在 `wrangler.jsonc`，解析與 bounds validation 在 `src/config.ts`：
 
-- `SOURCE_ID`
-- `SOURCE_URL`
+- `ENABLED_SOURCE_IDS`（comma-separated server-side registry allowlist）
+- `MAX_SOURCES_PER_INVOCATION`
 - `CRAWL_MAX_PAGES`
 - `CRAWL_TIMEOUT_MS`
 - `CRAWL_MAX_HTML_BYTES`
@@ -267,7 +270,7 @@ D1 始終保留 `location_raw` 供稽核，但 API 只輸出單一 `location` �
 
 ## 全台擴充狀態
 
-目前仍只有臺中來源上線。本輪已加入 source registry、`source_id`／`jurisdiction_code`、來源隔離 reconciliation、namespace identity、來源化地圖／地址定位設定與 metadata API。新增縣市仍必須逐一完成來源授權、DOM/JSON 結構、identity、狀態語意、分頁與 live probe 驗證，不能直接套用臺中 parser。詳細清單見 [`docs/nationwide-expansion.md`](docs/nationwide-expansion.md)。
+目前仍只有臺中來源列入 deployment allowlist。程式已加入 22 縣市 registry、source scheduler、source-scoped lease、`source_id`／`jurisdiction_code` 隔離、namespaced identity、DTS adapter family、來源式 geocoding、全台 API scope、aggregate health 與 Dashboard selector。基隆、新竹市、苗栗、雲林、臺南、高雄、宜蘭的 DTS adapter 已完成 fixtures/guard，但仍需 staging 後才可逐一加入 `ENABLED_SOURCE_IDS`。詳細清單見 [`docs/nationwide-expansion.md`](docs/nationwide-expansion.md) 與 [`docs/sources/README.md`](docs/sources/README.md)。
 
 Cron 是 `* * * * *`，即每分鐘一次。Cloudflare Cron 使用 UTC，但此排程沒有時區相依。
 
@@ -287,7 +290,8 @@ Opt-in live source guard test 不屬於一般 `pnpm test`：
 ```bash
 pnpm test:live-source
 # 或輸出完整結構化報告
-pnpm source:probe
+SOURCE_ID=taichung-fire pnpm source:probe
+SOURCE_ID=all pnpm source:probe
 ```
 
 涵蓋 parser、normalization、identity、config、D1 reconciliation、crawler fail-closed/overlap/fencing、背景 geocoding/retry/cache、event linkage、EDIT coalescing、Telegram SEND/EDIT/retry/escaping、FAILED 人工恢復、fresh/upgrade migrations、REST API、daily/period analytics、health 與 location privacy。
@@ -298,7 +302,7 @@ Production config、D1 migration、dry-run、部署後 smoke test 與 rollback �
 
 ## GitHub 與公開協作
 
-- GitHub Actions 會在 push 與 pull request 執行 dependency frozen install、135 項自動測試、TypeScript/Wrangler typecheck 與 Worker dry-run；不接觸 live source、Telegram 或 remote Cloudflare resource。
+- GitHub Actions 會在 push 與 pull request 執行 frozen dependency install、完整自動測試、TypeScript/Wrangler typecheck 與 Worker dry-run；不接觸 live source、Telegram 或 remote Cloudflare resource。
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) 說明 migration、測試、Parser Guard 與隱私要求。
 - [`SECURITY.md`](SECURITY.md) 說明私下回報安全問題與不得公開的資料類型。
 - `wrangler.production.jsonc`、`.dev.vars`、`node_modules`、`.wrangler`、log 與 macOS metadata 均由 `.gitignore` 排除。

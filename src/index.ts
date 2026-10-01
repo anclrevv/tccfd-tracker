@@ -1,11 +1,12 @@
 import { routeApi } from "./api/router";
 import { getConfig } from "./config";
 import { SourceFetchError } from "./crawler/fetch";
-import { PARSER_VERSION } from "./crawler/parser";
 import { runCrawler } from "./crawler/run";
 import { routeDashboard } from "./dashboard/page";
 import { processBackgroundGeocoding } from "./geocoding/background";
 import { processNotificationOutbox } from "./telegram/outbox";
+import { sourceAdapter } from "./sources/adapters";
+import { scheduledSources } from "./sources/scheduler";
 
 function safeLogError(error: unknown, secret?: string): string {
   let message = error instanceof Error ? error.message : "Unknown error";
@@ -13,56 +14,49 @@ function safeLogError(error: unknown, secret?: string): string {
   return message.replace(/bot\d+:[A-Za-z0-9_-]+/gu, "bot[REDACTED]").slice(0, 1_000);
 }
 
-async function scheduledRun(env: Env): Promise<void> {
+async function scheduledRun(env: Env, scheduledTime = new Date()): Promise<void> {
   const scheduledStartedAt = Date.now();
   const config = getConfig(env);
-  let crawlerError: unknown = null;
   let outboxError: unknown = null;
-  let crawlerCompleted = false;
-  try {
-    const result = await runCrawler(env.DB, config);
-    crawlerCompleted = result.outcome === "COMPLETED";
-    console.log(JSON.stringify({
-      event: "crawler_run",
-      source_id: config.source.id,
-      outcome: result.outcome,
-      run_id: result.runId,
-      parser_version: result.parserVersion,
-      duration_ms: result.durationMs,
-      page_count: result.pageCount,
-      source_page_count: result.sourcePageCount,
-      listing_complete: result.listingComplete,
-      row_count: result.rowCount,
-      ems_count: result.emsCount,
-      unknown_statuses: result.unknownStatusCount,
-      new_cases: result.newCases,
-      updated_cases: result.updatedCases,
-      skipped_due_to_lease: result.skippedDueToLease,
-    }));
-  } catch (error) {
-    crawlerError = error;
-    console.error(JSON.stringify({
-      event: "crawler_run",
-      source_id: config.source.id,
-      outcome: "FAILED",
-      run_id: null,
-      parser_version: PARSER_VERSION,
-      duration_ms: Math.max(0, Date.now() - scheduledStartedAt),
-      page_count: null,
-      source_page_count: null,
-      listing_complete: null,
-      row_count: null,
-      ems_count: null,
-      new_cases: 0,
-      updated_cases: 0,
-      skipped_due_to_lease: false,
-      error_type: error instanceof Error ? error.name : "UnknownError",
-      error_kind: error instanceof SourceFetchError ? error.kind : null,
-      error: safeLogError(error, env.TELEGRAM_BOT_TOKEN),
-    }));
+  let completed = 0;
+  let failed = 0;
+  const dueSources = scheduledSources(config, scheduledTime);
+  for (const source of dueSources) {
+    const sourceStartedAt = Date.now();
+    try {
+      const result = await runCrawler(env.DB, config, source, scheduledTime);
+      if (result.outcome === "COMPLETED") completed += 1;
+      console.log(JSON.stringify({
+        event: "crawler_run", source_id: source.id, adapter_id: result.adapterId,
+        outcome: result.outcome, run_id: result.runId, parser_version: result.parserVersion,
+        duration_ms: result.durationMs, page_count: result.pageCount,
+        source_page_count: result.sourcePageCount, listing_complete: result.listingComplete,
+        row_count: result.rowCount, ems_count: result.emsCount,
+        unknown_statuses: result.unknownStatusCount, new_cases: result.newCases,
+        updated_cases: result.updatedCases, skipped_due_to_lease: result.skippedDueToLease,
+      }));
+    } catch (error) {
+      failed += 1;
+      console.error(JSON.stringify({
+        event: "crawler_run", source_id: source.id, adapter_id: source.adapterId,
+        outcome: "FAILED", run_id: null,
+        parser_version: sourceAdapter(source).parserVersion,
+        duration_ms: Math.max(0, Date.now() - sourceStartedAt),
+        page_count: null, source_page_count: null, listing_complete: null,
+        row_count: null, ems_count: null, new_cases: 0, updated_cases: 0,
+        skipped_due_to_lease: false,
+        error_type: error instanceof Error ? error.name : "UnknownError",
+        error_kind: error instanceof SourceFetchError ? error.kind : null,
+        error: safeLogError(error, env.TELEGRAM_BOT_TOKEN),
+      }));
+    }
   }
+  console.log(JSON.stringify({
+    event: "scheduled_sources", attempted: dueSources.length, completed, failed,
+    configured: config.sources.length, duration_ms: Math.max(0, Date.now() - scheduledStartedAt),
+  }));
 
-  if (crawlerCompleted) {
+  if (completed > 0) {
     try {
       const result = await processBackgroundGeocoding(env.DB, config);
       console.log(JSON.stringify({ event: "background_geocoding", outcome: "COMPLETED", ...result }));
@@ -116,7 +110,6 @@ async function scheduledRun(env: Env): Promise<void> {
     }));
   }
 
-  if (crawlerError) throw crawlerError;
   if (outboxError) throw outboxError;
 }
 
@@ -139,7 +132,10 @@ export default {
     }
   },
 
-  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    await scheduledRun(env);
+  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    const scheduledTime = Number.isFinite(controller.scheduledTime)
+      ? new Date(controller.scheduledTime)
+      : new Date();
+    await scheduledRun(env, scheduledTime);
   },
 } satisfies ExportedHandler<Env>;

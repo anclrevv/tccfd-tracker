@@ -47,6 +47,24 @@ describe("Telegram formatter and outbox", () => {
     expect(message).toContain("資料來源：臺中市政府消防局「即時災情」");
   });
 
+  it("formats municipality and attribution from the case source registry", () => {
+    const message = formatCaseMessage({
+      sourceId: "kaohsiung-fire",
+      jurisdictionCode: "KHH",
+      acceptedAt: observation.acceptedAt,
+      caseClass: "火災",
+      caseType: "建築物火災",
+      location: "三民區測試路",
+      dispatchUnits: ["第一分隊"],
+      rawStatus: "已派遣",
+      listingState: "ACTIVE",
+      updatedAt: now.toISOString(),
+    });
+    expect(message).toContain("高雄市即時災情 · 火災");
+    expect(message).toContain("資料來源：高雄市政府消防局119即時案件");
+    expect(message).not.toContain("臺中市即時災情");
+  });
+
   it("processes SEND and stores Telegram message identifiers", async () => {
     await seedSend();
     const fetchFunction = vi.fn<FetchFunction>(async () => Response.json({

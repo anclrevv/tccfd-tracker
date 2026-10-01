@@ -23,12 +23,14 @@ describe("D1 migrations", () => {
     const crawlerRunColumns = await env.DB.prepare("PRAGMA table_info(crawler_runs)")
       .all<{ name: string }>();
     expect(crawlerRunColumns.results.map((column) => column.name)).toEqual(expect.arrayContaining([
-      "source_page_count", "listing_complete", "source_id",
+      "source_page_count", "listing_complete", "source_id", "adapter_id",
     ]));
     const caseColumns = await env.DB.prepare("PRAGMA table_info(cases)").all<{ name: string }>();
     expect(caseColumns.results.map((column) => column.name)).toEqual(expect.arrayContaining([
       "source_id", "jurisdiction_code",
     ]));
+    const geocodeColumns = await env.DB.prepare("PRAGMA table_info(geocode_cache)").all<{ name: string }>();
+    expect(geocodeColumns.results.map((column) => column.name)).toContain("source_id");
     const indexes = await env.DB.prepare(`
       SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name
     `).all<{ name: string }>();
@@ -41,6 +43,8 @@ describe("D1 migrations", () => {
       "idx_case_events_observed_at_event_type",
       "idx_cases_source_listing_accepted_at", "idx_cases_source_identity_candidate",
       "idx_crawler_runs_source_success_id",
+      "idx_cases_source_accepted_at", "idx_cases_jurisdiction_accepted_at",
+      "idx_crawler_runs_source_outcome_started", "idx_geocode_cache_source_status",
     ]));
   });
 
@@ -186,5 +190,37 @@ describe("D1 migrations", () => {
     expect(await env.DB.prepare(`
       SELECT source_id, jurisdiction_code FROM cases WHERE id = 'case-scope'
     `).first()).toEqual({ source_id: "taichung-fire", jurisdiction_code: "TXG" });
+  });
+
+  it("upgrades an existing 0007 database with adapter audit and source-scoped geocode cache", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 7));
+    const at = "2026-09-16T07:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO cases (
+        id, source_id, jurisdiction_code, source_key, accepted_at, case_class, dispatch_units_json,
+        normalized_status, first_seen_at, last_seen_at, created_at, updated_at
+      ) VALUES ('existing-taichung-case', 'taichung-fire', 'TXG', 'synthetic:existing-key', ?, '緊急救護', '[]',
+        'DISPATCHED', ?, ?, ?, ?)`)
+        .bind(at, at, at, at, at),
+      env.DB.prepare(`INSERT INTO crawler_runs (
+        source_id, started_at, finished_at, success, parser_version, created_at, outcome
+      ) VALUES ('taichung-fire', ?, ?, 1, '1.3.0', ?, 'COMPLETED')`).bind(at, at, at),
+      env.DB.prepare(`INSERT INTO geocode_cache (
+        query, status, attempts, created_at, updated_at
+      ) VALUES ('臺中市 豐原區', 'NOT_FOUND', 1, ?, ?)`).bind(at, at),
+    ]);
+
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[7]!]);
+
+    expect(await env.DB.prepare("SELECT source_id FROM geocode_cache").first())
+      .toEqual({ source_id: "taichung-fire" });
+    expect(await env.DB.prepare("SELECT adapter_id FROM crawler_runs").first())
+      .toEqual({ adapter_id: null });
+    expect(await env.DB.prepare(`
+      SELECT id, source_id, jurisdiction_code, source_key FROM cases WHERE id = 'existing-taichung-case'
+    `).first()).toEqual({
+      id: "existing-taichung-case", source_id: "taichung-fire", jurisdiction_code: "TXG", source_key: "synthetic:existing-key",
+    });
   });
 });

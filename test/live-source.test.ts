@@ -1,24 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { classifySourceProbeError, probeSource } from "../src/crawler/probe";
+import { classifySourceProbeError, probeRegisteredSource } from "../src/crawler/probe";
+import { enabledSources, sourceDefinition } from "../src/sources/registry";
 
 const enabled = process.env.LIVE_SOURCE_TEST === "1";
 
 describe.skipIf(!enabled)("live source (opt-in)", () => {
-  it("produces a bounded structured source report", async () => {
-    try {
-      const report = await probeSource({
-        sourceUrl: "https://www.fire.taichung.gov.tw/caselist/index.asp?Parser=99,8,226",
-        crawlMaxPages: 3,
-        crawlTimeoutMs: 20_000,
-        crawlMaxHtmlBytes: 1_048_576,
-      });
-      console.log(JSON.stringify(report, null, 2));
-      expect(report.http_status).toBe(200);
-      expect(report.page_count).toBeGreaterThanOrEqual(1);
-      expect(report.headers).toEqual(["受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"]);
-      expect(report.html_byte_size).toBeLessThanOrEqual(5 * 1_048_576);
-    } catch (error) {
-      throw new Error(`Live source probe failed [${classifySourceProbeError(error)}]: ${String(error)}`, { cause: error });
+  it("produces bounded structured source reports for an explicit selection", async () => {
+    const requested = process.env.SOURCE_ID ?? "taichung-fire";
+    const sources = requested === "all" ? enabledSources().slice(0, 8) : [sourceDefinition(requested)];
+    for (const source of sources) {
+      try {
+        const report = await probeRegisteredSource(source);
+        console.log(JSON.stringify(report, null, 2));
+        expect(report).toMatchObject({ source_id: source.id, http_status: 200 });
+        expect(report.page_count).toBeGreaterThanOrEqual(1);
+        expect(report.html_byte_size).toBeLessThanOrEqual(source.crawl.maxResponseBytes * source.crawl.maxPages);
+      } catch (error) {
+        throw new Error(`Live source probe failed for ${source.id} [${classifySourceProbeError(error)}]: ${String(error)}`, { cause: error });
+      }
     }
-  });
+  }, 180_000);
 });

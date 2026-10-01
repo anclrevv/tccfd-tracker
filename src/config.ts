@@ -20,11 +20,12 @@ export const GEOCODE_MIN_INTERVAL_MS = 1_100;
 export const GEOCODE_LEASE_SECONDS = 30;
 export const GEOCODE_RETRY_BASE_SECONDS = 60;
 export const CRAWLER_LEASE_RENEW_THRESHOLD_SECONDS = 30;
+export const DEFAULT_MAX_SOURCES_PER_INVOCATION = 3;
 
 export interface AppConfig {
   environment: string;
-  source: SourceDefinition;
-  sourceUrl: string;
+  sources: readonly SourceDefinition[];
+  maxSourcesPerInvocation: number;
   crawlMaxPages: number;
   crawlTimeoutMs: number;
   crawlMaxHtmlBytes: number;
@@ -59,11 +60,19 @@ function enumSetting<T extends string>(name: string, value: string, allowed: rea
 }
 
 export function getConfig(env: Env): AppConfig {
-  const source = new URL(env.SOURCE_URL);
-  if (source.protocol !== "https:") throw new Error("SOURCE_URL must use HTTPS");
-  const sourceProfile = sourceDefinition(env.SOURCE_ID);
-  if (source.toString() !== sourceProfile.sourceUrl) {
-    throw new Error(`SOURCE_URL does not match the registered ${sourceProfile.id} adapter`);
+  // A deployment must opt in explicitly. Falling back to every registry-enabled
+  // source would be unsafe, and silently falling back to Taichung would hide a
+  // production configuration omission during rollout.
+  const configuredIds = (env.ENABLED_SOURCE_IDS ?? "")
+    .split(",").map((value) => value.trim()).filter(Boolean);
+  if (configuredIds.length === 0) throw new Error("ENABLED_SOURCE_IDS must contain at least one source");
+  const sources = [...new Set(configuredIds)].map((id) => sourceDefinition(id));
+  for (const source of sources) {
+    if (!source.enabled) throw new Error(`Source is not enabled in the registry: ${source.id}`);
+    if (source.availability === "unavailable" || source.adapterId === "none") {
+      throw new Error(`Unavailable source cannot be scheduled: ${source.id}`);
+    }
+    if (new URL(source.sourceUrl).protocol !== "https:") throw new Error(`Source URL must use HTTPS: ${source.id}`);
   }
   const telegramUpdateMode = enumSetting(
     "TELEGRAM_UPDATE_MODE",
@@ -75,8 +84,13 @@ export function getConfig(env: Env): AppConfig {
   }
   return {
     environment: env.ENVIRONMENT,
-    source: sourceProfile,
-    sourceUrl: source.toString(),
+    sources,
+    maxSourcesPerInvocation: integerSetting(
+      "MAX_SOURCES_PER_INVOCATION",
+      env.MAX_SOURCES_PER_INVOCATION || String(DEFAULT_MAX_SOURCES_PER_INVOCATION),
+      1,
+      10,
+    ),
     crawlMaxPages: integerSetting("CRAWL_MAX_PAGES", env.CRAWL_MAX_PAGES, 1, 20),
     crawlTimeoutMs: integerSetting("CRAWL_TIMEOUT_MS", env.CRAWL_TIMEOUT_MS, 1_000, 60_000),
     crawlMaxHtmlBytes: integerSetting("CRAWL_MAX_HTML_BYTES", env.CRAWL_MAX_HTML_BYTES, 16_384, 5_242_880),

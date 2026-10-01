@@ -6,6 +6,7 @@ import { getConfig } from "../src/config";
 import {
   acquireCrawlerLease,
   CRAWLER_LEASE_NAME,
+  crawlerLeaseName,
   CrawlerLeaseLostError,
   releaseCrawlerLease,
   renewCrawlerLease,
@@ -126,7 +127,7 @@ describe("D1 crawler lease", () => {
         INSERT INTO crawler_leases (name, owner_token, acquired_at, expires_at, updated_at)
         VALUES (?, 'terminated-owner', ?, ?, ?)
       `).bind(
-        CRAWLER_LEASE_NAME,
+        crawlerLeaseName("taichung-fire"),
         started.toISOString(),
         new Date(started.getTime() + 30_000).toISOString(),
         started.toISOString(),
@@ -163,6 +164,7 @@ describe("D1 crawler lease", () => {
       new Date(started.getTime() + 31_000),
       120,
       "replacement-owner",
+      "taichung-fire",
     );
     expect(takeover?.ownerToken).toBe("replacement-owner");
     if (!finishFetch) throw new Error("fetch did not start");

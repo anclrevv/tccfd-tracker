@@ -2,8 +2,12 @@ import { sha256 } from "./identity";
 import { normalizeObservation } from "./normalize";
 import { PARSER_VERSION, ParserStructureError } from "./parser";
 import { fetchCaselist, SourceFetchError, type SourceFetchConfig } from "./fetch";
+import type { SourceDefinition } from "../sources/registry";
+import { sourceAdapter } from "../sources/adapters";
 
 export interface SourceProbeReport {
+  source_id?: string;
+  adapter_id?: string;
   fetched_at: string;
   http_status: number;
   response_headers: {
@@ -26,7 +30,40 @@ export interface SourceProbeReport {
   parser_version: string;
 }
 
-export type SourceProbeErrorKind = "NETWORK" | "HTTP" | "CONTENT_TYPE" | "SIZE" | "PAGINATION" | "PARSER" | "UNKNOWN";
+function reportFromFetch(
+  fetched: Awaited<ReturnType<ReturnType<typeof sourceAdapter>["fetch"]>>,
+  normalize: (raw: typeof fetched.observations[number]) => ReturnType<ReturnType<typeof sourceAdapter>["normalize"]>,
+  parserVersion: string,
+  now: Date,
+  structure: string,
+  source?: SourceDefinition,
+): Promise<SourceProbeReport> {
+  const normalized = fetched.observations.map((observation, index) => {
+    try { return normalize(observation); }
+    catch { throw new ParserStructureError(`Source observation ${index + 1} failed normalization`); }
+  });
+  const acceptedTimes = normalized.map((observation) => observation.acceptedAt).sort();
+  return sha256(JSON.stringify({ structure, headers: fetched.headers, fieldCount: fetched.headers.length })).then((fingerprint) => ({
+    ...(source ? { source_id: source.id, adapter_id: source.adapterId } : {}),
+    fetched_at: now.toISOString(), http_status: fetched.httpStatus,
+    response_headers: { content_type: fetched.contentType, etag: fetched.etag, last_modified: fetched.responseLastModified },
+    html_byte_size: fetched.responseBytes, page_count: fetched.pageCount,
+    source_page_count: fetched.sourcePageCount, listing_complete: fetched.listingComplete,
+    row_count: normalized.length, ems_count: normalized.filter((item) => item.caseClass === "緊急救護").length,
+    earliest_accepted_at: acceptedTimes.at(0) ?? null, latest_accepted_at: acceptedTimes.at(-1) ?? null,
+    headers: fetched.headers, pagination_links: fetched.paginationUrls,
+    status_vocabulary: [...new Set(normalized.map((item) => item.rawStatus))].sort(),
+    structure_fingerprint: fingerprint, parser_version: parserVersion,
+  }));
+}
+
+export async function probeRegisteredSource(source: SourceDefinition, now = new Date()): Promise<SourceProbeReport> {
+  const adapter = sourceAdapter(source);
+  const fetched = await adapter.fetch(source);
+  return reportFromFetch(fetched, (raw) => adapter.normalize(raw, source), adapter.parserVersion, now, adapter.id, source);
+}
+
+export type SourceProbeErrorKind = "NETWORK" | "HTTP" | "CONTENT_TYPE" | "SIZE" | "PAGINATION" | "REDIRECT" | "PARSER" | "UNKNOWN";
 
 export function classifySourceProbeError(error: unknown): SourceProbeErrorKind {
   if (error instanceof ParserStructureError) return "PARSER";
@@ -39,43 +76,11 @@ export async function probeSource(
   now = new Date(),
 ): Promise<SourceProbeReport> {
   const fetched = await fetchCaselist(config);
-  const normalized = fetched.observations.map((observation, index) => {
-    try {
-      return normalizeObservation(observation);
-    } catch {
-      // Avoid emitting source addresses or other raw row contents in probe errors.
-      throw new ParserStructureError(`Source observation ${index + 1} failed normalization`);
-    }
-  });
-  const acceptedTimes = normalized.map((observation) => observation.acceptedAt).sort();
-  const statusVocabulary = [...new Set(normalized.map((observation) => observation.rawStatus))].sort();
-  const structureMaterial = JSON.stringify({
-    container: "ul.list.rwd-table",
-    row: "li > span.list_word",
-    headers: fetched.headers,
-    fieldCount: fetched.headers.length,
-  });
-
-  return {
-    fetched_at: now.toISOString(),
-    http_status: fetched.httpStatus,
-    response_headers: {
-      content_type: fetched.contentType,
-      etag: fetched.etag,
-      last_modified: fetched.responseLastModified,
-    },
-    html_byte_size: fetched.htmlBytes,
-    page_count: fetched.pageCount,
-    source_page_count: fetched.sourcePageCount,
-    listing_complete: fetched.listingComplete,
-    row_count: normalized.length,
-    ems_count: normalized.filter((observation) => observation.caseClass === "緊急救護").length,
-    earliest_accepted_at: acceptedTimes.at(0) ?? null,
-    latest_accepted_at: acceptedTimes.at(-1) ?? null,
-    headers: fetched.headers,
-    pagination_links: fetched.paginationUrls,
-    status_vocabulary: statusVocabulary,
-    structure_fingerprint: await sha256(structureMaterial),
-    parser_version: PARSER_VERSION,
-  };
+  return reportFromFetch(
+    { ...fetched, responseBytes: fetched.htmlBytes },
+    normalizeObservation,
+    PARSER_VERSION,
+    now,
+    "ul.list.rwd-table > li > span.list_word",
+  );
 }

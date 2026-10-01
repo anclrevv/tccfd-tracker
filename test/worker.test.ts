@@ -34,7 +34,8 @@ describe("Worker scheduled integration", () => {
     const crawlerLog = logs.map((line) => JSON.parse(line) as Record<string, unknown>)
       .find((entry) => entry.event === "crawler_run");
     expect(crawlerLog).toMatchObject({
-      outcome: "COMPLETED", parser_version: "1.3.0", page_count: 1,
+      outcome: "COMPLETED", source_id: "taichung-fire", adapter_id: "taichung-list",
+      parser_version: "taichung-list@1.3.0", page_count: 1,
       source_page_count: 1, listing_complete: true,
       row_count: 3, ems_count: 2, new_cases: 3, skipped_due_to_lease: false,
     });

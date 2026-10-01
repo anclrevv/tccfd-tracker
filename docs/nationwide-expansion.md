@@ -1,30 +1,54 @@
-# 全台擴充準備
+# 全台公開來源架構與分階段啟用
 
-目前 production 仍只啟用經過實際 DOM、欄位語意與分頁驗證的 `taichung-fire`。本輪先完成「可安全增加來源」的基礎，不宣稱已涵蓋全台。
+系統已從「crawler 直接依賴臺中 parser」改成 source registry、deterministic scheduler 與 adapter registry。這代表程式可安全逐來源擴充，不代表已經完整涵蓋全台。來源矩陣與逐站證據見 [`sources/README.md`](sources/README.md)。
 
-## 已完成的基礎
+## 架構
 
-- `src/sources/registry.ts` 集中保存來源 ID、縣市代碼、名稱、時區、地圖中心與 geocoding 邊界。
-- `cases.source_id`、`cases.jurisdiction_code` 與 `crawler_runs.source_id` 明確標示資料來源。
-- 未來來源的 official / synthetic identity 會加入 source namespace，避免不同縣市使用相同官方編號或相同欄位時碰撞；既有臺中 key 保持不變。
-- reconciliation 只會推進同一 source 的 `missing_streak`，避免某縣市本輪未抓取時被另一縣市誤判為離開列表。
-- 地址 query、座標接受範圍與初始地圖位置由 source definition 提供，不再散落臺中硬編碼。
-- `GET /api/v1/meta` 公開目前啟用來源與 scope；`additional_sources_enabled=false` 明確避免把「架構就緒」說成「資料已涵蓋」。
+```text
+Cron
+  → bounded source scheduler（interval/offset/MAX_SOURCES_PER_INVOCATION）
+  → source-scoped D1 lease
+  → SourceAdapter Registry
+      ├─ taichung-list
+      └─ dts（逐來源 exact schema）
+  → Parser Guard
+  → source-aware normalization / identity
+  → source-isolated D1 reconciliation
+  → API / Dashboard / Telegram formatter
+```
 
-## 每新增一個縣市前的必要工作
+`SourceDefinition` 集中保存 jurisdiction、municipality、attribution、availability、coverage、adapter、crawl policy、map 與 geocoding 邊界。runtime URL 只能取自 server-side registry，沒有任意 URL crawler API。
 
-1. 確認公開資料授權、robots / 使用政策與合理輪詢頻率。
-2. 保存最小 HTML/JSON fixtures，驗證正常、空清單、改版、未知狀態與分頁。
-3. 確認是否有官方案件 ID；沒有時為該來源定義可稽核的 synthetic identity。
-4. 建立獨立 parser adapter 與 Parser Guard，不共用未經驗證的 DOM 假設。
-5. 確認地址、行政區、案類、案別、分隊與狀態的語意差異。
-6. 設定該縣市地圖與 geocoding 邊界；座標仍只視為 best-effort。
-7. 以 fixture、live opt-in probe、local D1 migration 與 staging 驗證後，才加入 registry 並啟用排程。
+## 隔離保證
 
-## 尚未解決的全台議題
+- lease name 是 `scheduled-crawler:<source-id>`，不同來源不互鎖；renew、fence、release 均驗證同一 source 與 owner token。
+- `crawler_runs` 的 abandoned recovery、health 與最近成功查詢均以 `source_id` 限制。
+- 只有該來源成功取得完整 listing 並通過 Parser Guard，才允許推進該來源 `missing_streak`。
+- 來源 A 失敗、跳過或未排程，不會修改來源 B 的 cases/events/outbox/listing state。
+- synthetic identity 加入 source namespace；`taichung-fire` 特別保留既有 key 演算法與資料相容性。
+- geocoding 依每筆 case 的 `source_id` 選 municipality/viewbox/ranges，cache query 包含 municipality；Nominatim batch/rate limit 仍是全域共享。
 
-- 各縣市來源格式、更新頻率、可用頁數與服務穩定度不一致。
-- 不同來源可能沒有相同狀態流程，不能硬套臺中 mapping 或強制 state machine。
-- 一分鐘內逐一抓取全台可能接近來源 subrequest、CPU 或禮貌輪詢上限；正式擴充時應依來源分散排程，而不是在單一 invocation 無界迴圈。
-- 統計 API 目前以所有已保存案件彙總；啟用第二來源前須加入 source / jurisdiction filters 與全台、縣市兩層 UI。
-- Nominatim 公開服務不適合大規模全台地址批次定位；正式全台化前需重新評估定位服務與使用政策。
+## Scheduler 與資源上限
+
+Cron 仍每分鐘觸發，但只執行符合 `minute % intervalMinutes === offsetMinutes` 的來源。單次最多 `MAX_SOURCES_PER_INVOCATION`；每分鐘來源保持 cadence，其餘 due sources以時間輪替，避免固定排序飢餓。來源各自具有 max pages、timeout、response bytes，並再受 global config 上限約束。程式不會 `Promise.all(22 × pages)`。
+
+## Adapter family 規則
+
+新竹市、苗栗、雲林、臺南、高雄、宜蘭與基隆已逐站 live 比對，確認可由 `dts` family 表達；family 仍為每個 `source_id` 指定 exact ordered headers。網址相似但欄位不同時（六欄、七欄、臺南編號）由 declarative schema 處理，任何缺欄、加欄、row 欄數改變都 fail closed。
+
+## Rollout
+
+- Stage A（本 repository config）：只有 `taichung-fire` 在 `ENABLED_SOURCE_IDS`，驗證既有行為完全相容。
+- Stage B：逐來源完成 live probe、fixtures、adapter、identity、status、文件與 local D1 tests。
+- Stage C：staging 才選臺北／新北／桃園／一個 DTS／臺中等代表 family，驗證 CPU、subrequests、D1、Dashboard 與來源禮貌輪詢。
+- Stage D：只把已驗證來源分批加入 deployment config。
+
+registry 中 `enabled=true` 代表 adapter 已具備本機啟用條件；真正 crawler 範圍仍由 `ENABLED_SOURCE_IDS` 明確 allowlist。unavailable/unverified 或沒有 adapter 的來源不能通過 config validation。
+
+## 尚未解決的風險
+
+- 公開 listing 可能只提供近期有限筆數，無法捕捉兩輪之間短暫出現的案件。
+- synthetic identity 對來源地址修正仍有 ambiguity；不唯一時不猜測合併。
+- 各站 status、位置精度、案件 coverage 不一致，不能做無條件完整度排名。
+- 公共 Nominatim 不適合作為全台高量 geocoder；正式擴大前必須評估政策與替代方案，但不可透過加來源數量放大 request burst。
+- Taipei/New Taipei及其他待完成 adapters 必須先驗證真正公開 endpoint；不繞過 CAPTCHA/WAF。

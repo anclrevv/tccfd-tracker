@@ -10,23 +10,30 @@ import {
   GEOCODE_TIMEOUT_MS,
 } from "../config";
 import { geocodeQueryPlanForCase, type GeocodableCase } from "./query";
+import { sourceDefinition, type SourceDefinition } from "../sources/registry";
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const USER_AGENT = "TCFD-Tracker/0.1 (+https://fd.hacandrew.net/)";
 
 interface GeocodeWork {
   query: string;
+  source_id: string;
   attempts: number;
 }
 
 interface CachedGeocodeWork {
   query: string;
+  source_id: string;
   status: string;
+}
+
+function cacheKey(sourceId: string, query: string): string {
+  return `${sourceId}\0${query}`;
 }
 
 interface SeedResult {
   queued: number;
-  fallbackByPrimary: Map<string, string>;
+  fallbackByPrimary: Map<string, { query: string; sourceId: string }>;
 }
 
 interface NominatimResult {
@@ -82,15 +89,15 @@ async function readBoundedText(response: Response): Promise<string> {
   return new TextDecoder().decode(bytes);
 }
 
-async function requestCoordinates(query: string, config: AppConfig): Promise<{ latitude: number; longitude: number } | null> {
-  const [minimumLatitude, maximumLatitude] = config.source.geocoding.latitudeRange;
-  const [minimumLongitude, maximumLongitude] = config.source.geocoding.longitudeRange;
+async function requestCoordinates(query: string, source: SourceDefinition): Promise<{ latitude: number; longitude: number } | null> {
+  const [minimumLatitude, maximumLatitude] = source.geocoding.latitudeRange;
+  const [minimumLongitude, maximumLongitude] = source.geocoding.longitudeRange;
   const params = new URLSearchParams({
     format: "jsonv2",
     limit: "1",
-    countrycodes: config.source.geocoding.countryCode,
+    countrycodes: source.geocoding.countryCode,
     addressdetails: "0",
-    viewbox: config.source.geocoding.viewbox,
+    viewbox: source.geocoding.viewbox,
     bounded: "0",
     q: query,
   });
@@ -119,49 +126,58 @@ async function requestCoordinates(query: string, config: AppConfig): Promise<{ l
   return { latitude, longitude };
 }
 
-async function insertPending(db: D1Database, queries: string[], now: string): Promise<number> {
-  const unique = [...new Set(queries)];
+async function insertPending(
+  db: D1Database,
+  queries: Array<{ query: string; sourceId: string }>,
+  now: string,
+): Promise<number> {
+  const unique = [...new Map(queries.map((item) => [`${item.sourceId}\0${item.query}`, item])).values()];
   if (unique.length === 0) return 0;
-  const inserted = await db.batch(unique.map((query) => db.prepare(`
-    INSERT OR IGNORE INTO geocode_cache (query, status, created_at, updated_at)
-    VALUES (?, 'PENDING', ?, ?)
-  `).bind(query, now, now)));
+  const inserted = await db.batch(unique.map((item) => db.prepare(`
+    INSERT OR IGNORE INTO geocode_cache (query, source_id, status, created_at, updated_at)
+    VALUES (?, ?, 'PENDING', ?, ?)
+  `).bind(item.query, item.sourceId, now, now)));
   return inserted.reduce((count, item) => count + (item.meta.changes ?? 0), 0);
 }
 
 async function seedPending(db: D1Database, config: AppConfig, now: string): Promise<SeedResult> {
   const result = await db.prepare(`
-    SELECT DISTINCT location_raw, location_normalized, district
+    SELECT DISTINCT source_id, location_raw, location_normalized, district
     FROM cases
     WHERE listing_state = 'ACTIVE' AND normalized_status != 'RETURNED'
       AND COALESCE(location_normalized, location_raw, '') != ''
     ORDER BY accepted_at DESC
     LIMIT 100
   `).all<GeocodableCase>();
-  const plans = result.results.map((row) => geocodeQueryPlanForCase(row, config));
-  const fallbackByPrimary = new Map<string, string>();
-  for (const plan of plans) {
-    if (plan.primary && plan.fallback) fallbackByPrimary.set(plan.primary, plan.fallback);
+  const plans = result.results.flatMap((row) => {
+    const source = sourceDefinition(row.source_id ?? "taichung-fire");
+    return source.geocoding.enabled ? [{ row, source, plan: geocodeQueryPlanForCase(row, config, source) }] : [];
+  });
+  const fallbackByPrimary = new Map<string, { query: string; sourceId: string }>();
+  for (const { plan, source } of plans) {
+    if (plan.primary && plan.fallback) fallbackByPrimary.set(cacheKey(source.id, plan.primary), { query: plan.fallback, sourceId: source.id });
   }
-  const queries = [...new Set(plans.flatMap((plan) => [plan.primary, plan.fallback])
-    .filter((value): value is string => Boolean(value)))];
-  if (queries.length === 0) return { queued: 0, fallbackByPrimary };
+  const requests = [...new Map(plans.flatMap(({ plan, source }) => [plan.primary, plan.fallback]
+    .filter((query): query is string => Boolean(query))
+    .map((query) => [cacheKey(source.id, query), { sourceId: source.id, query }]))).values()];
+  if (requests.length === 0) return { queued: 0, fallbackByPrimary };
   const existing = new Map<string, string>();
-  for (let index = 0; index < queries.length; index += D1_BIND_CHUNK_SIZE) {
-    const chunk = queries.slice(index, index + D1_BIND_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
-    const cached = await db.prepare(`SELECT query, status FROM geocode_cache WHERE query IN (${placeholders})`)
-      .bind(...chunk).all<CachedGeocodeWork>();
-    for (const row of cached.results) existing.set(row.query, row.status);
+  for (let index = 0; index < requests.length; index += D1_BIND_CHUNK_SIZE) {
+    const chunk = requests.slice(index, index + D1_BIND_CHUNK_SIZE);
+    const clauses = chunk.map(() => "(source_id = ? AND query = ?)").join(" OR ");
+    const bindings = chunk.flatMap((request) => [request.sourceId, request.query]);
+    const cached = await db.prepare(`SELECT query, source_id, status FROM geocode_cache WHERE ${clauses}`)
+      .bind(...bindings).all<CachedGeocodeWork>();
+    for (const row of cached.results) existing.set(cacheKey(row.source_id, row.query), row.status);
   }
-  const missing: string[] = [];
-  for (const plan of plans) {
+  const missing: Array<{ query: string; sourceId: string }> = [];
+  for (const { plan, source } of plans) {
     if (!plan.primary) continue;
-    const primaryStatus = existing.get(plan.primary);
+    const primaryStatus = existing.get(cacheKey(source.id, plan.primary));
     if (!primaryStatus) {
-      missing.push(plan.primary);
-    } else if (primaryStatus === "NOT_FOUND" && plan.fallback && !existing.has(plan.fallback)) {
-      missing.push(plan.fallback);
+      missing.push({ query: plan.primary, sourceId: source.id });
+    } else if (primaryStatus === "NOT_FOUND" && plan.fallback && !existing.has(cacheKey(source.id, plan.fallback))) {
+      missing.push({ query: plan.fallback, sourceId: source.id });
     }
   }
   return { queued: await insertPending(db, missing, now), fallbackByPrimary };
@@ -170,7 +186,7 @@ async function seedPending(db: D1Database, config: AppConfig, now: string): Prom
 async function claimNext(db: D1Database, owner: string, now: Date): Promise<GeocodeWork | null> {
   const nowIso = now.toISOString();
   const candidate = await db.prepare(`
-    SELECT query, attempts FROM geocode_cache
+    SELECT query, source_id, attempts FROM geocode_cache
     WHERE (
       (status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR
       (status = 'PROCESSING' AND lease_expires_at <= ?)
@@ -183,11 +199,11 @@ async function claimNext(db: D1Database, owner: string, now: Date): Promise<Geoc
   const claimed = await db.prepare(`
     UPDATE geocode_cache SET
       status = 'PROCESSING', lease_owner = ?, lease_expires_at = ?, updated_at = ?
-    WHERE query = ? AND (
+    WHERE source_id = ? AND query = ? AND (
       (status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR
       (status = 'PROCESSING' AND lease_expires_at <= ?)
     ) AND attempts < ?
-  `).bind(owner, expiresAt, nowIso, candidate.query, nowIso, nowIso, GEOCODE_MAX_ATTEMPTS).run();
+  `).bind(owner, expiresAt, nowIso, candidate.source_id, candidate.query, nowIso, nowIso, GEOCODE_MAX_ATTEMPTS).run();
   return (claimed.meta.changes ?? 0) === 1 ? candidate : null;
 }
 
@@ -204,13 +220,14 @@ async function complete(
       latitude = ?, longitude = ?, status = ?, attempts = attempts + 1,
       next_attempt_at = NULL, lease_owner = NULL, lease_expires_at = NULL,
       last_error = NULL, geocoded_at = ?, updated_at = ?
-    WHERE query = ? AND status = 'PROCESSING' AND lease_owner = ?
+    WHERE source_id = ? AND query = ? AND status = 'PROCESSING' AND lease_owner = ?
   `).bind(
     coordinates?.latitude ?? null,
     coordinates?.longitude ?? null,
     coordinates ? "FOUND" : "NOT_FOUND",
     nowIso,
     nowIso,
+    work.source_id,
     work.query,
     owner,
   ).run();
@@ -224,13 +241,14 @@ async function fail(db: D1Database, owner: string, work: GeocodeWork, error: unk
     UPDATE geocode_cache SET
       status = ?, attempts = ?, next_attempt_at = ?, lease_owner = NULL,
       lease_expires_at = NULL, last_error = ?, updated_at = ?
-    WHERE query = ? AND status = 'PROCESSING' AND lease_owner = ?
+    WHERE source_id = ? AND query = ? AND status = 'PROCESSING' AND lease_owner = ?
   `).bind(
     terminal ? "FAILED" : "PENDING",
     attempts,
     terminal ? null : retryAt(now, attempts),
     safeError(error),
     nowIso,
+    work.source_id,
     work.query,
     owner,
   ).run();
@@ -252,12 +270,13 @@ export async function processBackgroundGeocoding(
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, GEOCODE_MIN_INTERVAL_MS));
     result.processed += 1;
     try {
-      const coordinates = await requestCoordinates(work.query, config);
+      const source = sourceDefinition(work.source_id);
+      const coordinates = await requestCoordinates(work.query, source);
       await complete(db, owner, work, coordinates, new Date());
       if (coordinates) result.found += 1;
       else {
         result.notFound += 1;
-        const fallback = seeded.fallbackByPrimary.get(work.query);
+        const fallback = seeded.fallbackByPrimary.get(cacheKey(work.source_id, work.query));
         if (fallback) result.queued += await insertPending(db, [fallback], new Date().toISOString());
       }
     } catch (error) {

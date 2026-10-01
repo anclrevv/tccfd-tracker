@@ -9,8 +9,8 @@
   "preview_urls": false,
   "vars": {
     "ENVIRONMENT": "production",
-    "SOURCE_ID": "taichung-fire",
-    "SOURCE_URL": "https://www.fire.taichung.gov.tw/caselist/index.asp?Parser=99,8,226",
+    "ENABLED_SOURCE_IDS": "taichung-fire",
+    "MAX_SOURCES_PER_INVOCATION": "3",
     "CRAWL_MAX_PAGES": "5",
     "CRAWL_TIMEOUT_MS": "15000",
     "CRAWL_MAX_HTML_BYTES": "1048576",

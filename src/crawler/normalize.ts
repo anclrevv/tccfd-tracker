@@ -1,5 +1,6 @@
 import type { CaseObservation, RawCaseObservation } from "./types";
 import type { NormalizedStatus } from "../cases/status";
+import { DEFAULT_SOURCE_ID, sourceDefinition, type SourceDefinition } from "../sources/registry";
 
 const STATUS_MAP: Readonly<Record<string, NormalizedStatus>> = {
   已出動: "DISPATCHED",
@@ -8,6 +9,11 @@ const STATUS_MAP: Readonly<Record<string, NormalizedStatus>> = {
   已離院: "LEFT_HOSPITAL",
   返隊中: "RETURNING",
   已返隊: "RETURNED",
+  已派遣: "DISPATCHED",
+  已出勤: "DISPATCHED",
+  到達現場: "ARRIVED_SCENE",
+  送往醫院: "TRANSPORTING",
+  已歸隊: "RETURNED",
 };
 
 export function normalizeWhitespace(value: string): string {
@@ -45,8 +51,22 @@ export function normalizeAcceptedAt(value: string): string {
   return date.toISOString();
 }
 
-export function normalizeLocation(value: string): string {
-  return normalizeWhitespace(value).replace(/^(?:臺中市|台中市)/u, "").trim();
+function municipalityAliases(municipality: string): string[] {
+  return [...new Set([municipality, municipality.replace(/^臺/u, "台"), municipality.replace(/^台/u, "臺")])];
+}
+
+export function normalizeLocation(
+  value: string,
+  source: SourceDefinition = sourceDefinition(DEFAULT_SOURCE_ID),
+): string {
+  let normalized = normalizeWhitespace(value);
+  for (const prefix of municipalityAliases(source.municipality)) {
+    if (normalized.startsWith(prefix)) {
+      normalized = normalized.slice(prefix.length).trim();
+      break;
+    }
+  }
+  return normalized;
 }
 
 export function normalizeUnits(value: string): string[] {
@@ -66,22 +86,20 @@ export function normalizeUnits(value: string): string[] {
   return units;
 }
 
-export function normalizeStatus(value: string): NormalizedStatus {
+export function normalizeStatus(value: string, _source?: SourceDefinition): NormalizedStatus {
   return STATUS_MAP[normalizeWhitespace(value)] ?? "UNKNOWN";
 }
 
 export function extractDistrict(locationNormalized: string): string | null {
-  const districtEnd = locationNormalized.indexOf("區");
-  if (districtEnd < 1 || districtEnd > 5) return null;
-
-  const district = locationNormalized.slice(0, districtEnd + 1);
-  if (/[\d\s]/u.test(district.slice(0, -1))) return null;
-  if (locationNormalized[districtEnd + 1] === "區") return null;
-  return district;
+  const match = /^([^\d\s,，、;；\[\]]{1,6}(?:區|鄉|鎮|市))/u.exec(locationNormalized);
+  return match?.[1] ?? null;
 }
 
-export function normalizeObservation(raw: RawCaseObservation): CaseObservation {
-  const locationNormalized = normalizeLocation(raw.locationRaw);
+export function normalizeObservation(
+  raw: RawCaseObservation,
+  source: SourceDefinition = sourceDefinition(DEFAULT_SOURCE_ID),
+): CaseObservation {
+  const locationNormalized = normalizeLocation(raw.locationRaw, source);
   const rawStatus = normalizeWhitespace(raw.rawStatus);
   return {
     acceptedAt: normalizeAcceptedAt(raw.acceptedAtRaw),
@@ -92,7 +110,7 @@ export function normalizeObservation(raw: RawCaseObservation): CaseObservation {
     locationNormalized,
     dispatchUnits: normalizeUnits(raw.dispatchUnitsRaw),
     rawStatus,
-    normalizedStatus: normalizeStatus(rawStatus),
+    normalizedStatus: normalizeStatus(rawStatus, source),
     sourceCaseId: raw.sourceCaseId,
   };
 }
