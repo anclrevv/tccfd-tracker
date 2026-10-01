@@ -25,8 +25,15 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}
 
 if (config.name !== "tcfd-tracker") fail("name must be tcfd-tracker");
 if (vars.ENVIRONMENT !== "production") fail("ENVIRONMENT must be production");
-if (vars.ENABLED_SOURCE_IDS !== "taichung-fire") {
-  fail("ENABLED_SOURCE_IDS must remain the reviewed taichung-fire Stage A allowlist");
+const expectedIngest = [
+  "taichung-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire",
+  "yunlin-fire", "tainan-fire", "kaohsiung-fire", "yilan-fire",
+].join(",");
+if (vars.INGEST_SOURCE_IDS !== expectedIngest) {
+  fail(`INGEST_SOURCE_IDS must be exactly the reviewed Stage A shadow allowlist: ${expectedIngest}`);
+}
+if (vars.PUBLIC_SOURCE_IDS !== "taichung-fire") {
+  fail("PUBLIC_SOURCE_IDS must remain taichung-fire during shadow rollout");
 }
 if (!/^\d+$/u.test(vars.MAX_SOURCES_PER_INVOCATION ?? "") || Number(vars.MAX_SOURCES_PER_INVOCATION) > 3) {
   fail("MAX_SOURCES_PER_INVOCATION must be a bounded integer no greater than 3");

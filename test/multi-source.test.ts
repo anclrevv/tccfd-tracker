@@ -7,6 +7,7 @@ import { normalizeObservation } from "../src/crawler/normalize";
 import { scheduledSources } from "../src/sources/scheduler";
 import { enabledSources, registeredSources, sourceDefinition } from "../src/sources/registry";
 import { health } from "../src/api/health";
+import { apiMetadata } from "../src/api/meta";
 
 describe("multi-source architecture", () => {
   beforeEach(async () => {
@@ -63,6 +64,23 @@ describe("multi-source architecture", () => {
     expect(due.map((source) => source.id)).toEqual(["taichung-fire"]);
   });
 
+  it("labels ingested non-public sources as SHADOW in metadata", async () => {
+    const base = getConfig(env);
+    const shadow = sourceDefinition("keelung-fire");
+    const response = apiMetadata({
+      ...base,
+      sources: [base.sources[0]!, shadow],
+      ingestSources: [base.sources[0]!, shadow],
+      ingestSourceIds: ["taichung-fire", "keelung-fire"],
+      publicSources: [base.publicSources[0]!],
+      publicSourceIds: ["taichung-fire"],
+    });
+    const body = await response.json() as { data: { registered_sources: Array<{ id: string; lifecycle: string; ingested: boolean; public: boolean }> } };
+    expect(body.data.registered_sources.find((source) => source.id === "keelung-fire")).toMatchObject({
+      lifecycle: "SHADOW", ingested: true, public: false, enabled: false,
+    });
+  });
+
   it("rotates bounded non-priority sources instead of starving the same tail forever", () => {
     const base = getConfig(env);
     const taichung = sourceDefinition("taichung-fire");
@@ -70,11 +88,31 @@ describe("multi-source architecture", () => {
       ...sourceDefinition(id),
       crawl: { ...sourceDefinition(id).crawl, intervalMinutes: 5, offsetMinutes: 0 },
     }));
-    const config = { ...base, sources: [taichung, ...candidates], maxSourcesPerInvocation: 2 };
+    const config = {
+      ...base,
+      sources: [taichung, ...candidates],
+      ingestSources: [taichung, ...candidates],
+      ingestSourceIds: [taichung.id, ...candidates.map((source) => source.id)],
+      maxSourcesPerInvocation: 2,
+    };
     const first = scheduledSources(config, new Date("2026-10-01T00:00:00.000Z")).map((source) => source.id);
     const second = scheduledSources(config, new Date("2026-10-01T00:05:00.000Z")).map((source) => source.id);
     expect(first).toContain("taichung-fire"); expect(second).toContain("taichung-fire");
     expect(first[1]).not.toBe(second[1]);
+  });
+
+  it("gives all eight Stage A ingest sources a deterministic five-minute slot", () => {
+    const base = getConfig(env);
+    const ids = ["taichung-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "yunlin-fire", "tainan-fire", "kaohsiung-fire", "yilan-fire"];
+    const sources = ids.map((id) => sourceDefinition(id));
+    const config = { ...base, sources, ingestSources: sources, ingestSourceIds: ids, maxSourcesPerInvocation: 3 };
+    const observed = new Set<string>();
+    for (let minute = 0; minute < 5; minute += 1) {
+      const due = scheduledSources(config, new Date(Date.UTC(2026, 9, 1, 0, minute)));
+      expect(due.length).toBeLessThanOrEqual(3);
+      for (const source of due) observed.add(source.id);
+    }
+    expect([...observed].sort()).toEqual(ids.slice().sort());
   });
 
   it("reports aggregate and per-source health without hiding a healthy source", async () => {
@@ -91,7 +129,14 @@ describe("multi-source architecture", () => {
       ) VALUES (?, ?, ?, ?, 0, ?, 'ParserStructureError', ?, 'FAILED')`)
         .bind(hsinchu.id, hsinchu.adapterId, now.toISOString(), now.toISOString(), "dts@1.0.0", now.toISOString()),
     ]);
-    const response = await health(env.DB, { ...getConfig(env), sources: [taichung, hsinchu] }, now);
+    const response = await health(env.DB, {
+      ...getConfig(env),
+      sources: [taichung, hsinchu],
+      ingestSources: [taichung, hsinchu],
+      ingestSourceIds: [taichung.id, hsinchu.id],
+      publicSources: [taichung, hsinchu],
+      publicSourceIds: [taichung.id, hsinchu.id],
+    }, now);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       status: "degraded", healthy_sources: 1, enabled_sources: 2,

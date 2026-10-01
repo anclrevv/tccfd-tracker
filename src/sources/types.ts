@@ -2,6 +2,7 @@ import type { CaseObservation, ParsedCaselistPage, RawCaseObservation } from "..
 
 export type SourceAvailability = "available" | "limited" | "unavailable" | "unverified";
 export type CoverageValue = boolean | "unknown";
+export type SourceLifecycle = "DISABLED" | "SHADOW" | "PUBLIC";
 
 export interface SourceDefinition {
   id: string;

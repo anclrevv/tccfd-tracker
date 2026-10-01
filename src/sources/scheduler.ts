@@ -7,7 +7,7 @@ export function isSourceScheduled(source: SourceDefinition, scheduledTime: Date)
 }
 
 export function scheduledSources(config: AppConfig, scheduledTime: Date): readonly SourceDefinition[] {
-  const due = config.sources
+  const due = config.ingestSources
     .filter((source) => isSourceScheduled(source, scheduledTime))
     .sort((left, right) => left.crawl.intervalMinutes - right.crawl.intervalMinutes || left.id.localeCompare(right.id));
   if (due.length <= config.maxSourcesPerInvocation) return due;

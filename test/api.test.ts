@@ -52,6 +52,25 @@ describe("REST API", () => {
     expect(body.data[0]?.source.attribution).toContain("臺中市政府消防局");
   });
 
+  it("keeps shadow cases out of every public API surface", async () => {
+    await reconcileCases(env.DB, [first], "2026-09-16T07:07:00.000Z", {
+      missingThreshold: 3,
+      source: sourceDefinition("keelung-fire"),
+      telegramEnabled: false,
+    });
+    const shadow = await env.DB.prepare("SELECT id FROM cases WHERE source_id = 'keelung-fire' LIMIT 1").first<{ id: string }>();
+    expect(shadow?.id).toBeTruthy();
+    expect((await request("/api/v1/cases?source_id=keelung-fire")).status).toBe(404);
+    expect((await request("/api/v1/cases?jurisdiction=KEL")).status).toBe(404);
+    expect((await request("/api/v1/cases/" + shadow!.id)).status).toBe(404);
+    expect((await request("/api/v1/cases/" + shadow!.id + "/events")).status).toBe(404);
+    expect((await request("/api/v1/stats/summary?source_id=keelung-fire")).status).toBe(404);
+    expect((await request("/api/v1/stats/daily?source_id=keelung-fire&date=2026-09-16")).status).toBe(404);
+    expect((await request("/api/v1/stats/analytics?source_id=keelung-fire&days=7")).status).toBe(404);
+    const visible = await (await request("/api/v1/cases?limit=100")).json() as { data: Array<{ source_id: string }> };
+    expect(visible.data.every((row) => row.source_id === "taichung-fire")).toBe(true);
+  });
+
   it("keeps the default 50-case page within D1 coordinate bind limits", async () => {
     const observations = Array.from({ length: 50 }, (_, index): CaseObservation => ({
       ...first,
@@ -65,6 +84,37 @@ describe("REST API", () => {
     const body = await response.json() as { data: Array<Record<string, unknown>> };
     expect(response.status).toBe(200);
     expect(body.data).toHaveLength(50);
+  });
+
+  it.each([100, 500, 1000])("keeps public queries bounded with %i mixed-source cases", async (size) => {
+    const sources = ["taichung-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire"];
+    const statements: D1PreparedStatement[] = [];
+    for (let index = 0; index < size; index += 1) {
+      const sourceId = sources[index % sources.length]!;
+      const accepted = new Date(Date.UTC(2026, 8, 16, 7, 0, index % 60)).toISOString();
+      statements.push(env.DB.prepare(`
+        INSERT INTO cases (
+          id, source_key, source_case_id, accepted_at, case_class, case_type, district,
+          location_raw, location_normalized, dispatch_units_json, raw_status, normalized_status,
+          listing_state, missing_streak, first_seen_at, last_seen_at, created_at, updated_at
+        ) VALUES (?, ?, NULL, ?, '緊急救護', '負荷測試', '測試區', ?, ?, '[]', '已出動', 'DISPATCHED', 'ACTIVE', 0, ?, ?, ?, ?)
+      `).bind(
+        `load-${size}-${index}`, `${sourceId}:load-${size}-${index}`, accepted,
+        `測試區測試路${index}號`, `測試區測試路${index}號`, accepted, accepted, accepted, accepted,
+      ));
+      if (statements.length === 50) {
+        await env.DB.batch(statements.splice(0));
+      }
+    }
+    if (statements.length > 0) await env.DB.batch(statements);
+    const casesResponse = await request("/api/v1/cases?limit=100");
+    expect(casesResponse.status).toBe(200);
+    const casesBody = await casesResponse.json() as { data: Array<{ source_id: string }> };
+    expect(casesBody.data.length).toBeLessThanOrEqual(100);
+    expect(casesBody.data.every((row) => row.source_id === "taichung-fire")).toBe(true);
+    expect((await request("/api/v1/stats/summary")).status).toBe(200);
+    expect((await request("/api/v1/stats/daily?date=2026-09-16")).status).toBe(200);
+    expect((await request("/api/v1/stats/analytics?days=7")).status).toBe(200);
   });
 
   it("lists cases with filtering, bounded cursor pagination, attribution, and short caching", async () => {
@@ -215,6 +265,7 @@ describe("REST API", () => {
     const response = await statsAnalytics(
       new Request("https://tracker.example/api/v1/stats/analytics?days=7"), env.DB,
       new Date("2026-09-21T02:00:00.000Z"),
+      { publicSourceIds: ["taichung-fire", "hsinchu-city-fire"] },
     );
     const body = await response.json() as { data: { by_district: Record<string, number>; by_unit: Record<string, number> } };
     expect(body.data.by_district).toMatchObject({ "臺中市 · 豐原區": 1, "新竹市 · 豐原區": 1 });

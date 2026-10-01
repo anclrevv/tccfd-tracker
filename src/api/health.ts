@@ -75,36 +75,50 @@ function sourceHealth(source: SourceDefinition, snapshot: SourceSnapshot, config
     latestRun: snapshot.latestOperational,
   };
 }
+type SourceHealth = ReturnType<typeof sourceHealth>;
 
 export async function health(db: D1Database, config: AppConfig, now = new Date()): Promise<Response> {
   const [snapshots, counts] = await Promise.all([
     Promise.all(config.sources.map(async (source) => [source, await sourceSnapshot(db, source.id)] as const)),
     globalCounts(db),
   ]);
-  const sources = Object.fromEntries(snapshots.map(([source, snapshot]) => [source.id, sourceHealth(source, snapshot, config, now)]));
-  const healthyCount = Object.values(sources).filter((source) => source.status === "healthy").length;
-  const reasons: string[] = [];
-  if (healthyCount < config.sources.length) {
-    reasons.push("one_or_more_sources_degraded");
-    for (const source of Object.values(sources)) {
-      for (const reason of source.reasons) if (!reasons.includes(reason)) reasons.push(reason);
-    }
-  }
-  if (counts.outbox.failed > 0) reasons.push("telegram_failed_outbox");
-  if (counts.outbox.pending > HEALTH_PENDING_OUTBOX_WARN_THRESHOLD) reasons.push("telegram_pending_backlog");
-  const status = reasons.length === 0 ? "healthy" : "degraded";
-  const singleSource = config.sources.length === 1 ? sources[config.sources[0]!.id] : null;
+  const ingestionSources = Object.fromEntries(snapshots.map(([source, snapshot]) => [source.id, sourceHealth(source, snapshot, config, now)]));
+  const publicHealth = config.publicSources
+    .map((source) => ingestionSources[source.id])
+    .filter((source): source is SourceHealth => Boolean(source));
+  const sources = Object.fromEntries(config.publicSources.map((source, index) => [source.id, publicHealth[index]!])) as Record<string, SourceHealth>;
+  const publicStatuses = publicHealth;
+  const ingestionStatuses = Object.values(ingestionSources) as SourceHealth[];
+  const publicReasons: string[] = [];
+  const ingestionReasons: string[] = [];
+  if (publicStatuses.some((source) => source.status !== "healthy")) publicReasons.push("one_or_more_public_sources_degraded");
+  if (ingestionStatuses.some((source) => source.status !== "healthy")) ingestionReasons.push("one_or_more_ingest_sources_degraded");
+  for (const source of publicStatuses) for (const reason of source.reasons) if (!publicReasons.includes(reason)) publicReasons.push(reason);
+  for (const source of ingestionStatuses) for (const reason of source.reasons) if (!ingestionReasons.includes(reason)) ingestionReasons.push(reason);
+  if (counts.outbox.failed > 0) publicReasons.push("telegram_failed_outbox");
+  if (counts.outbox.pending > HEALTH_PENDING_OUTBOX_WARN_THRESHOLD) publicReasons.push("telegram_pending_backlog");
+  const publicStatus = publicReasons.length === 0 ? "healthy" : "degraded";
+  const ingestionStatus = ingestionReasons.length === 0 ? "healthy" : "degraded";
+  const singleSource = config.publicSources.length === 1 ? sources[config.publicSources[0]!.id] : null;
+  const compactIngestion = Object.fromEntries(Object.entries(ingestionSources).map(([id, source]) => [id, {
+    status: source.status, reasons: source.reasons, lastSuccessfulFetch: source.lastSuccessfulFetch,
+  }]));
   return jsonResponse({
-    status, reasons, scope: "nationwide_public_sources", healthy_sources: healthyCount,
-    enabled_sources: config.sources.length, sources,
+    // `status` remains the public serving contract. Shadow degradation is
+    // reported separately and must not make a healthy public source appear down.
+    status: publicStatus, reasons: publicReasons, scope: "nationwide_public_sources",
+    public_status: { status: publicStatus, reasons: publicReasons, healthy_sources: publicStatuses.filter((source) => source.status === "healthy").length, enabled_sources: config.publicSources.length },
+    ingestion_status: { status: ingestionStatus, reasons: ingestionReasons, healthy_sources: ingestionStatuses.filter((source) => source.status === "healthy").length, enabled_sources: config.sources.length },
+    healthy_sources: publicStatuses.filter((source) => source.status === "healthy").length,
+    enabled_sources: config.publicSources.length, sources, ingestion_sources: compactIngestion,
     ...(singleSource ? { source: singleSource } : {}),
     telegram: { enabled: config.telegramEnabled, ...counts.outbox }, geocoding: counts.geocoding,
-  }, healthyCount === 0 ? 503 : 200);
+  }, publicStatuses.length > 0 && publicStatuses.every((source) => source.status !== "healthy") ? 503 : 200);
 }
 
 export async function systemStatus(db: D1Database, config: AppConfig): Promise<Response> {
   const [snapshots, counts] = await Promise.all([
-    Promise.all(config.sources.map(async (source) => [source.id, await sourceSnapshot(db, source.id)] as const)),
+    Promise.all(config.publicSources.map(async (source) => [source.id, await sourceSnapshot(db, source.id)] as const)),
     globalCounts(db),
   ]);
   return jsonResponse({ data: { sources: Object.fromEntries(snapshots), ...counts }, meta: API_ATTRIBUTION });

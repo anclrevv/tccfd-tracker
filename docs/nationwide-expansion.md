@@ -38,12 +38,12 @@ Cron 仍每分鐘觸發，但只執行符合 `minute % intervalMinutes === offse
 
 ## Rollout
 
-- Stage A（本 repository config）：只有 `taichung-fire` 在 `ENABLED_SOURCE_IDS`，驗證既有行為完全相容。
-- Stage B：逐來源完成 live probe、fixtures、adapter、identity、status、文件與 local D1 tests。
-- Stage C：staging 才選臺北／新北／桃園／一個 DTS／臺中等代表 family，驗證 CPU、subrequests、D1、Dashboard 與來源禮貌輪詢。
-- Stage D：只把已驗證來源分批加入 deployment config。
+- Stage A（production baseline）：`INGEST_SOURCE_IDS=taichung-fire`、`PUBLIC_SOURCE_IDS=taichung-fire`，驗證既有行為完全相容。
+- Shadow stage：已通過 DTS Guard 的七個來源加入 `INGEST_SOURCE_IDS`，但 `PUBLIC_SOURCE_IDS` 仍只有 `taichung-fire`；真實資料累積 24–72 小時供 quality report 與 promotion gate 使用。
+- Promotion stage：只有通過 parser stability、identity、status、reconciliation、geocode 與資源檢查的來源才個別加入 `PUBLIC_SOURCE_IDS`。
+- 其餘來源仍維持 DISABLED，不能因 registry 或 live probe 成功而自動排程。
 
-registry 中 `enabled=true` 代表 adapter 已具備本機啟用條件；真正 crawler 範圍仍由 `ENABLED_SOURCE_IDS` 明確 allowlist。unavailable/unverified 或沒有 adapter 的來源不能通過 config validation。
+registry 中 `enabled=true` 代表 adapter 已具備本機啟用條件；真正 crawler 範圍由 `INGEST_SOURCE_IDS` 明確 allowlist，公開範圍由 `PUBLIC_SOURCE_IDS` 控制，後者必須是前者子集。unavailable/unverified 或沒有 adapter 的來源不能通過 config validation。
 
 ## 尚未解決的風險
 

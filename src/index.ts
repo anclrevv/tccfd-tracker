@@ -53,7 +53,7 @@ async function scheduledRun(env: Env, scheduledTime = new Date()): Promise<void>
   }
   console.log(JSON.stringify({
     event: "scheduled_sources", attempted: dueSources.length, completed, failed,
-    configured: config.sources.length, duration_ms: Math.max(0, Date.now() - scheduledStartedAt),
+    configured: config.ingestSources.length, duration_ms: Math.max(0, Date.now() - scheduledStartedAt),
   }));
 
   if (completed > 0) {

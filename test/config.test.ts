@@ -8,6 +8,8 @@ describe("configuration", () => {
     expect(config).toMatchObject({
       crawlMaxPages: 5,
       sources: [{ id: "taichung-fire", jurisdictionCode: "TXG", municipality: "臺中市" }],
+      ingestSourceIds: ["taichung-fire"],
+      publicSourceIds: ["taichung-fire"],
       maxSourcesPerInvocation: 3,
       crawlTimeoutMs: 15_000,
       missingThreshold: 3,
@@ -30,18 +32,33 @@ describe("configuration", () => {
   });
 
   it("fails closed for an unreviewed source adapter", () => {
-    expect(() => getConfig({ ...env, ENABLED_SOURCE_IDS: "taichung-fier" } as unknown as Env))
+    expect(() => getConfig({ ...env, INGEST_SOURCE_IDS: "taichung-fier" } as unknown as Env))
       .toThrow(/not registered/u);
   });
 
   it("requires an explicit source allowlist instead of silently enabling registry entries", () => {
-    expect(() => getConfig({ ...env, ENABLED_SOURCE_IDS: "" } as unknown as Env))
-      .toThrow(/ENABLED_SOURCE_IDS must contain at least one source/u);
+    expect(() => getConfig({ ...env, INGEST_SOURCE_IDS: "" } as unknown as Env))
+      .toThrow(/INGEST_SOURCE_IDS must contain at least one source/u);
   });
 
   it("does not accept an unavailable source in the schedule", () => {
-    expect(() => getConfig({ ...env, ENABLED_SOURCE_IDS: "hsinchu-county-fire" } as unknown as Env))
+    expect(() => getConfig({ ...env, INGEST_SOURCE_IDS: "hsinchu-county-fire" } as unknown as Env))
       .toThrow(/not enabled in the registry/u);
+  });
+
+  it("requires public sources to be an ingest subset", () => {
+    expect(() => getConfig({ ...env, INGEST_SOURCE_IDS: "taichung-fire", PUBLIC_SOURCE_IDS: "keelung-fire" } as unknown as Env))
+      .toThrow(/subset of INGEST_SOURCE_IDS/u);
+  });
+
+  it("accepts shadow ingest sources while keeping Taichung public", () => {
+    const config = getConfig({
+      ...env,
+      INGEST_SOURCE_IDS: "taichung-fire,keelung-fire",
+      PUBLIC_SOURCE_IDS: "taichung-fire",
+    } as unknown as Env);
+    expect(config.ingestSourceIds).toEqual(["taichung-fire", "keelung-fire"]);
+    expect(config.publicSourceIds).toEqual(["taichung-fire"]);
   });
 
   it("takes source URLs only from the server-side registry", () => {

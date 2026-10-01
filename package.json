@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "test:live-source": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts",
     "source:probe": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts --reporter=verbose",
+    "source:quality": "node scripts/source-quality.mjs",
     "db:migrate:local": "wrangler d1 migrations apply tcfd-tracker-local --local",
     "db:query:local": "wrangler d1 execute tcfd-tracker-local --local --command \"SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name\"",
     "check": "pnpm typecheck && pnpm test && wrangler deploy --dry-run",

@@ -1,37 +1,33 @@
-import { registeredSources, sourceByJurisdiction } from "../sources/registry";
+import type { AppConfig } from "../config";
+import { sourceByJurisdiction } from "../sources/registry";
 import { API_ATTRIBUTION, errorResponse, jsonResponse } from "./common";
 import { taipeiDate, taipeiDayRange, type TaipeiDayRange } from "./date";
+import { parsePublicScope, publicSourceSql } from "./public-scope";
 
 interface CountRow { count: number }
 interface GroupRow { label: string | null; count: number; jurisdiction_code?: string | null }
 interface Scope { sourceId: string | null; jurisdiction: string | null; nationwide: boolean }
 const ANALYTICS_PERIODS = new Set([7, 30, 90]);
 
-function parseScope(request: Request): Scope | Response {
-  const params = new URL(request.url).searchParams;
-  const sourceId = params.get("source_id");
-  const jurisdiction = params.get("jurisdiction");
-  if (sourceId && !registeredSources().some((source) => source.id === sourceId)) {
-    return errorResponse(400, "INVALID_SOURCE", "source_id is not registered");
-  }
-  if (jurisdiction && !registeredSources().some((source) => source.jurisdictionCode === jurisdiction)) {
-    return errorResponse(400, "INVALID_JURISDICTION", "jurisdiction is not registered");
-  }
-  return { sourceId, jurisdiction, nationwide: !sourceId && !jurisdiction };
+function parseScope(request: Request, config: Pick<AppConfig, "publicSourceIds">): Scope | Response {
+  return parsePublicScope(request, config);
 }
 
-function scopeSql(scope: Scope, alias = ""): { sql: string; bindings: string[] } {
+function scopeSql(scope: Scope, config: Pick<AppConfig, "publicSourceIds">, alias = ""): { sql: string; bindings: string[] } {
   const prefix = alias ? `${alias}.` : "";
-  const conditions: string[] = [];
-  const bindings: string[] = [];
+  const publicFilter = publicSourceSql(config, alias);
+  const conditions: string[] = [publicFilter.sql];
+  const bindings: string[] = [...publicFilter.bindings];
   if (scope.sourceId) { conditions.push(`${prefix}source_id = ?`); bindings.push(scope.sourceId); }
   if (scope.jurisdiction) { conditions.push(`${prefix}jurisdiction_code = ?`); bindings.push(scope.jurisdiction); }
   return { sql: conditions.length ? ` AND ${conditions.join(" AND ")}` : "", bindings };
 }
 
-function crawlerScopeSql(scope: Scope): { sql: string; bindings: string[] } {
+function crawlerScopeSql(scope: Scope, config: Pick<AppConfig, "publicSourceIds">): { sql: string; bindings: string[] } {
   const sourceId = scope.sourceId ?? (scope.jurisdiction ? sourceByJurisdiction(scope.jurisdiction)?.id ?? null : null);
-  return sourceId ? { sql: " AND source_id = ?", bindings: [sourceId] } : { sql: "", bindings: [] };
+  if (sourceId) return { sql: " AND source_id = ?", bindings: [sourceId] };
+  const publicFilter = publicSourceSql(config);
+  return { sql: ` AND ${publicFilter.sql}`, bindings: publicFilter.bindings };
 }
 
 function scopedLabel(row: GroupRow, scope: Scope): string {
@@ -43,8 +39,8 @@ function grouped(rows: GroupRow[], scope: Scope, qualify = false): Record<string
   return Object.fromEntries(rows.map((row) => [qualify ? scopedLabel(row, scope) : row.label || "UNKNOWN", row.count]));
 }
 
-async function loadDailyStats(db: D1Database, range: TaipeiDayRange, scope: Scope): Promise<Record<string, unknown>> {
-  const filter = scopeSql(scope);
+async function loadDailyStats(db: D1Database, range: TaipeiDayRange, scope: Scope, config: Pick<AppConfig, "publicSourceIds">): Promise<Record<string, unknown>> {
+  const filter = scopeSql(scope, config);
   const bind = (...values: string[]) => [...values, ...filter.bindings];
   const base = `accepted_at >= ? AND accepted_at < ?${filter.sql}`;
   const results = await db.batch([
@@ -56,9 +52,9 @@ async function loadDailyStats(db: D1Database, range: TaipeiDayRange, scope: Scop
     db.prepare(`SELECT jurisdiction_code, district label, COUNT(*) count FROM cases WHERE ${base} GROUP BY jurisdiction_code,district ORDER BY count DESC`).bind(...bind(range.start, range.end)),
     db.prepare(`SELECT normalized_status label, COUNT(*) count FROM cases WHERE ${base} GROUP BY normalized_status ORDER BY count DESC`).bind(...bind(range.start, range.end)),
     db.prepare(`SELECT c.jurisdiction_code, unit.value label, COUNT(*) count FROM cases c,json_each(c.dispatch_units_json) unit
-      WHERE c.accepted_at>=? AND c.accepted_at<?${scopeSql(scope, "c").sql} AND typeof(unit.value)='text' AND trim(unit.value)<>''
+      WHERE c.accepted_at>=? AND c.accepted_at<?${scopeSql(scope, config, "c").sql} AND typeof(unit.value)='text' AND trim(unit.value)<>''
       GROUP BY c.jurisdiction_code,unit.value ORDER BY count DESC LIMIT 1`)
-      .bind(range.start, range.end, ...scopeSql(scope, "c").bindings),
+      .bind(range.start, range.end, ...scopeSql(scope, config, "c").bindings),
     db.prepare(`SELECT jurisdiction_code label, COUNT(*) count FROM cases WHERE ${base} GROUP BY jurisdiction_code ORDER BY count DESC`).bind(...bind(range.start, range.end)),
   ]);
   const districts = (results[5]?.results ?? []) as GroupRow[];
@@ -81,49 +77,52 @@ async function loadDailyStats(db: D1Database, range: TaipeiDayRange, scope: Scop
 }
 
 export function statsSummary(request: Request, db: D1Database, now?: Date): Promise<Response>;
+export function statsSummary(request: Request, db: D1Database, now: Date | undefined, config: Pick<AppConfig, "publicSourceIds">): Promise<Response>;
 export function statsSummary(db: D1Database, now?: Date): Promise<Response>;
 export async function statsSummary(
   requestOrDb: Request | D1Database,
   dbOrNow?: D1Database | Date,
   nowArgument = new Date(),
+  config?: Pick<AppConfig, "publicSourceIds">,
 ): Promise<Response> {
   const legacy = "prepare" in requestOrDb;
   const request = legacy ? new Request("https://local.test/api/v1/stats/summary") : requestOrDb;
   const db = (legacy ? requestOrDb : dbOrNow) as D1Database;
   const now = legacy && dbOrNow instanceof Date ? dbOrNow : nowArgument;
-  const scope = parseScope(request); if (scope instanceof Response) return scope;
+  const effectiveConfig = config ?? { publicSourceIds: ["taichung-fire"] as const };
+  const scope = parseScope(request, effectiveConfig); if (scope instanceof Response) return scope;
   const range = taipeiDayRange(taipeiDate(now)); if (!range) throw new Error("Could not calculate Taipei day range");
-  const filter = scopeSql(scope);
+  const filter = scopeSql(scope, effectiveConfig);
   const [daily, dispatch, active] = await Promise.all([
-    loadDailyStats(db, range, scope),
+    loadDailyStats(db, range, scope, effectiveConfig),
     db.prepare(`SELECT COUNT(*) count FROM cases WHERE listing_state='ACTIVE' AND normalized_status<>'RETURNED'${filter.sql}`).bind(...filter.bindings).first<CountRow>(),
     db.prepare(`SELECT COUNT(*) count FROM cases WHERE listing_state='ACTIVE'${filter.sql}`).bind(...filter.bindings).first<CountRow>(),
   ]);
   return jsonResponse({ data: { ...daily, today_total: daily.total, current_dispatch: dispatch?.count ?? 0, active: active?.count ?? 0 }, meta: { ...API_ATTRIBUTION, scope } }, 200, "public, max-age=30, stale-while-revalidate=60");
 }
 
-export async function statsDaily(request: Request, db: D1Database): Promise<Response> {
-  const scope = parseScope(request); if (scope instanceof Response) return scope;
+export async function statsDaily(request: Request, db: D1Database, config: Pick<AppConfig, "publicSourceIds"> = { publicSourceIds: ["taichung-fire"] }): Promise<Response> {
+  const scope = parseScope(request, config); if (scope instanceof Response) return scope;
   const date = new URL(request.url).searchParams.get("date");
   if (!date) return errorResponse(400, "MISSING_DATE", "date is required");
   const range = taipeiDayRange(date);
   if (!range) return errorResponse(400, "INVALID_DATE", "date must be a valid YYYY-MM-DD date in Asia/Taipei");
-  return jsonResponse({ data: await loadDailyStats(db, range, scope), meta: { ...API_ATTRIBUTION, scope } }, 200, "public, max-age=60, stale-while-revalidate=120");
+  return jsonResponse({ data: await loadDailyStats(db, range, scope, config), meta: { ...API_ATTRIBUTION, scope } }, 200, "public, max-age=60, stale-while-revalidate=120");
 }
 
 function dateDaysBefore(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00.000Z`) - days * 86_400_000).toISOString().slice(0, 10);
 }
 
-export async function statsAnalytics(request: Request, db: D1Database, now = new Date()): Promise<Response> {
-  const scope = parseScope(request); if (scope instanceof Response) return scope;
+export async function statsAnalytics(request: Request, db: D1Database, now = new Date(), config: Pick<AppConfig, "publicSourceIds"> = { publicSourceIds: ["taichung-fire"] }): Promise<Response> {
+  const scope = parseScope(request, config); if (scope instanceof Response) return scope;
   const requestedDays = new URL(request.url).searchParams.get("days") ?? "30";
   const days = Number.parseInt(requestedDays, 10);
   if (!ANALYTICS_PERIODS.has(days) || String(days) !== requestedDays) return errorResponse(400, "INVALID_ANALYTICS_PERIOD", "days must be one of: 7, 30, 90");
   const endDate = taipeiDate(now); const startDate = dateDaysBefore(endDate, days - 1);
   const startRange = taipeiDayRange(startDate); const endRange = taipeiDayRange(endDate);
   if (!startRange || !endRange) throw new Error("Could not calculate analytics range");
-  const start = startRange.start; const end = endRange.end; const filter = scopeSql(scope);
+  const start = startRange.start; const end = endRange.end; const filter = scopeSql(scope, config);
   const base = `accepted_at>=? AND accepted_at<?${filter.sql}`;
   const bind = () => [start, end, ...filter.bindings];
   const caseGroups = [
@@ -133,24 +132,24 @@ export async function statsAnalytics(request: Request, db: D1Database, now = new
   const statements = caseGroups.map((expression) => db.prepare(`SELECT ${expression} label,COUNT(*) count FROM cases WHERE ${base} GROUP BY label ORDER BY count DESC`).bind(...bind()));
   statements.push(
     db.prepare(`SELECT jurisdiction_code,district label,COUNT(*) count FROM cases WHERE ${base} GROUP BY jurisdiction_code,district ORDER BY count DESC`).bind(...bind()),
-    db.prepare(`SELECT c.jurisdiction_code,unit.value label,COUNT(*) count FROM cases c,json_each(c.dispatch_units_json) unit WHERE c.accepted_at>=? AND c.accepted_at<?${scopeSql(scope,"c").sql} AND typeof(unit.value)='text' AND trim(unit.value)<>'' GROUP BY c.jurisdiction_code,unit.value ORDER BY count DESC LIMIT 20`).bind(start,end,...scopeSql(scope,"c").bindings),
-    db.prepare(`SELECT event_type label,COUNT(*) count FROM case_events e JOIN cases c ON c.id=e.case_id WHERE e.observed_at>=? AND e.observed_at<?${scopeSql(scope,"c").sql} GROUP BY event_type ORDER BY count DESC`).bind(start,end,...scopeSql(scope,"c").bindings),
+    db.prepare(`SELECT c.jurisdiction_code,unit.value label,COUNT(*) count FROM cases c,json_each(c.dispatch_units_json) unit WHERE c.accepted_at>=? AND c.accepted_at<?${scopeSql(scope,config,"c").sql} AND typeof(unit.value)='text' AND trim(unit.value)<>'' GROUP BY c.jurisdiction_code,unit.value ORDER BY count DESC LIMIT 20`).bind(start,end,...scopeSql(scope,config,"c").bindings),
+    db.prepare(`SELECT event_type label,COUNT(*) count FROM case_events e JOIN cases c ON c.id=e.case_id WHERE e.observed_at>=? AND e.observed_at<?${scopeSql(scope,config,"c").sql} GROUP BY event_type ORDER BY count DESC`).bind(start,end,...scopeSql(scope,config,"c").bindings),
     db.prepare(`SELECT COUNT(*) total,COALESCE(SUM(normalized_status='UNKNOWN'),0) unknown_status,COALESCE(SUM(district IS NULL OR trim(district)=''),0) missing_district,COALESCE(SUM(listing_state='NOT_LISTED'),0) archived FROM cases WHERE ${base}`).bind(...bind()),
     db.prepare(`SELECT source_id,jurisdiction_code,COUNT(*) total,COALESCE(SUM(normalized_status='UNKNOWN'),0) unknown_status FROM cases WHERE ${base} GROUP BY source_id,jurisdiction_code ORDER BY source_id`).bind(...bind()),
     db.prepare(`SELECT COUNT(*) total_runs,
       COALESCE(SUM(outcome='COMPLETED'),0) completed_runs,
       COALESCE(SUM(outcome='FAILED'),0) failed_runs,
       AVG(CASE WHEN outcome='COMPLETED' THEN row_count END) average_row_count
-      FROM crawler_runs WHERE started_at>=? AND started_at<? AND outcome!='SKIPPED'${crawlerScopeSql(scope).sql}`)
-      .bind(start, end, ...crawlerScopeSql(scope).bindings),
+      FROM crawler_runs WHERE started_at>=? AND started_at<? AND outcome!='SKIPPED'${crawlerScopeSql(scope, config).sql}`)
+      .bind(start, end, ...crawlerScopeSql(scope, config).bindings),
     db.prepare(`SELECT source_id, COUNT(*) total_runs,
       COALESCE(SUM(outcome='COMPLETED'),0) completed_runs,
       COALESCE(SUM(outcome='FAILED'),0) failed_runs,
       COALESCE(SUM(error_type='ParserStructureError'),0) parser_failures,
       MAX(started_at) last_run_at
-      FROM crawler_runs WHERE started_at>=? AND started_at<? AND outcome!='SKIPPED'${crawlerScopeSql(scope).sql}
+      FROM crawler_runs WHERE started_at>=? AND started_at<? AND outcome!='SKIPPED'${crawlerScopeSql(scope, config).sql}
       GROUP BY source_id ORDER BY source_id`)
-      .bind(start, end, ...crawlerScopeSql(scope).bindings),
+      .bind(start, end, ...crawlerScopeSql(scope, config).bindings),
   );
   const results = await db.batch(statements);
   const daily = (results[0]?.results ?? []) as GroupRow[];

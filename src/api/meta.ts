@@ -1,9 +1,17 @@
 import type { AppConfig } from "../config";
 import { registeredSources, type SourceDefinition } from "../sources/registry";
+import type { SourceLifecycle } from "../sources/types";
 import { hasSourceAdapter } from "../sources/adapters";
 import { API_ATTRIBUTION, jsonResponse } from "./common";
 
-function serializeSource(source: SourceDefinition, configured: ReadonlySet<string>): Record<string, unknown> {
+function serializeSource(
+  source: SourceDefinition,
+  ingesting: ReadonlySet<string>,
+  publicSources: ReadonlySet<string>,
+): Record<string, unknown> {
+  const ingested = ingesting.has(source.id) && source.enabled && hasSourceAdapter(source);
+  const isPublic = publicSources.has(source.id) && ingested;
+  const lifecycle: SourceLifecycle = isPublic ? "PUBLIC" : ingested ? "SHADOW" : "DISABLED";
   return {
     id: source.id,
     jurisdiction_code: source.jurisdictionCode,
@@ -11,7 +19,12 @@ function serializeSource(source: SourceDefinition, configured: ReadonlySet<strin
     display_name: source.displayName,
     attribution: source.attribution,
     source_url: source.sourceUrl,
-    enabled: source.enabled && configured.has(source.id) && hasSourceAdapter(source),
+    // `enabled` remains a backwards-compatible public visibility flag. The
+    // explicit fields distinguish registry availability from runtime ingest.
+    enabled: isPublic,
+    ingested,
+    public: isPublic,
+    lifecycle,
     availability: source.availability,
     coverage: source.coverage,
     adapter_id: source.adapterId,
@@ -24,13 +37,16 @@ function serializeSource(source: SourceDefinition, configured: ReadonlySet<strin
 }
 
 export function apiMetadata(config: AppConfig): Response {
-  const configured = new Set(config.sources.map((source) => source.id));
-  const sources = registeredSources().map((source) => serializeSource(source, configured));
+  const ingesting = new Set(config.ingestSourceIds);
+  const publicSources = new Set(config.publicSourceIds);
+  const sources = registeredSources().map((source) => serializeSource(source, ingesting, publicSources));
   return jsonResponse({
     data: {
       scope: "nationwide_public_sources",
       map: { center: [23.75, 121.0], zoom: 7 },
-      enabled_sources: config.sources.map((source) => source.id),
+      enabled_sources: config.publicSourceIds,
+      ingest_sources: config.ingestSourceIds,
+      public_sources: config.publicSourceIds,
       registered_sources: sources,
       availability: Object.fromEntries(sources.map((source) => [source.jurisdiction_code, source.availability])),
       coverage_notice: "彙整各縣市目前公開可取得的消防／救護即時案件資訊；不代表完整涵蓋全台所有119案件。",

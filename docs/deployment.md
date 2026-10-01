@@ -22,12 +22,23 @@ cp wrangler.production.example.jsonc wrangler.production.jsonc
 
 ```json
 "TELEGRAM_ENABLED": "false",
-"ENABLED_SOURCE_IDS": "taichung-fire",
+"INGEST_SOURCE_IDS": "taichung-fire",
+"PUBLIC_SOURCE_IDS": "taichung-fire",
 "MAX_SOURCES_PER_INVOCATION": "3",
 "PUBLIC_LOCATION_PRECISION": "ROAD"
 ```
 
-全台架構上線不等於應同時啟用所有來源。每次加入 `ENABLED_SOURCE_IDS` 前，必須確認該來源在 [`sources/README.md`](sources/README.md) 有 adapter/parser version、fixtures、probe 與 staging 結果。unavailable/unverified source 不能排程。
+全台架構上線不等於應同時公開所有來源。加入 `INGEST_SOURCE_IDS` 會啟動 shadow ingestion；只有加入 `PUBLIC_SOURCE_IDS` 才能讓 public API／Dashboard 看見，且必須是 ingest 子集。每次加入前必須確認該來源在 [`sources/README.md`](sources/README.md) 有 adapter/parser version、fixtures、probe 與 staging 結果。unavailable/unverified source 不能排程。
+
+Production Shadow rollout 的設定為：
+
+```json
+"INGEST_SOURCE_IDS": "taichung-fire,keelung-fire,hsinchu-city-fire,miaoli-fire,yunlin-fire,tainan-fire,kaohsiung-fire,yilan-fire",
+"PUBLIC_SOURCE_IDS": "taichung-fire",
+"TELEGRAM_ENABLED": "false"
+```
+
+Shadow cases、events、crawler runs 與 geocode quality 會保留在 D1；public query 會以 `PUBLIC_SOURCE_IDS` 加上 request scope 的交集過濾，不能用 `source_id`、`jurisdiction` 或 case ID 繞過。
 
 若隱私評估要求更保守，可將位置精度改為 `DISTRICT`。
 
@@ -62,7 +73,13 @@ cp wrangler.production.example.jsonc wrangler.production.jsonc
 pnpm deploy:check
 ```
 
-`pnpm deploy:check` 會拒絕 placeholder D1、local database name、`FULL` 公開地址、Telegram 被打開、缺少每分鐘 Cron，然後才執行 production config 的 Wrangler dry-run。它不會部署。
+`pnpm deploy:check` 會拒絕 placeholder D1、local database name、非預期的 ingest/public 清單、`FULL` 公開地址、Telegram 被打開、缺少每分鐘 Cron，然後才執行 production config 的 Wrangler dry-run。它不會部署。
+
+Shadow observation 可取得每個已 ingest source 的 bounded quality snapshot（read-only）：
+
+```bash
+pnpm source:quality -- --remote --config wrangler.production.jsonc
+```
 
 ## 4. 正式部署（需另行確認）
 

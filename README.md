@@ -55,7 +55,15 @@ flowchart LR
 - `src/api/`：cases、events、stats、system status、health 與公開地點精度。
 - `src/dashboard/`：同源 HTML/CSS/JavaScript Dashboard 與安全標頭。
 - `src/geocoding/`：Cron 背景定位、D1 cache、claim lease、bounded retry 與公開精度 query。
-- `src/config.ts`：enabled source allowlist、單輪來源上限與所有可調整限制的集中入口。
+- `src/config.ts`：`INGEST_SOURCE_IDS`／`PUBLIC_SOURCE_IDS`、單輪來源上限與所有可調整限制的集中入口。兩個清單都必須明確設定；PUBLIC 必須是 INGEST 子集。
+
+### Source lifecycle（Shadow rollout）
+
+- `DISABLED`：不抓取、不公開。
+- `SHADOW`：抓取、解析、正規化、identity、D1 reconciliation、health 與 quality metrics 都執行，但不進入 public API／Dashboard，也不因狀態自動送 Telegram。
+- `PUBLIC`：抓取且可由 public API／Dashboard 使用。
+
+`INGEST_SOURCE_IDS` 控制 ingestion，`PUBLIC_SOURCE_IDS` 控制公開範圍，後者必須是前者子集；`TELEGRAM_ENABLED` 是獨立開關。未列入清單的 registry source 不會因 probe 成功而自動啟用。
 
 刻意未加入 Durable Objects、R2、Queues、React、認證或 AI。地址定位只使用既有 Cron、D1 與受限的 Nominatim 查詢。
 
@@ -255,7 +263,8 @@ D1 始終保留 `location_raw` 供稽核，但 API 只輸出單一 `location` �
 
 非 secret 設定在 `wrangler.jsonc`，解析與 bounds validation 在 `src/config.ts`：
 
-- `ENABLED_SOURCE_IDS`（comma-separated server-side registry allowlist）
+- `INGEST_SOURCE_IDS`（comma-separated server-side ingestion allowlist）
+- `PUBLIC_SOURCE_IDS`（comma-separated public subset of the ingest allowlist）
 - `MAX_SOURCES_PER_INVOCATION`
 - `CRAWL_MAX_PAGES`
 - `CRAWL_TIMEOUT_MS`
@@ -270,7 +279,7 @@ D1 始終保留 `location_raw` 供稽核，但 API 只輸出單一 `location` �
 
 ## 全台擴充狀態
 
-目前仍只有臺中來源列入 deployment allowlist。程式已加入 22 縣市 registry、source scheduler、source-scoped lease、`source_id`／`jurisdiction_code` 隔離、namespaced identity、DTS adapter family、來源式 geocoding、全台 API scope、aggregate health 與 Dashboard selector。基隆、新竹市、苗栗、雲林、臺南、高雄、宜蘭的 DTS adapter 已完成 fixtures/guard，但仍需 staging 後才可逐一加入 `ENABLED_SOURCE_IDS`。詳細清單見 [`docs/nationwide-expansion.md`](docs/nationwide-expansion.md) 與 [`docs/sources/README.md`](docs/sources/README.md)。
+目前 production 可先維持只有臺中公開；Shadow rollout 可把已驗證 DTS source 加入 ingestion，但仍維持 `PUBLIC_SOURCE_IDS=taichung-fire`。程式已加入 22 縣市 registry、source scheduler、source-scoped lease、`source_id`／`jurisdiction_code` 隔離、namespaced identity、DTS adapter family、來源式 geocoding、全台 API scope、aggregate health 與 Dashboard selector。詳細清單見 [`docs/nationwide-expansion.md`](docs/nationwide-expansion.md) 與 [`docs/sources/README.md`](docs/sources/README.md)。
 
 Cron 是 `* * * * *`，即每分鐘一次。Cloudflare Cron 使用 UTC，但此排程沒有時區相依。
 

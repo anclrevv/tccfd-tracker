@@ -5,7 +5,8 @@ import { isNormalizedStatus } from "../cases/status";
 import { API_ATTRIBUTION, errorResponse, jsonResponse, taipeiDisplay } from "./common";
 import { taipeiDayRange } from "./date";
 import { publicLocation } from "./location";
-import { registeredSources, sourceDefinition } from "../sources/registry";
+import { parsePublicScope, publicSourceSql } from "./public-scope";
+import { sourceDefinition } from "../sources/registry";
 
 interface CaseApiRow {
   id: string;
@@ -180,12 +181,8 @@ export async function listCases(request: Request, db: D1Database, config: AppCon
   const caseType = url.searchParams.get("type");
   const sourceId = url.searchParams.get("source_id");
   const jurisdiction = url.searchParams.get("jurisdiction");
-  if (sourceId && !registeredSources().some((source) => source.id === sourceId)) {
-    return errorResponse(400, "INVALID_SOURCE", "source_id is not registered");
-  }
-  if (jurisdiction && !registeredSources().some((source) => source.jurisdictionCode === jurisdiction)) {
-    return errorResponse(400, "INVALID_JURISDICTION", "jurisdiction is not registered");
-  }
+  const scope = parsePublicScope(request, config);
+  if (scope instanceof Response) return scope;
   const limitRaw = url.searchParams.get("limit") ?? "50";
   const limit = Number.parseInt(limitRaw, 10);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -209,6 +206,9 @@ export async function listCases(request: Request, db: D1Database, config: AppCon
 
   const conditions: string[] = [];
   const bindings: (string | number)[] = [];
+  const publicFilter = publicSourceSql(config);
+  conditions.push(publicFilter.sql);
+  bindings.push(...publicFilter.bindings);
   if (status) { conditions.push("normalized_status = ?"); bindings.push(status); }
   if (listingState) { conditions.push("listing_state = ?"); bindings.push(listingState); }
   if (district) { conditions.push("district = ?"); bindings.push(district); }
@@ -242,13 +242,15 @@ export async function listCases(request: Request, db: D1Database, config: AppCon
     next_cursor: hasMore && last ? encodeCursor({ acceptedAt: last.accepted_at, id: last.id }) : null,
     meta: {
       ...API_ATTRIBUTION, limit, listing_state: listingState, date: dateRange?.date ?? null,
-      scope: { source_id: sourceId, jurisdiction },
+    scope: { source_id: scope.sourceId, jurisdiction: scope.jurisdiction },
     },
   }, 200, "public, max-age=10, stale-while-revalidate=20");
 }
 
 export async function getCase(caseId: string, db: D1Database, config: AppConfig): Promise<Response> {
-  const row = await db.prepare(`SELECT ${SELECT_COLUMNS} FROM cases WHERE id = ?`).bind(caseId).first<CaseApiRow>();
+  const publicFilter = publicSourceSql(config);
+  const row = await db.prepare(`SELECT ${SELECT_COLUMNS} FROM cases WHERE id = ? AND ${publicFilter.sql}`)
+    .bind(caseId, ...publicFilter.bindings).first<CaseApiRow>();
   if (!row) return errorResponse(404, "CASE_NOT_FOUND", "Case not found");
   const coordinates = await loadCoordinateMap(db, [row], config);
   const resolved = resolveCoordinates(row, coordinates, config);
@@ -268,8 +270,10 @@ interface EventRow {
   created_at: string;
 }
 
-export async function listCaseEvents(caseId: string, db: D1Database): Promise<Response> {
-  const exists = await db.prepare("SELECT id FROM cases WHERE id = ?").bind(caseId).first<{ id: string }>();
+export async function listCaseEvents(caseId: string, db: D1Database, config: AppConfig): Promise<Response> {
+  const publicFilter = publicSourceSql(config);
+  const exists = await db.prepare(`SELECT id FROM cases WHERE id = ? AND ${publicFilter.sql}`)
+    .bind(caseId, ...publicFilter.bindings).first<{ id: string }>();
   if (!exists) return errorResponse(404, "CASE_NOT_FOUND", "Case not found");
   const result = await db.prepare(`
     SELECT id, event_type, old_value, new_value, observed_at, raw_snapshot_json, created_at

@@ -1,6 +1,6 @@
 import type { CoverageValue, SourceAvailability, SourceDefinition } from "./types";
 
-export type { CoverageValue, SourceAvailability, SourceDefinition } from "./types";
+export type { CoverageValue, SourceAvailability, SourceDefinition, SourceLifecycle } from "./types";
 
 type Seed = {
   id: string; code: string; municipality: string; displayName: string; attribution: string;

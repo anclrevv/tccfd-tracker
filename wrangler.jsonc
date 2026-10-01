@@ -6,7 +6,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "ENVIRONMENT": "development",
-    "ENABLED_SOURCE_IDS": "taichung-fire",
+    "INGEST_SOURCE_IDS": "taichung-fire",
+    "PUBLIC_SOURCE_IDS": "taichung-fire",
     "MAX_SOURCES_PER_INVOCATION": "3",
     "CRAWL_MAX_PAGES": "5",
     "CRAWL_TIMEOUT_MS": "15000",

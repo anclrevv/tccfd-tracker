@@ -2,7 +2,25 @@
 
 本文件描述 staging／production 維運流程。Repository 的一般測試與 CI 不會建立或變更任何 remote Cloudflare 或 Telegram 資源；所有遠端 migration、secret 與 deployment 都必須由維運者明確執行。
 
-目前部署基準為 `TELEGRAM_ENABLED=false`。停用時 reconciliation 不建立 outbox 工作，案件、events 與 crawler audit 仍正常保存；完整部署流程見 [`deployment.md`](deployment.md)。
+目前 production rollout 以 `INGEST_SOURCE_IDS` 與 `PUBLIC_SOURCE_IDS` 分離 ingestion/public。Shadow source 會完整保存案件、events、crawler audit、health 與 bounded quality metrics，但不進入 public API／Dashboard。`TELEGRAM_ENABLED=false` 時任何 source 都不建立通知工作；完整部署流程見 [`deployment.md`](deployment.md)。
+
+## Source quality snapshot
+
+`pnpm source:quality -- --remote --config wrangler.production.jsonc` 直接對指定 D1 做 read-only 聚合，輸出每個已觀察 source 的 crawler success/failure、ParserStructureError、最後成功時間、row count、duration、active/created/status/not-listed、UNKNOWN raw status 與 geocode FOUND/NOT_FOUND/FAILED。這是維運工具，不是 public API；它不會改變 `INGEST_SOURCE_IDS` 或 `PUBLIC_SOURCE_IDS`。
+
+## Shadow scheduler rotation
+
+Production Shadow 的八個來源使用每 5 分鐘 slot，臺中每分鐘抓取，單次最多三個 source：
+
+| 分鐘 modulo 5 | 來源 |
+|---:|---|
+| 0 | `taichung-fire`, `kaohsiung-fire` |
+| 1 | `taichung-fire`, `hsinchu-city-fire`, `yilan-fire` |
+| 2 | `taichung-fire`, `keelung-fire`, `miaoli-fire` |
+| 3 | `taichung-fire`, `yunlin-fire` |
+| 4 | `taichung-fire`, `tainan-fire` |
+
+因此每個 shadow source 至少每五分鐘有一次機會，來源失敗只影響自己的 run；只有成功且完整 listing 才會做該 source 的 missing reconciliation。宜蘭合法空清單可執行宜蘭自己的 reconciliation，fetch/parser failure 或 truncated listing 不會歸檔案件。
 
 Cloudflare 行為以官方文件為準：[`ScheduledController.scheduledTime`](https://developers.cloudflare.com/workers/runtime-apis/handlers/scheduled/) 是 Unix epoch milliseconds；[`D1Database.batch()`](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch) 依序執行且任一 statement 失敗會 rollback 整個 batch；來源數與頁數上限則是為了遵守 [Workers CPU、subrequest、connection 與 Cron wall-time limits](https://developers.cloudflare.com/workers/platform/limits/)。
 

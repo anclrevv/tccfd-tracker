@@ -1,4 +1,5 @@
 import { sourceDefinition, type SourceDefinition } from "./sources/registry";
+import { hasSourceAdapter } from "./sources/adapters";
 
 export type TelegramUpdateMode = "edit_only" | "important_events" | "all_events";
 export type PublicLocationPrecision = "FULL" | "ROAD" | "DISTRICT";
@@ -27,7 +28,12 @@ export const DEFAULT_MAX_SOURCES_PER_INVOCATION = 3;
 
 export interface AppConfig {
   environment: string;
+  /** Ingest sources. `sources` remains an alias for existing crawler code. */
   sources: readonly SourceDefinition[];
+  ingestSources: readonly SourceDefinition[];
+  publicSources: readonly SourceDefinition[];
+  ingestSourceIds: readonly string[];
+  publicSourceIds: readonly string[];
   maxSourcesPerInvocation: number;
   crawlMaxPages: number;
   crawlTimeoutMs: number;
@@ -63,20 +69,36 @@ function enumSetting<T extends string>(name: string, value: string, allowed: rea
 }
 
 export function getConfig(env: Env): AppConfig {
-  // A deployment must opt in explicitly. Falling back to every registry-enabled
-  // source would be unsafe, and silently falling back to Taichung would hide a
-  // production configuration omission during rollout.
-  const configuredIds = (env.ENABLED_SOURCE_IDS ?? "")
+  // INGEST_SOURCE_IDS is the explicit runtime allowlist. ENABLED_SOURCE_IDS is
+  // accepted only as a backwards-compatible alias for older deployments; it
+  // never falls back to every registry source.
+  const legacyEnv = env as Env & { ENABLED_SOURCE_IDS?: string };
+  const ingestRaw = env.INGEST_SOURCE_IDS ?? legacyEnv.ENABLED_SOURCE_IDS ?? "";
+  const configuredIds = ingestRaw
     .split(",").map((value) => value.trim()).filter(Boolean);
-  if (configuredIds.length === 0) throw new Error("ENABLED_SOURCE_IDS must contain at least one source");
-  const sources = [...new Set(configuredIds)].map((id) => sourceDefinition(id));
-  for (const source of sources) {
+  if (configuredIds.length === 0) throw new Error("INGEST_SOURCE_IDS must contain at least one source");
+  if (env.INGEST_SOURCE_IDS && legacyEnv.ENABLED_SOURCE_IDS && env.INGEST_SOURCE_IDS !== legacyEnv.ENABLED_SOURCE_IDS) {
+    throw new Error("INGEST_SOURCE_IDS and ENABLED_SOURCE_IDS must match when both are provided");
+  }
+  const ingestSourceIds = [...new Set(configuredIds)];
+  const ingestSources = ingestSourceIds.map((id) => sourceDefinition(id));
+  for (const source of ingestSources) {
     if (!source.enabled) throw new Error(`Source is not enabled in the registry: ${source.id}`);
     if (source.availability === "unavailable" || source.adapterId === "none") {
       throw new Error(`Unavailable source cannot be scheduled: ${source.id}`);
     }
+    if (!hasSourceAdapter(source)) throw new Error(`Source adapter is not implemented: ${source.id}`);
     if (new URL(source.sourceUrl).protocol !== "https:") throw new Error(`Source URL must use HTTPS: ${source.id}`);
   }
+  const publicRaw = env.PUBLIC_SOURCE_IDS ?? (env.INGEST_SOURCE_IDS ? "" : (legacyEnv.ENABLED_SOURCE_IDS ?? ""));
+  const publicSourceIds = [...new Set(publicRaw.split(",").map((value) => value.trim()).filter(Boolean))];
+  if (publicSourceIds.length === 0) throw new Error("PUBLIC_SOURCE_IDS must contain at least one source");
+  const ingestIdSet = new Set(ingestSourceIds);
+  for (const id of publicSourceIds) {
+    sourceDefinition(id);
+    if (!ingestIdSet.has(id)) throw new Error(`PUBLIC_SOURCE_IDS must be a subset of INGEST_SOURCE_IDS: ${id}`);
+  }
+  const publicSources = publicSourceIds.map((id) => sourceDefinition(id));
   const telegramUpdateMode = enumSetting(
     "TELEGRAM_UPDATE_MODE",
     env.TELEGRAM_UPDATE_MODE,
@@ -87,7 +109,11 @@ export function getConfig(env: Env): AppConfig {
   }
   return {
     environment: env.ENVIRONMENT,
-    sources,
+    sources: ingestSources,
+    ingestSources,
+    publicSources,
+    ingestSourceIds,
+    publicSourceIds,
     maxSourcesPerInvocation: integerSetting(
       "MAX_SOURCES_PER_INVOCATION",
       env.MAX_SOURCES_PER_INVOCATION || String(DEFAULT_MAX_SOURCES_PER_INVOCATION),

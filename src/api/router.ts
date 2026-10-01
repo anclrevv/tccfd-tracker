@@ -11,13 +11,13 @@ export async function routeApi(request: Request, db: D1Database, config: AppConf
   if (path === "/health") return health(db, config);
   if (path === "/api/v1/meta" || path === "/api/v1/sources") return apiMetadata(config);
   if (path === "/api/v1/cases") return listCases(request, db, config);
-  if (path === "/api/v1/stats/summary") return statsSummary(request, db);
-  if (path === "/api/v1/stats/daily") return statsDaily(request, db);
-  if (path === "/api/v1/stats/analytics") return statsAnalytics(request, db);
+  if (path === "/api/v1/stats/summary") return statsSummary(request, db, undefined, config);
+  if (path === "/api/v1/stats/daily") return statsDaily(request, db, config);
+  if (path === "/api/v1/stats/analytics") return statsAnalytics(request, db, new Date(), config);
   if (path === "/api/v1/system/status") return systemStatus(db, config);
 
   const eventsMatch = /^\/api\/v1\/cases\/([^/]+)\/events$/u.exec(path);
-  if (eventsMatch?.[1]) return listCaseEvents(decodeURIComponent(eventsMatch[1]), db);
+  if (eventsMatch?.[1]) return listCaseEvents(decodeURIComponent(eventsMatch[1]), db, config);
   const caseMatch = /^\/api\/v1\/cases\/([^/]+)$/u.exec(path);
   if (caseMatch?.[1]) return getCase(decodeURIComponent(caseMatch[1]), db, config);
   return errorResponse(404, "NOT_FOUND", "Endpoint not found");
