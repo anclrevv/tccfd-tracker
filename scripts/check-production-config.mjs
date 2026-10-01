@@ -39,6 +39,7 @@ if (!/^\d+$/u.test(vars.MAX_SOURCES_PER_INVOCATION ?? "") || Number(vars.MAX_SOU
   fail("MAX_SOURCES_PER_INVOCATION must be a bounded integer no greater than 3");
 }
 if (vars.CRAWL_MAX_PAGES !== "5") fail("CRAWL_MAX_PAGES must use the paid-plan five-page bounded budget");
+if (vars.CRAWL_TIMEOUT_MS !== "30000") fail("CRAWL_TIMEOUT_MS must be 30000ms for the reviewed DTS shadow egress budget");
 if (!Number.isInteger(config.limits?.cpu_ms) || config.limits.cpu_ms < 100 || config.limits.cpu_ms > 1_000) {
   fail("limits.cpu_ms must be an explicit 100-1000ms production safety ceiling");
 }

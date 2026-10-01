@@ -10,7 +10,7 @@
 
 ## Shadow scheduler rotation
 
-Production Shadow 的八個來源使用每 5 分鐘 slot，臺中每分鐘抓取，單次最多三個 source：
+Production Shadow 的八個來源使用每 5 分鐘 slot，臺中每分鐘抓取，單次最多三個 source；DTS endpoint 的 production fetch timeout 為 30 秒（本機與臺中仍可用較短的 15 秒設定），仍受 120 秒 source lease、response bytes 與單頁 bounds 限制：
 
 | 分鐘 modulo 5 | 來源 |
 |---:|---|

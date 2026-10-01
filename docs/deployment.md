@@ -38,6 +38,8 @@ Production Shadow rollout 的設定為：
 "TELEGRAM_ENABLED": "false"
 ```
 
+Shadow DTS endpoint 在 production 使用 `CRAWL_TIMEOUT_MS=30000`，原因是 Cloudflare egress 對部分政府 HTTPS endpoint 的連線延遲高於本機 probe；這不是無界等待，仍受 3 sources/invocation、120 秒 lease、response size 與 parser bounds 限制。
+
 Shadow cases、events、crawler runs 與 geocode quality 會保留在 D1；public query 會以 `PUBLIC_SOURCE_IDS` 加上 request scope 的交集過濾，不能用 `source_id`、`jurisdiction` 或 case ID 繞過。
 
 若隱私評估要求更保守，可將位置精度改為 `DISTRICT`。
