@@ -26,7 +26,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}
 if (config.name !== "tcfd-tracker") fail("name must be tcfd-tracker");
 if (vars.ENVIRONMENT !== "production") fail("ENVIRONMENT must be production");
 const expectedIngest = [
-  "taichung-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "nantou-fire",
+  "taichung-fire", "changhua-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "nantou-fire",
   "yunlin-fire", "tainan-fire", "kaohsiung-fire", "yilan-fire",
 ].join(",");
 if (vars.INGEST_SOURCE_IDS !== expectedIngest) {
