@@ -1,6 +1,6 @@
 import type { AppConfig } from "../config";
 import {
-  D1_BIND_CHUNK_SIZE,
+  D1_COORDINATE_QUERY_CHUNK_SIZE,
   GEOCODE_BATCH_SIZE,
   GEOCODE_LEASE_SECONDS,
   GEOCODE_MAX_ATTEMPTS,
@@ -162,8 +162,8 @@ async function seedPending(db: D1Database, config: AppConfig, now: string): Prom
     .map((query) => [cacheKey(source.id, query), { sourceId: source.id, query }]))).values()];
   if (requests.length === 0) return { queued: 0, fallbackByPrimary };
   const existing = new Map<string, string>();
-  for (let index = 0; index < requests.length; index += D1_BIND_CHUNK_SIZE) {
-    const chunk = requests.slice(index, index + D1_BIND_CHUNK_SIZE);
+  for (let index = 0; index < requests.length; index += D1_COORDINATE_QUERY_CHUNK_SIZE) {
+    const chunk = requests.slice(index, index + D1_COORDINATE_QUERY_CHUNK_SIZE);
     const clauses = chunk.map(() => "(source_id = ? AND query = ?)").join(" OR ");
     const bindings = chunk.flatMap((request) => [request.sourceId, request.query]);
     const cached = await db.prepare(`SELECT query, source_id, status FROM geocode_cache WHERE ${clauses}`)

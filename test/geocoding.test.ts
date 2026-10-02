@@ -109,4 +109,23 @@ describe("background geocoding", () => {
       query: "新竹市 東區光復路二段",
     });
   });
+
+  it("chunks coordinate cache lookups below the D1 bind-variable limit", async () => {
+    const observations = Array.from({ length: 60 }, (_, index): CaseObservation => ({
+      ...observation,
+      acceptedAt: `2026-09-16T07:${String(index).padStart(2, "0")}:00.000Z`,
+      locationRaw: `豐原區測試路${index}號`,
+      locationNormalized: `豐原區測試路${index}號`,
+    }));
+    await reconcileCases(env.DB, observations, "2026-09-16T08:10:00.000Z", { missingThreshold: 3 });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json([{ lat: "24.2521", lon: "120.7214" }])));
+
+    expect(await processBackgroundGeocoding(env.DB, getConfig(env))).toMatchObject({
+      queued: 60,
+      processed: 5,
+      found: 5,
+    });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM geocode_cache").first())
+      .toEqual({ count: 60 });
+  });
 });

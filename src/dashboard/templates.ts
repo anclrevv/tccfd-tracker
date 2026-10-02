@@ -1,9 +1,13 @@
+const DASHBOARD_ASSET_VERSION = "15";
+const HISTORY_ASSET_VERSION = "4";
+const ANALYTICS_ASSET_VERSION = "2";
+
 const HEAD = `<meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#0b3b46">
   <meta name="description" content="彙整各縣市目前公開可取得的消防與救護即時案件資訊">
-  <link rel="stylesheet" href="/dashboard.css?v=14">`;
+  <link rel="stylesheet" href="/dashboard.css?v=${DASHBOARD_ASSET_VERSION}">`;
 
 function header(showLiveStatus: boolean): string {
   return `<header class="site-header">
@@ -33,7 +37,7 @@ export const DASHBOARD_HTML = `<!doctype html>
   <title>Taiwan Fire &amp; EMS Tracker｜全台消防救護公開即時資訊</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
-  <script src="/dashboard.js?v=14" defer></script>
+  <script src="/dashboard.js?v=${DASHBOARD_ASSET_VERSION}" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#caseFeed">跳到即時案件</a>
@@ -111,7 +115,7 @@ export const HISTORY_HTML = `<!doctype html>
 <html lang="zh-Hant-TW"><head>
   ${HEAD}
   <title>歷史統計｜TCFD Tracker</title>
-  <script src="/history.js?v=3" defer></script>
+  <script src="/history.js?v=${HISTORY_ASSET_VERSION}" defer></script>
 </head><body>
   <a class="skip-link" href="#historyTable">跳到歷史案件</a>
   ${header(false)}
@@ -146,7 +150,7 @@ export const ANALYTICS_HTML = `<!doctype html>
 <html lang="zh-Hant-TW"><head>
   ${HEAD}
   <title>進階分析｜TCFD Tracker</title>
-  <script src="/analytics.js?v=1" defer></script>
+  <script src="/analytics.js?v=${ANALYTICS_ASSET_VERSION}" defer></script>
 </head><body>
   <a class="skip-link" href="#trendChart">跳到分析圖表</a>
   ${header(false)}

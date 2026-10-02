@@ -38,9 +38,9 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("進行中案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=14"');
+    expect(html).toContain('src="/dashboard.js?v=15"');
     expect(html).toContain('href="/analytics"');
-    expect(html).toContain('href="/dashboard.css?v=14"');
+    expect(html).toContain('href="/dashboard.css?v=15"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -133,7 +133,7 @@ describe("Dashboard", () => {
     expect(html).toContain("歷史統計");
     expect(html).toContain("當日案件歸檔");
     expect(html).toContain('type="date"');
-    expect(html).toContain('src="/history.js?v=3"');
+    expect(html).toContain('src="/history.js?v=4"');
     expect(html).toContain("案類分布");
     expect(html).toContain("行政區／案類／案別");
     expect(html).toContain('id="historyScope"');
@@ -154,7 +154,7 @@ describe("Dashboard", () => {
     expect(html).toContain("24 小時受理分布");
     expect(html).toContain("分隊派遣觀察量");
     expect(html).toContain("資料品質與來源可靠性");
-    expect(html).toContain('src="/analytics.js?v=1"');
+    expect(html).toContain('src="/analytics.js?v=2"');
     expect(html).toContain('id="analyticsScope"');
     expect(js).toContain('"/api/v1/stats/analytics?" + scopedParams({ days:');
     expect(js).toContain("eventLabels");
