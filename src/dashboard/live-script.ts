@@ -91,6 +91,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
 
   function statusFor(item) { return statusMeta[item.normalized_status] || statusMeta.UNKNOWN; }
+  function statusColorVariable(item) { return "var(--" + statusFor(item)[1] + ")"; }
   function acceptedTime(item) { return dateTimeFormatter.format(new Date(item.accepted_at)); }
   function relativeTime(value) {
     const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
@@ -189,6 +190,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
     entries.forEach(([value,label,count]) => {
       const button = document.createElement("button"); button.type = "button"; button.className = "filter-chip";
       button.setAttribute("aria-pressed",String(state.quickStatus === value)); button.dataset.status = value;
+      if (value) {
+        const dot = document.createElement("span"); dot.className = "filter-status-dot " + statusMeta[value][1]; dot.setAttribute("aria-hidden","true"); button.append(dot);
+      }
       const text = document.createElement("span"); text.textContent = label + " " + count; button.append(text);
       button.addEventListener("click",() => { state.quickStatus = value; byId("statusFilter").value = ""; renderQuickFilters(); renderFeed([]); });
       fragment.append(button);
@@ -198,7 +202,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
 
   function makeStatusBadge(item) {
     const meta = statusFor(item); const badge = document.createElement("span");
-    badge.className = "status-badge " + meta[1]; badge.textContent = item.raw_status || meta[0]; return badge;
+    badge.className = "status-badge " + meta[1];
+    const dot = document.createElement("span"); dot.className = "status-dot"; dot.setAttribute("aria-hidden","true");
+    badge.append(dot,document.createTextNode(item.raw_status || meta[0])); return badge;
   }
   function makeTag(text, className) { const tag = document.createElement("span"); tag.className = className; tag.textContent = text; return tag; }
 
@@ -291,21 +297,54 @@ export const LIVE_DASHBOARD_JS = `(() => {
     mapElement.addEventListener("pointerdown",cancelTour,{ passive:true }); mapElement.addEventListener("wheel",cancelTour,{ passive:true });
     requestAnimationFrame(() => state.map.invalidateSize()); return true;
   }
+  function includesKeyword(value, keywords) { return keywords.some((keyword) => value.includes(keyword)); }
+  function caseIconKind(item) {
+    const type = (item.case_type || "").toLocaleLowerCase("zh-TW"); const caseClass = (item.case_class || "").toLocaleLowerCase("zh-TW");
+    if (includesKeyword(type,["車禍","交通事故","撞車","碰撞"])) return "vehicle";
+    if (includesKeyword(type,["火災","火警","火燒"]) || includesKeyword(caseClass,["火災","火警"])) return "fire";
+    if (includesKeyword(type,["災害搶救","救助","救援","山域","溺水"]) || includesKeyword(caseClass,["災害搶救","救助","救援"])) return "rescue";
+    if (includesKeyword(type,["捕蜂","捉蛇","動物","蜂窩"]) || includesKeyword(caseClass,["捕蜂","捉蛇","動物"])) return "animal";
+    if (includesKeyword(type,["急病","救護"]) || includesKeyword(caseClass,["緊急救護","救護"])) return "medical";
+    return "generic";
+  }
+  function caseIcon(item) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg"); svg.setAttribute("viewBox","0 0 24 24"); svg.setAttribute("width","17"); svg.setAttribute("height","17"); svg.setAttribute("fill","none"); svg.setAttribute("stroke","currentColor"); svg.setAttribute("stroke-width","2.2"); svg.setAttribute("stroke-linecap","round"); svg.setAttribute("stroke-linejoin","round"); svg.setAttribute("aria-hidden","true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg","path"); const kind = caseIconKind(item);
+    const paths = {
+      medical:"M12 5v14M5 12h14",
+      vehicle:"M5 16h14l-1.5-6H6.5L5 16Zm2 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm10 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM8 10l1.5-3h5L16 10",
+      fire:"M12 21c3.1 0 5-2.1 5-5.1 0-2.7-1.7-4.3-3.5-6.6.1 1.9-1 3-2.2 3.9.1-2.4-1.2-4.6-3.1-6.2.2 3-2.2 4.8-2.2 8.3C6 18.6 8.2 21 12 21Z",
+      rescue:"M12 3 5 6v5c0 4.5 2.8 7.8 7 10 4.2-2.2 7-5.5 7-10V6l-7-3Zm0 5v7m-3.5-3.5h7",
+      animal:"M12 4 21 20H3L12 4Zm0 6v4m0 3h.01",
+      generic:"M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 5v4m0 3h.01"
+    };
+    path.setAttribute("d",paths[kind]); svg.append(path); return svg;
+  }
   function markerIcon(item, types) {
-    const shell = document.createElement("div"); shell.className = "case-marker-shell";
+    const shell = document.createElement("div"); shell.className = "case-marker-shell"; shell.style.setProperty("--status-color",statusColorVariable(item));
+    if (item.coordinate_precision === "DISTRICT") shell.classList.add("is-approximate");
     if (state.selectedId === item.id) shell.classList.add("is-selected"); if (state.hoveredId === item.id) shell.classList.add("is-hovered");
     if (types.includes("CASE_CREATED")) shell.classList.add("is-new");
-    const pin = document.createElement("div"); pin.className = "case-marker " + statusFor(item)[1]; const dot = document.createElement("span"); dot.textContent = "●"; pin.append(dot); shell.append(pin);
-    return window.L.divIcon({ className:"",html:shell,iconSize:[34,38],iconAnchor:[17,34],popupAnchor:[0,-30] });
+    const marker = document.createElement("div"); marker.className = "case-marker"; marker.append(caseIcon(item)); shell.append(marker);
+    return window.L.divIcon({ className:"",html:shell,iconSize:[34,40],iconAnchor:[17,38],popupAnchor:[0,-36] });
+  }
+  function popupDetail(label, value) {
+    if (!value) return null;
+    const row = document.createElement("div"); row.className = "case-popup-detail";
+    const name = document.createElement("span"); name.textContent = label;
+    const content = document.createElement("strong"); content.textContent = value; row.append(name,content); return row;
   }
   function popupContent(item) {
     const popup = document.createElement("div"); popup.className = "case-popup";
-    const title = document.createElement("strong"); title.textContent = item.location || "未提供地點";
-    const type = document.createElement("span"); type.textContent = (item.municipality ? item.municipality + " · " : "") + (item.district || "未提供") + " · " + (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別");
-    const status = document.createElement("span"); status.textContent = item.raw_status || statusFor(item)[0]; popup.append(title,type,status);
-    if (item.coordinate_precision === "DISTRICT") {
-      const precision = document.createElement("small"); precision.textContent = "行政區約略位置"; popup.append(precision);
-    }
+    const heading = document.createElement("div"); heading.className = "case-popup-heading";
+    const icon = document.createElement("span"); icon.className = "case-popup-icon"; icon.style.setProperty("--status-color",statusColorVariable(item)); icon.append(caseIcon(item));
+    const summary = document.createElement("div"); const type = document.createElement("strong"); type.textContent = (item.case_class || "未分類案類") + " · " + (item.case_type || "未分類案別");
+    summary.append(type,makeStatusBadge(item)); heading.append(icon,summary);
+    const location = document.createElement("p"); location.className = "case-popup-location"; location.textContent = item.location || "未提供地點"; popup.append(heading,location);
+    const area = [item.municipality,item.district].filter(Boolean).join(" · "); if (area) { const district = document.createElement("p"); district.className = "case-popup-area"; district.textContent = area; popup.append(district); }
+    const details = document.createElement("div"); details.className = "case-popup-details";
+    const unit = popupDetail("派遣",(item.dispatch_units || []).join("、")); const accepted = popupDetail("受理",acceptedTime(item)); const precision = popupDetail("定位",item.coordinate_precision === "DISTRICT" ? "行政區約略位置" : (item.location_precision === "ROAD" ? "道路級定位" : "較精確定位"));
+    [unit,accepted,precision].filter(Boolean).forEach((row) => details.append(row)); if (details.childElementCount) popup.append(details);
     return popup;
   }
   function applyMarkerEmphasis() {
@@ -373,7 +412,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
         existing.item = item; existing.latitude = coordinates.latitude; existing.longitude = coordinates.longitude; existing.coordinatePrecision = item.coordinate_precision;
         existing.marker.setLatLng([coordinates.latitude,coordinates.longitude]);
         existing.marker.options.title = accessibleLabel; existing.marker.options.alt = accessibleLabel;
-        if (types.includes("STATUS_CHANGED") || positionChanged) existing.marker.setIcon(markerIcon(item,types));
+        existing.marker.setIcon(markerIcon(item,types));
         existing.marker.setPopupContent(popupContent(item));
         const element = existing.marker.getElement(); if (element) element.setAttribute("aria-label",accessibleLabel);
       } else {
@@ -557,6 +596,10 @@ export const LIVE_DASHBOARD_JS = `(() => {
   ["classFilter","districtFilter","typeFilter","unitFilter","statusFilter"].forEach((id) => byId(id).addEventListener("change",() => { if (id === "statusFilter" && byId(id).value) { state.quickStatus = ""; renderQuickFilters(); } renderFeed([]); }));
   byId("resetButton").addEventListener("click",() => { byId("filterForm").reset(); state.quickStatus = ""; renderQuickFilters(); renderFeed([]); byId("advancedFilters").open = false; });
   byId("refreshButton").addEventListener("click",() => refreshNow(true,false));
+  byId("mapLegendToggle").addEventListener("click",() => {
+    const legend = byId("mapLegend"); const open = legend.classList.toggle("is-open");
+    byId("mapLegendToggle").setAttribute("aria-expanded",String(open));
+  });
   byId("scopeSelector").addEventListener("change",() => {
     state.scopeSourceId = byId("scopeSelector").value; state.cases = []; state.removedIds = new Set(); state.initialized = false;
     state.selectedId = null; state.hoveredId = null; state.mapBaselineSet = false; cancelMapTour();

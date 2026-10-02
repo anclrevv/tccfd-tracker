@@ -1,4 +1,4 @@
-const DASHBOARD_ASSET_VERSION = "15";
+const DASHBOARD_ASSET_VERSION = "16";
 const HISTORY_ASSET_VERSION = "4";
 const ANALYTICS_ASSET_VERSION = "2";
 
@@ -67,7 +67,8 @@ export const DASHBOARD_HTML = `<!doctype html>
         <div class="panel-heading"><div><p class="section-kicker">LIVE MAP</p><h2 id="mapTitle">進行中案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 標記</span><span id="precisionBadge" class="precision-badge">ROAD</span></div></div>
         <div class="map-stage"><div id="caseMap" class="case-map" role="region" aria-label="進行中案件互動地圖"></div>
           <div id="mapEmpty" class="map-empty map-overlay" aria-live="polite"><span aria-hidden="true">⌖</span><strong>正在載入背景定位結果</strong><p>地址定位由背景排程預先處理。</p></div>
-          <div id="mapWarning" class="map-warning" role="status" hidden>地圖底圖暫時無法載入，案件標記仍可使用。</div></div>
+          <div id="mapWarning" class="map-warning" role="status" hidden>地圖底圖暫時無法載入，案件標記仍可使用。</div>
+          <aside id="mapLegend" class="map-legend" aria-label="地圖圖例"><button id="mapLegendToggle" type="button" aria-expanded="false">ⓘ 圖例</button><div class="map-legend-content"><strong>圖例</strong><span>顏色＝案件狀態</span><div class="map-legend-statuses"><span class="status-dispatched">藍 已出動</span><span class="status-arrived">琥珀 已到達</span><span class="status-transporting">橘 送醫中</span><span class="status-left">紫 已離院</span><span class="status-returning">灰藍 返隊中</span><span class="status-returned">綠 已返隊</span><span class="status-unknown">灰 未知</span></div><p><i class="legend-border legend-border-solid" aria-hidden="true"></i>實線框＝道路／較精確定位</p><p><i class="legend-border legend-border-dashed" aria-hidden="true"></i>虛線框＝行政區約略定位</p><small>圖示代表案件種類</small></div></aside></div>
         <p class="map-note">地址定位為最佳努力結果，並非消防局提供的經緯度；道路無法定位時會改用行政區約略位置，詳細精度會顯示於案件標記資訊。地圖與定位資料：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>、Nominatim。</p>
       </article>
 

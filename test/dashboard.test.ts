@@ -38,9 +38,9 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("進行中案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=15"');
+    expect(html).toContain('src="/dashboard.js?v=16"');
     expect(html).toContain('href="/analytics"');
-    expect(html).toContain('href="/dashboard.css?v=15"');
+    expect(html).toContain('href="/dashboard.css?v=16"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -49,6 +49,8 @@ describe("Dashboard", () => {
     expect(html).not.toContain("不必保持此頁開啟");
     expect(html).toContain("leaflet@1.9.4");
     expect(html).toContain("行政區約略位置");
+    expect(html).toContain('id="mapLegend"');
+    expect(html).toContain('id="mapLegendToggle"');
   });
 
   it("serves a responsive map-first live workspace with safe incremental JavaScript", async () => {
@@ -116,10 +118,28 @@ describe("Dashboard", () => {
     expect(css).toContain(".case-item.is-entering");
     expect(css).toContain(".case-marker-shell.is-new .case-marker");
     expect(css).toContain("@keyframes marker-pop-in");
-    expect(css).not.toContain("border-style:dashed");
+    expect(css).toContain("--status-dispatched:#2563eb");
+    expect(css).toContain("--status-arrived:#d97706");
+    expect(css).toContain("--status-transporting:#ea580c");
+    expect(css).toContain("--status-left:#7c3aed");
+    expect(css).toContain("--status-returning:#475569");
+    expect(css).toContain("--status-returned:#15803d");
+    expect(css).toContain("--status-unknown:#6b7280");
+    expect(css).toContain("border-style:dashed");
+    expect(css).toContain("@keyframes marker-halo");
     expect(css).not.toContain("status-pulse");
     expect(css).not.toContain("position-pulse");
-    expect(js).not.toContain('shell.classList.add("is-approximate")');
+    expect(js).toContain('shell.classList.add("is-approximate")');
+    expect(js).toContain("function caseIconKind(item)");
+    expect(js).toContain('return "medical"');
+    expect(js).toContain('return "vehicle"');
+    expect(js).toContain('return "fire"');
+    expect(js).toContain('return "rescue"');
+    expect(js).toContain('return "animal"');
+    expect(js).toContain('return "generic"');
+    expect(js).toContain("function popupContent(item)");
+    expect(js).toContain("makeStatusBadge(item)");
+    expect(js).toContain('byId("mapLegendToggle")');
     expect(js).not.toContain('shell.classList.add("status-pulse")');
     expect(js).not.toContain('shell.classList.add("position-pulse")');
     expect(js).not.toContain("innerHTML");
