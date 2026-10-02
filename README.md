@@ -49,7 +49,7 @@ flowchart LR
 模組責任：
 
 - `src/sources/`：22 縣市 registry、availability/coverage、deterministic scheduler、adapter registry 與 DTS family。
-- `transport=DIRECT|COLLECTOR` 表示來源可使用的目標 transport；只有 `COLLECTOR_ENABLED=true` 且明列於 `COLLECTOR_SOURCE_IDS`，該來源才停止 DIRECT Cron 並接受簽署 observation。未切換的 DTS 保留既有 direct 嘗試，health 標示 `WAITING_FOR_COLLECTOR`；這不是 direct-fetch 故障已修復。見 [`collector/README.md`](collector/README.md)。
+- `transport` 是目前實際 transport；`collectorEligible=true` 只表示未來允許人工切換。只有 `COLLECTOR_ENABLED=true` 且明列於 `COLLECTOR_SOURCE_IDS` 時，來源才停止 DIRECT Cron 並接受簽署 observation。未切換的 DTS 維持 DIRECT，health 顯示 `DIRECT_ACTIVE`；這不是 direct-fetch 故障已修復。見 [`collector/README.md`](collector/README.md)。
 - `src/crawler/`：有界下載、臺中 parser、source-aware 正規化、identity 與單來源 crawler orchestration。
 - `src/cases/`：observed events 與 D1 reconciliation；沒有 enforced workflow state machine。
 - `src/telegram/`：HTML-safe formatter、Bot API client、可恢復 lease、SEND/EDIT 與 bounded retry。

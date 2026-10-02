@@ -1,11 +1,12 @@
 import type { AppConfig } from "../config";
 import type { SourceDefinition } from "./types";
 
-// Registry transport describes a verified capability. This explicit runtime
-// allowlist is the cutover switch; until then the existing direct schedule is
-// preserved, even for a collector-capable source.
+// Capability metadata never changes the direct schedule. A source moves to
+// Collector only through the explicit runtime allowlist.
 export function activeTransport(config: AppConfig, source: SourceDefinition): "DIRECT" | "COLLECTOR" {
-  return config.collectorEnabled && config.collectorSourceIds.includes(source.id) ? "COLLECTOR" : "DIRECT";
+  return config.collectorEnabled && source.collectorEligible && config.collectorSourceIds.includes(source.id)
+    ? "COLLECTOR"
+    : "DIRECT";
 }
 
 export function isSourceScheduled(source: SourceDefinition, scheduledTime: Date): boolean {

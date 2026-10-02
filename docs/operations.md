@@ -2,9 +2,9 @@
 
 本文件描述 staging／production 維運流程。Repository 的一般測試與 CI 不會建立或變更任何 remote Cloudflare 或 Telegram 資源；所有遠端 migration、secret 與 deployment 都必須由維運者明確執行。
 
-2026-10-02 Collector 準備架構詳見 [`../collector/README.md`](../collector/README.md)。七個 DTS 是 COLLECTOR candidate，但直到 `COLLECTOR_ENABLED=true` 且逐一加入 `COLLECTOR_SOURCE_IDS`，新程式仍保留原有 DIRECT 排程。這只是維持既有行為，並未修復 Worker 對 DTS 的抓取失敗。production 尚未部署這版，也未接通 Pi。
+2026-10-02 Collector 準備架構詳見 [`../collector/README.md`](../collector/README.md)。七個 DTS 維持 DIRECT、標記為 Collector eligible；只有 `COLLECTOR_ENABLED=true` 且逐一加入 `COLLECTOR_SOURCE_IDS` 才會切換。這只是維持既有行為，並未修復 Worker 對 DTS 的抓取失敗。production 尚未部署這版，也未接通 Pi。
 
-0009／0010 套用後的本機／未來 staging 可用 `collector_observations`（`source_id/status/fetched_at/received_at/parser_version/row_count/error_type`）、`collector_status`（heartbeat/fetch failure）、`collector_rejection_metrics` 與 `crawler_runs` 做只讀品質統計；`/health` 的 ingestion scope 顯示目標／實際 transport、`WAITING_FOR_COLLECTOR` 與最近 collector seen。完整 HTML 不落 D1。安全拒絕計數每個**已知** collector 只有一個 aggregate row；未知 ID 不建立 D1 row，也不保存 signature、nonce、payload 或 secret。遭人偽造已知 ID 時仍可能造成計數寫入放大，正式啟用前應加 Cloudflare 邊緣 rate limiting 並監測 D1 writes，不得把這些計數當成完整攻擊審計。
+0009／0010 套用後的本機／未來 staging 可用 `collector_observations`（`source_id/status/fetched_at/received_at/parser_version/row_count/error_type`）、`collector_status`（heartbeat/fetch failure）、`collector_rejection_metrics` 與 `crawler_runs` 做只讀品質統計；`/health` 的 ingestion scope 顯示實際 transport、`DIRECT_ACTIVE` 或 Collector 狀態與最近 collector seen。完整 HTML 不落 D1。安全拒絕計數每個**已知** collector 只有一個 aggregate row；未知 ID 不建立 D1 row，也不保存 signature、nonce、payload 或 secret。遭人偽造已知 ID 時仍可能造成計數寫入放大，正式啟用前應加 Cloudflare 邊緣 rate limiting 並監測 D1 writes，不得把這些計數當成完整攻擊審計。
 
 可信任操作者可對指定的 local／staging D1 執行只讀查詢：`SELECT collector_id, last_rejection_at, last_reason, signature_failure_count, replay_rejected_count, timestamp_rejected_count, source_unauthorized_count, body_hash_failure_count, oversized_payload_count, invalid_protocol_count, invalid_observation_count FROM collector_rejection_metrics`。不要在 public API／Dashboard 暴露此表。Staging 與停機／重送／回退演練見 [`collector-staging.md`](collector-staging.md)。
 

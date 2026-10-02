@@ -116,7 +116,7 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
   if (!config.ingestSourceIds.includes(payload.source_id)) return reject("SOURCE_NOT_INGEST_ENABLED", 403, "source_unauthorized");
   if (!config.collectorSourceIds.includes(payload.source_id)) return reject("SOURCE_NOT_COLLECTOR_ENABLED", 403, "source_unauthorized");
   const source = sourceDefinition(payload.source_id);
-  if (source.transport !== "COLLECTOR") return reject("WRONG_TRANSPORT", 403, "source_unauthorized");
+  if (!source.collectorEligible) return reject("WRONG_TRANSPORT", 403, "source_unauthorized");
   // Incremental TTL cleanup avoids a table scan or an unbounded delete per request.
   await env.DB.prepare(`DELETE FROM collector_nonces WHERE rowid IN (
     SELECT rowid FROM collector_nonces WHERE expires_at < ? LIMIT 50

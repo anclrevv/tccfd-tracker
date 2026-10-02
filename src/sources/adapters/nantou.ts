@@ -9,6 +9,11 @@ const HEADERS = ["受理案件時間", "案類", "案別", "發生地點", "派�
 const CELL_LABELS = ["受理案件", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"] as const;
 const EMPTY_MARKER = "目前無案件資料"; // Synthetic fixture; official empty rendering is not verified.
 
+/** No official zero-case response has been observed yet. */
+export function isVerifiedNantouEmpty(_html: string): boolean {
+  return false;
+}
+
 function text(html: string): string {
   return normalizeWhitespace(html.replace(/<[^>]*>/gu, " ").replace(/&(#(?:x[0-9a-f]+|\d+)|amp|lt|gt|quot|nbsp|apos);/giu,
     (entity, value: string) => {
@@ -65,6 +70,11 @@ async function fetchNantou(source: SourceDefinition): Promise<SourceFetchResult>
     crawlTimeoutMs: source.crawl.timeoutMs, crawlMaxHtmlBytes: source.crawl.maxResponseBytes,
   });
   const parsed = parseNantouHtml(html);
+  // The fixture marker is deliberately synthetic. Until the official empty
+  // contract is observed, a zero-row response must not advance reconciliation.
+  if (parsed.validEmpty && !isVerifiedNantouEmpty(html)) {
+    throw new ParserStructureError("Nantou zero-row listing has no verified official empty contract");
+  }
   return { observations: parsed.observations, pageCount: 1, sourcePageCount: 1, listingComplete: true,
     httpStatus: response.status, sourceLastModifiedRaw: null,
     responseLastModified: response.headers.get("last-modified"), contentType: response.headers.get("content-type"),

@@ -102,11 +102,12 @@ describe("multi-source architecture", () => {
     expect(first[1]).not.toBe(second[1]);
   });
 
-  it("preserves direct scheduling until each collector source is explicitly cut over", () => {
+  it("keeps collector-eligible DTS sources on direct transport until explicit cutover", () => {
     const base = getConfig(env);
     const ids = ["taichung-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "yunlin-fire", "tainan-fire", "kaohsiung-fire", "yilan-fire"];
     const sources = ids.map((id) => sourceDefinition(id));
     const config = { ...base, sources, ingestSources: sources, ingestSourceIds: ids, maxSourcesPerInvocation: 3 };
+    expect(sourceDefinition("tainan-fire")).toMatchObject({ transport: "DIRECT", collectorEligible: true });
     expect(activeTransport(config, sourceDefinition("tainan-fire"))).toBe("DIRECT");
     const observed = new Set<string>();
     for (let minute = 0; minute < 5; minute += 1) {
@@ -137,6 +138,7 @@ describe("multi-source architecture", () => {
     expect(() => getConfig({ ...base, COLLECTOR_SOURCE_IDS: "tainan-fier" })).toThrow("not registered");
     expect(() => getConfig({ ...base, COLLECTOR_ENABLED: "false", COLLECTOR_SOURCE_IDS: "tainan-fire" }))
       .toThrow("requires COLLECTOR_ENABLED=true");
+    expect(() => getConfig({ ...base, COLLECTOR_SOURCE_IDS: "taichung-fire" })).toThrow("not collector-capable");
   });
 
   it("reports aggregate and per-source health without hiding a healthy source", async () => {

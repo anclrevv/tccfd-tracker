@@ -38,7 +38,7 @@ Production Shadow rollout 的設定為：
 "TELEGRAM_ENABLED": "false"
 ```
 
-**Collector 準備版安全語意（2026-10-02）：**七個 DTS registry 來源是 `transport=COLLECTOR` 候選，但只有 `COLLECTOR_ENABLED=true` 且 source 明列在 `COLLECTOR_SOURCE_IDS` 時才切換。兩者未開啟時保留既有 DIRECT Cron 行為；這不表示已修復 DTS 的 Worker direct-fetch 失敗。`/health` 另顯示候選來源 `state=WAITING_FOR_COLLECTOR`、`active_transport=DIRECT`。來源切換必須逐一進行，不能只把 endpoint 打開就一次切七個。此版本仍不得在本輪部署 production。
+**Collector 準備版安全語意（2026-10-02）：**七個 DTS registry 來源維持 `transport=DIRECT`，僅標記 `collectorEligible=true`。只有 `COLLECTOR_ENABLED=true` 且 source 明列在 `COLLECTOR_SOURCE_IDS` 時才切換。兩者未開啟時保留既有 DIRECT Cron 行為；這不表示已修復 DTS 的 Worker direct-fetch 失敗。`/health` 顯示 `state=DIRECT_ACTIVE`、`collector_eligible=true`。來源切換必須逐一進行，不能只把 endpoint 打開就一次切七個。
 
 Collector 上線程序另見 [`collector-staging.md`](collector-staging.md)：專用 staging Worker/D1、0009/0010、Pi dry-run、TNN 單來源 canary、雙密鑰輪替、停機與回退驗證。`COLLECTOR_SOURCE_IDS` 是唯一切換清單；`transport=COLLECTOR` 不會自動切換，也不提供失敗後自動 fallback。Production 必須先備份並套用 additive migrations，部署程式時仍關閉 collector，最後逐來源切換，所有 DTS 保持 SHADOW 且 Telegram 停用。
 

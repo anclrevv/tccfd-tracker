@@ -9,7 +9,7 @@
   "preview_urls": false,
   "vars": {
     "ENVIRONMENT": "production",
-    "INGEST_SOURCE_IDS": "taichung-fire,keelung-fire,hsinchu-city-fire,miaoli-fire,yunlin-fire,tainan-fire,kaohsiung-fire,yilan-fire",
+    "INGEST_SOURCE_IDS": "taichung-fire,keelung-fire,hsinchu-city-fire,miaoli-fire,nantou-fire,yunlin-fire,tainan-fire,kaohsiung-fire,yilan-fire",
     "PUBLIC_SOURCE_IDS": "taichung-fire",
     "MAX_SOURCES_PER_INVOCATION": "3",
     "CRAWL_MAX_PAGES": "5",

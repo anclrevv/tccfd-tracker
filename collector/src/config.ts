@@ -16,7 +16,7 @@ export interface CollectorConfig {
 export function collectorSource(sourceId: string) {
   if (!COLLECTOR_IDS.has(sourceId)) throw new Error(`Source is not collector-allowlisted: ${sourceId}`);
   const source = sourceDefinition(sourceId);
-  if (source.transport !== "COLLECTOR" || !source.enabled || new URL(source.sourceUrl).protocol !== "https:") {
+  if (!source.collectorEligible || !source.enabled || new URL(source.sourceUrl).protocol !== "https:") {
     throw new Error(`Source is not collector-ready: ${sourceId}`);
   }
   return source;

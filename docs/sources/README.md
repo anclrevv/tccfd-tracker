@@ -2,7 +2,7 @@
 
 最後驗證：2026-10-01。此清單描述「公開逐案資料能否安全接入」，不是各縣市消防服務完整度。`enabled` 是 registry adapter 能力；實際部署另由 `INGEST_SOURCE_IDS`（抓取／shadow）與 `PUBLIC_SOURCE_IDS`（公開）控制。Stage A 只有臺中 public；Shadow rollout 可讓已驗證 DTS source 先 ingest 而不公開。
 
-2026-10-02 **未部署的 Collector 準備版**：七個 DTS registry 來源標記為 `transport=COLLECTOR` 候選；未設定 `COLLECTOR_ENABLED=true` 且逐一加入 `COLLECTOR_SOURCE_IDS` 時，scheduler 保留既有 DIRECT 嘗試。這不表示 Worker→DTS 連線問題已解決。下表 `registry enabled=是` 只表示有 adapter，不能據此宣稱 collector 已上線；production 切換前仍需 0009/0010、staging 與逐來源 gate。
+2026-10-02 **未部署的 Collector 準備版**：七個 DTS registry 來源維持 `transport=DIRECT`、標記 `collectorEligible=true`；只有設定 `COLLECTOR_ENABLED=true` 並逐一加入 `COLLECTOR_SOURCE_IDS` 才會明確切換。這不表示 Worker→DTS 連線問題已解決。下表 `registry enabled=是` 只表示有 adapter，不能據此宣稱 collector 已上線；production 切換前仍需 0009/0010、staging 與逐來源 gate。
 
 | source id | 縣市 | availability | coverage（火災／救護／救援） | adapter | parser | registry enabled | 實際部署 |
 |---|---|---|---|---|---|---:|---:|

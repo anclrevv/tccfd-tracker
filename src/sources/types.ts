@@ -16,6 +16,8 @@ export interface SourceDefinition {
   availability: SourceAvailability;
   coverage: { fire: CoverageValue; ems: CoverageValue; rescue: CoverageValue };
   adapterId: string;
+  /** Future Collector cutover is allowed, but is never implicit. */
+  collectorEligible: boolean;
   transport: SourceTransport;
   timeZone: "Asia/Taipei";
   lastVerified: string | null;

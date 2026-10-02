@@ -121,7 +121,7 @@ export function getConfig(env: RuntimeConfigEnv): AppConfig {
   for (const id of collectorSourceIds) {
     const source = sourceDefinition(id);
     if (!ingestIdSet.has(id)) throw new Error(`Collector source is not ingest-enabled: ${id}`);
-    if (source.transport !== "COLLECTOR") throw new Error(`Source is not collector-capable: ${id}`);
+    if (!source.collectorEligible) throw new Error(`Source is not collector-capable: ${id}`);
   }
   const telegramUpdateMode = enumSetting(
     "TELEGRAM_UPDATE_MODE",

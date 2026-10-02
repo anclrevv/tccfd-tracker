@@ -22,12 +22,12 @@ const RUN_COLUMNS = `id, started_at, finished_at, success, row_count, ems_count,
   page_count, source_page_count, listing_complete, source_last_modified_at,
   parser_version, adapter_id, error_message, outcome, skipped_reason, error_type, duration_ms`;
 
-async function sourceSnapshot(db: D1Database, source: SourceDefinition): Promise<SourceSnapshot> {
+async function sourceSnapshot(db: D1Database, source: SourceDefinition, config: AppConfig): Promise<SourceSnapshot> {
   const [latest, latestOperational, latestSuccessful, collector] = await Promise.all([
     db.prepare(`SELECT ${RUN_COLUMNS} FROM crawler_runs WHERE source_id = ? ORDER BY id DESC LIMIT 1`).bind(source.id).first<CrawlerRunRow>(),
     db.prepare(`SELECT ${RUN_COLUMNS} FROM crawler_runs WHERE source_id = ? AND outcome != 'SKIPPED' ORDER BY id DESC LIMIT 1`).bind(source.id).first<CrawlerRunRow>(),
     db.prepare(`SELECT ${RUN_COLUMNS} FROM crawler_runs WHERE source_id = ? AND success = 1 ORDER BY id DESC LIMIT 1`).bind(source.id).first<CrawlerRunRow>(),
-    source.transport === "COLLECTOR"
+    activeTransport(config, source) === "COLLECTOR"
       ? db.prepare(`SELECT collector_id, last_seen_at, last_kind FROM collector_status WHERE source_id = ? ORDER BY last_seen_at DESC LIMIT 1`)
         .bind(source.id).first<CollectorStatusRow>()
       : Promise.resolve(null),
@@ -75,10 +75,11 @@ function sourceHealth(source: SourceDefinition, snapshot: SourceSnapshot, config
     status: reasons.length === 0 ? "healthy" : "degraded",
     reasons,
     cadence_minutes: source.crawl.intervalMinutes,
-    transport: source.transport,
+    transport,
+    collector_eligible: source.collectorEligible,
     active_transport: transport,
     collector_enabled: transport === "COLLECTOR",
-    state: source.transport === "COLLECTOR" && transport === "DIRECT" ? "WAITING_FOR_COLLECTOR" : "ACTIVE",
+    state: transport === "COLLECTOR" ? "ACTIVE" : "DIRECT_ACTIVE",
     lastCollectorSeenAt: snapshot.collector?.last_seen_at ?? null,
     freshness_threshold_minutes: freshnessMinutes,
     lastSuccessfulFetch: successTime,
@@ -95,7 +96,7 @@ type SourceHealth = ReturnType<typeof sourceHealth>;
 
 export async function health(db: D1Database, config: AppConfig, now = new Date()): Promise<Response> {
   const [snapshots, counts] = await Promise.all([
-    Promise.all(config.sources.map(async (source) => [source, await sourceSnapshot(db, source)] as const)),
+    Promise.all(config.sources.map(async (source) => [source, await sourceSnapshot(db, source, config)] as const)),
     globalCounts(db),
   ]);
   const ingestionSources = Object.fromEntries(snapshots.map(([source, snapshot]) => [source.id, sourceHealth(source, snapshot, config, now)]));
@@ -136,7 +137,7 @@ export async function health(db: D1Database, config: AppConfig, now = new Date()
 
 export async function systemStatus(db: D1Database, config: AppConfig): Promise<Response> {
   const [snapshots, counts] = await Promise.all([
-    Promise.all(config.publicSources.map(async (source) => [source.id, await sourceSnapshot(db, source)] as const)),
+    Promise.all(config.publicSources.map(async (source) => [source.id, await sourceSnapshot(db, source, config)] as const)),
     globalCounts(db),
   ]);
   return jsonResponse({ data: { sources: Object.fromEntries(snapshots), ...counts }, meta: API_ATTRIBUTION });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseNantouHtml } from "../src/sources/adapters/nantou";
+import { isVerifiedNantouEmpty, parseNantouHtml } from "../src/sources/adapters/nantou";
 import { normalizeObservation } from "../src/crawler/normalize";
 import { generateCaseIdentity } from "../src/crawler/identity";
 import { sourceDefinition } from "../src/sources/registry";
@@ -37,5 +37,6 @@ describe("Nantou six-column adapter prototype", () => {
   });
   it("accepts only the explicitly marked synthetic empty fixture", () => {
     expect(parseNantouHtml(empty)).toMatchObject({ observations: [], validEmpty: true });
+    expect(isVerifiedNantouEmpty(empty)).toBe(false);
   });
 });
