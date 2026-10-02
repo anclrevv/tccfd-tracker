@@ -32,8 +32,8 @@ const expectedIngest = [
 if (vars.INGEST_SOURCE_IDS !== expectedIngest) {
   fail(`INGEST_SOURCE_IDS must be exactly the reviewed Stage A shadow allowlist: ${expectedIngest}`);
 }
-if (vars.PUBLIC_SOURCE_IDS !== "taichung-fire") {
-  fail("PUBLIC_SOURCE_IDS must remain taichung-fire during shadow rollout");
+if (vars.PUBLIC_SOURCE_IDS !== "taichung-fire,nantou-fire") {
+  fail("PUBLIC_SOURCE_IDS must be the reviewed Taichung and Nantou public allowlist");
 }
 if (!/^\d+$/u.test(vars.MAX_SOURCES_PER_INVOCATION ?? "") || Number(vars.MAX_SOURCES_PER_INVOCATION) > 3) {
   fail("MAX_SOURCES_PER_INVOCATION must be a bounded integer no greater than 3");

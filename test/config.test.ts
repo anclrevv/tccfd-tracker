@@ -71,6 +71,16 @@ describe("configuration", () => {
     expect(config.publicSourceIds).toEqual(["taichung-fire"]);
   });
 
+  it("accepts Nantou as an explicit public subset without exposing other ingest sources", () => {
+    const config = getConfig({
+      ...env,
+      INGEST_SOURCE_IDS: "taichung-fire,nantou-fire,changhua-fire",
+      PUBLIC_SOURCE_IDS: "taichung-fire,nantou-fire",
+    } as unknown as Env);
+    expect(config.publicSourceIds).toEqual(["taichung-fire", "nantou-fire"]);
+    expect(config.ingestSourceIds).toContain("changhua-fire");
+  });
+
   it("takes source URLs only from the server-side registry", () => {
     const config = getConfig({ ...env, SOURCE_URL: "https://example.com/cases" } as unknown as Env);
     expect(config.sources[0]?.sourceUrl).toContain("fire.taichung.gov.tw");
