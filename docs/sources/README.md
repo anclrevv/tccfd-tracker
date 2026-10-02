@@ -14,7 +14,7 @@
 | `hsinchu-county-fire` | 新竹縣 | unavailable | 否／否／否 | none | — | 否 | 否 |
 | `miaoli-fire` | 苗栗縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `taichung-fire` | 臺中市 | available | 是／是／未知 | `taichung-list` | `taichung-list@1.3.0` | 是 | **是** |
-| `changhua-fire` | 彰化縣 | available | 是／是／未知 | `changhua-list` prototype | `changhua-list@0.1.0` | 否 | 否 |
+| `changhua-fire` | 彰化縣 | available | 是／是／未知 | `changhua-list`（Shadow canary ready；仍 disabled） | `changhua-list@0.1.0` | 否 | 否 |
 | `nantou-fire` | 南投縣 | available | 是／是／未知 | `nantou-html` prototype | `nantou-main-table@0.1.0`；真實空頁待驗證 | 否 | 否 |
 | `yunlin-fire` | 雲林縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `chiayi-city-fire` | 嘉義市 | limited | 是／否／未知 | 待完成 HTML | — | 否 | 否 |

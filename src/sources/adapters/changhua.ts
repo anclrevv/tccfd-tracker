@@ -8,6 +8,11 @@ export const CHANGHUA_PARSER_VERSION = "changhua-list@0.1.0";
 export const CHANGHUA_HEADERS = ["序號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"] as const;
 const EMPTY_MARKERS = ["目前無案件資料", "目前無案件", "查無資料"];
 
+/** No official zero-case response has been observed yet. */
+export function isVerifiedChanghuaEmpty(_html: string): boolean {
+  return false;
+}
+
 function decodeEntities(value: string): string {
   return value.replace(/&(#(?:x[0-9a-f]+|\d+)|amp|lt|gt|quot|nbsp|apos);/giu, (entity, body: string) => {
     if (body.startsWith("#")) {
@@ -52,7 +57,7 @@ export function parseChanghuaHtml(html: string): { observations: RawCaseObservat
   const validEmpty = observations.length === 0 && EMPTY_MARKERS.some((marker) => cellText(list).includes(marker));
   if (observations.length === 0 && !validEmpty) throw new ParserStructureError("Changhua zero rows without a verified empty marker");
   // The live page showed no case-list pagination. Fail closed if it appears.
-  if (/<(?:a|button)\b[^>]*(?:class=["'][^"']*(?:pagination|page_next|next_page)|href=["'][^"']*RealInfo\/index\.aspx\?Parser=99,3,29,)/iu.test(list)) {
+  if (/<(?:a|button|nav)\b[^>]*(?:class=["'][^"']*(?:pagination|page_next|next_page)|href=["'][^"']*(?:RealInfo\/index\.aspx)?\?[^"']*(?:Parser=99(?:%2C|,)3(?:%2C|,)29[^"']*(?:page|p=)|(?:page|p=)[^"']*Parser=99(?:%2C|,)3(?:%2C|,)29))/iu.test(html)) {
     throw new ParserStructureError("Changhua pagination requires separate verification");
   }
   return { observations, headers, validEmpty };
@@ -64,6 +69,11 @@ async function fetchChanghua(source: SourceDefinition): Promise<SourceFetchResul
     crawlTimeoutMs: source.crawl.timeoutMs, crawlMaxHtmlBytes: source.crawl.maxResponseBytes,
   });
   const parsed = parseChanghuaHtml(html);
+  // The fixture markers are deliberately synthetic. Until the official empty
+  // contract is observed, a zero-row response must not advance reconciliation.
+  if (parsed.validEmpty && !isVerifiedChanghuaEmpty(html)) {
+    throw new ParserStructureError("Changhua zero-row listing has no verified official empty contract");
+  }
   return {
     observations: parsed.observations, pageCount: 1, sourcePageCount: 1, listingComplete: true,
     httpStatus: response.status, sourceLastModifiedRaw: null,

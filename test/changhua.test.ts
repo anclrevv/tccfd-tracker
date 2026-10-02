@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { parseChanghuaHtml } from "../src/sources/adapters/changhua";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { changhuaAdapter, isVerifiedChanghuaEmpty, parseChanghuaHtml } from "../src/sources/adapters/changhua";
 import { normalizeObservation } from "../src/crawler/normalize";
 import { generateCaseIdentity } from "../src/crawler/identity";
 import { sourceDefinition } from "../src/sources/registry";
@@ -9,6 +9,7 @@ import invalid from "./fixtures/sources/changhua/schema-mismatch.html?raw";
 import unknown from "./fixtures/sources/changhua/unknown-status.html?raw";
 
 const source = sourceDefinition("changhua-fire");
+afterEach(() => vi.unstubAllGlobals());
 describe("Changhua adapter prototype", () => {
   it("parses guarded seven-column rows and normalizes statuses/units", () => {
     const parsed = parseChanghuaHtml(normal);
@@ -26,11 +27,21 @@ describe("Changhua adapter prototype", () => {
   });
   it("recognizes a synthetic explicit empty marker but rejects an unmarked empty page", () => {
     expect(parseChanghuaHtml(empty).validEmpty).toBe(true);
+    expect(isVerifiedChanghuaEmpty(empty)).toBe(false);
     expect(() => parseChanghuaHtml(empty.replace("目前無案件資料", ""))).toThrow();
+  });
+  it("fails closed at runtime for the unverified synthetic empty contract", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(empty, {
+      status: 200,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    })));
+    await expect(changhuaAdapter.fetch(source)).rejects.toThrow("no verified official empty contract");
   });
   it("fails closed on schema mismatch and malformed rows", () => {
     expect(() => parseChanghuaHtml(invalid)).toThrow();
     expect(() => parseChanghuaHtml(normal.replace("派遣分隊</span>", "單位</span>"))).toThrow();
+    expect(() => parseChanghuaHtml(normal.replace("</body>",
+      '<nav class="pagination"><a href="?Parser=99,3,29&page=2">2</a></nav></body>'))).toThrow();
   });
   it("preserves unknown statuses", () => {
     const raw = parseChanghuaHtml(unknown).observations[0]!;
