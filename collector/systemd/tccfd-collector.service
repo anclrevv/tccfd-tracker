@@ -2,8 +2,10 @@
 Description=TCFD external source collector (one bounded cycle)
 After=network-online.target
 Wants=network-online.target
-StartLimitIntervalSec=300
-StartLimitBurst=2
+# Permit the expected once-per-minute timer starts plus bounded on-failure
+# retries without tripping the service start limiter during normal operation.
+StartLimitIntervalSec=180
+StartLimitBurst=6
 
 [Service]
 Type=oneshot

@@ -25,9 +25,9 @@ dry-run 不需要 secret，不送 Worker；只輸出來源 ID、HTTP status、�
 
 不得 commit 真實 secret、把 Cloudflare API Token 放 Pi，或讓 Pi 直接連 D1。正式啟用需先本地 migration／mock integration、另建非正式環境驗證、單獨審核 `INGEST_SOURCE_IDS` 與 `COLLECTOR_ENABLED`，最後才另行授權 production migration/secret/deploy。
 
-一次 cycle 可用 `node collector/src/index.ts --run-once`。七來源依設定順序在 0、8、16、24、32、40、48 秒啟動，最多兩個同時 fetch，失敗互不阻塞；全部完成後若有失敗則非零結束。不補跑停機期間的分鐘。推薦 systemd timer + Type=oneshot service，而非長駐自建 loop；service 只在 failure 以 30 秒延遲做有限重啟，timer 不重疊啟動同一 unit。成功上傳 observation 後送 heartbeat；fetch 失敗只送 `FETCH_FAILURE` status，絕不送空 body 進 reconciliation。
+一次 cycle 可用 `node collector/src/index.ts --run-once`。七來源依設定順序在 0、8、16、24、32、40、48 秒啟動，最多兩個同時 fetch，失敗互不阻塞；全部完成後若有失敗則非零結束。不補跑停機期間的分鐘。推薦 systemd timer + Type=oneshot service，而非長駐自建 loop；service 只在 failure 以 30 秒延遲重啟，並以 180 秒最多 6 次啟動限制同時容納正常每分鐘 timer 與 bounded retry；timer 不重疊啟動同一 unit。成功上傳 observation 後送 heartbeat；fetch 失敗只送 `FETCH_FAILURE` status，絕不送空 body 進 reconciliation。
 
-`systemd/` 是範例；安裝前**必須**以實機的非特權 username、repository path、Node executable path 替換全部 `CHANGE_ME`，以 chmod 600 保護 EnvironmentFile。若 repository 位於 `/home`，需確認 `ProtectHome=true` 不阻擋讀取；建議安裝於受限的 `/opt` 目錄。操作命令概念：`systemctl daemon-reload`、`systemctl enable --now tccfd-collector.timer`、`systemctl status tccfd-collector.timer`、`journalctl -u tccfd-collector.service`；停止為 `systemctl disable --now tccfd-collector.timer`。本輪未在 Pi 安裝或啟動服務。
+`systemd/` 是範例；安裝前**必須**以實機的非特權 username、repository path、Node executable path 替換全部 `CHANGE_ME`，以 chmod 600 保護 EnvironmentFile。若 repository 位於 `/home`，需確認 `ProtectHome=true` 不阻擋讀取；建議安裝於受限的 `/opt` 目錄。操作命令概念：`systemctl daemon-reload`、`systemctl enable --now tccfd-collector.timer`、`systemctl status tccfd-collector.timer`、`journalctl -u tccfd-collector.service`；停止為 `systemctl disable --now tccfd-collector.timer`。
 
 ## Protocol safety
 
