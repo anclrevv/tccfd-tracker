@@ -32,8 +32,18 @@ const expectedIngest = [
 if (vars.INGEST_SOURCE_IDS !== expectedIngest) {
   fail(`INGEST_SOURCE_IDS must be exactly the reviewed Stage A shadow allowlist: ${expectedIngest}`);
 }
-if (vars.PUBLIC_SOURCE_IDS !== "taichung-fire,nantou-fire") {
-  fail("PUBLIC_SOURCE_IDS must be the reviewed Taichung and Nantou public allowlist");
+// Promotions are deliberately cumulative and ordered. This keeps the deployment
+// guard fail-closed while allowing a reviewed source to be made public without
+// weakening the production configuration check for arbitrary registry entries.
+const reviewedPublicPromotionOrder = [
+  "taichung-fire", "nantou-fire", "changhua-fire", "tainan-fire",
+  "kaohsiung-fire", "yilan-fire", "keelung-fire", "hsinchu-city-fire",
+  "miaoli-fire", "yunlin-fire",
+];
+const publicSourceIds = (vars.PUBLIC_SOURCE_IDS ?? "").split(",").map((source) => source.trim()).filter(Boolean);
+const expectedPublicPrefix = reviewedPublicPromotionOrder.slice(0, publicSourceIds.length);
+if (publicSourceIds.length < 2 || publicSourceIds.join(",") !== expectedPublicPrefix.join(",")) {
+  fail(`PUBLIC_SOURCE_IDS must be a reviewed cumulative promotion prefix: ${reviewedPublicPromotionOrder.join(",")}`);
 }
 if (!/^\d+$/u.test(vars.MAX_SOURCES_PER_INVOCATION ?? "") || Number(vars.MAX_SOURCES_PER_INVOCATION) > 3) {
   fail("MAX_SOURCES_PER_INVOCATION must be a bounded integer no greater than 3");
