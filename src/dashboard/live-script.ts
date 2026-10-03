@@ -225,7 +225,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const row = document.createElement("article"); row.className = "case-item"; row.dataset.caseId = item.id; row.setAttribute("role","listitem"); row.tabIndex = 0;
     const time = document.createElement("div"); time.className = "case-time"; time.append(document.createElement("strong"),document.createElement("span"));
     const summary = document.createElement("div"); summary.className = "case-summary"; const title = document.createElement("div"); title.className = "case-title";
-    const icon = document.createElement("span"); icon.className = "feed-case-icon"; icon.append(caseIcon(item)); title.append(icon,document.createElement("strong"),document.createElement("span"));
+    title.append(document.createElement("strong"),document.createElement("span"));
     const location = document.createElement("div"); location.className = "case-location"; summary.append(title,location);
     const units = document.createElement("div"); units.className = "case-units"; const status = document.createElement("div"); status.className = "case-status"; const actions = document.createElement("div"); actions.className = "case-actions";
     const detail = document.createElement("button"); detail.type = "button"; detail.className = "detail-button"; detail.textContent = "詳情"; detail.setAttribute("aria-label","查看案件詳情"); detail.addEventListener("click",(event) => { event.stopPropagation(); selectCase(item.id,{scroll:false,popup:true}); void openCaseDetails(item.id); }); actions.append(detail);
@@ -236,7 +236,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     row.setAttribute("aria-label",(item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + (item.raw_status || statusFor(item)[0]));
     row.classList.toggle("is-selected",state.selectedId === item.id); row.classList.toggle("is-hovered",state.hoveredId === item.id); row.classList.remove("is-entering","is-reappeared","is-status-changed","is-units-changed","is-leaving");
     const time = row.querySelector(".case-time"); time.querySelector("strong").textContent = acceptedTime(item); time.querySelector("span").textContent = relativeTime(item.accepted_at);
-    const title = row.querySelector(".case-title"); title.querySelector(".feed-case-icon").replaceChildren(caseIcon(item)); title.querySelector("strong").textContent = (item.district || "未提供") + " · " + (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別"); const tagSlot = title.querySelector("span:last-child"); tagSlot.replaceChildren();
+    const title = row.querySelector(".case-title"); title.querySelector("strong").textContent = (item.district || "未提供") + " · " + (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別"); const tagSlot = title.querySelector("span:last-child"); tagSlot.replaceChildren();
     if (!state.scopeSourceId && item.municipality) tagSlot.append(makeTag(item.municipality,"municipality-badge"));
     if (types.includes("CASE_CREATED")) { const badge = makeTag("NEW","new-badge"); tagSlot.append(badge); setTimeout(() => badge.remove(),4500); }
     if (types.includes("CASE_REAPPEARED")) tagSlot.append(makeTag("↺ 重新出現","motion-label"));

@@ -39,9 +39,9 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("進行中案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=17"');
+    expect(html).toContain('src="/dashboard.js?v=18"');
     expect(html).toContain('href="/analytics"');
-    expect(html).toContain('href="/dashboard.css?v=17"');
+    expect(html).toContain('href="/dashboard.css?v=18"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -147,6 +147,12 @@ describe("Dashboard", () => {
     expect(js).toContain('byId("mapLegendToggle")');
     expect(js).toContain('shell.classList.add("is-status-changed")');
     expect(js).toContain('shell.classList.add("is-position-updated")');
+    expect(js).not.toContain('className = "feed-case-icon"');
+    expect(css).toContain("Live feed readability pass");
+    expect(css).toContain(".case-time strong{font-size:.94rem");
+    expect(css).toContain(".case-title{gap:.42rem;font-size:.9rem");
+    expect(css).toContain(".case-location{font-size:.8rem");
+    expect(css).toContain(".case-units{font-size:.78rem");
     expect(js).not.toContain("innerHTML");
     expect(js).toContain("textContent");
   });
