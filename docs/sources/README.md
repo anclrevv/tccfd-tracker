@@ -9,7 +9,7 @@
 | `taipei-fire` | 臺北市 | available | 是／是／未知 | 待完成 `taipei-json` | — | 否 | 否 |
 | `new-taipei-fire` | 新北市 | unverified | 未知／未知／未知 | 待驗證地圖 API | — | 否 | 否 |
 | `keelung-fire` | 基隆市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
-| `taoyuan-fire` | 桃園市 | available | 是／是／未知 | 待完成 HTML | — | 否 | 否 |
+| `taoyuan-fire` | 桃園市 | available | 是／是／未知 | `taoyuan-html` fixture／live probe 完成；待 staging | `taoyuan-table-classic@0.1.0` | 否 | 否 |
 | `hsinchu-city-fire` | 新竹市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `hsinchu-county-fire` | 新竹縣 | unavailable | 否／否／否 | none | — | 否 | 否 |
 | `miaoli-fire` | 苗栗縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
@@ -17,8 +17,8 @@
 | `changhua-fire` | 彰化縣 | available | 是／是／未知 | `changhua-list`（Shadow canary ready；仍 disabled） | `changhua-list@0.1.0` | 否 | 否 |
 | `nantou-fire` | 南投縣 | available | 是／是／未知 | `nantou-html` prototype | `nantou-main-table@0.1.0`；真實空頁待驗證 | 否 | 否 |
 | `yunlin-fire` | 雲林縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
-| `chiayi-city-fire` | 嘉義市 | limited | 是／否／未知 | 待完成 HTML | — | 否 | 否 |
-| `chiayi-county-fire` | 嘉義縣 | unverified | 未知／未知／未知 | 待驗證 HTML | — | 否 | 否 |
+| `chiayi-city-fire` | 嘉義市 | limited | 是／否／未知 | `chiayi-city-html` fixture／official valid empty；待 staging active row | `chiayi-city-cases@0.1.0` | 否 | 否 |
+| `chiayi-county-fire` | 嘉義縣 | unverified | 未知／未知／未知 | `chiayi-county-html` fixture／live probe；空清單待驗證 | `chiayi-county-cases@0.1.0` | 否 | 否 |
 | `tainan-fire` | 臺南市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `kaohsiung-fire` | 高雄市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `pingtung-fire` | 屏東縣 | available | 是／是／未知 | `pingtung-html` prototype | `pingtung-news119@0.1.0` | 否 | 否 |

@@ -4,6 +4,8 @@ import { dtsAdapter } from "../families/dts";
 import { changhuaAdapter } from "./changhua";
 import { pingtungAdapter } from "./pingtung";
 import { nantouAdapter } from "./nantou";
+import { taoyuanAdapter } from "./taoyuan";
+import { chiayiCityAdapter, chiayiCountyAdapter } from "./chiayi";
 
 const ADAPTERS = new Map<string, SourceAdapter>([
   [taichungAdapter.id, taichungAdapter],
@@ -11,6 +13,9 @@ const ADAPTERS = new Map<string, SourceAdapter>([
   [changhuaAdapter.id, changhuaAdapter],
   [pingtungAdapter.id, pingtungAdapter],
   [nantouAdapter.id, nantouAdapter],
+  [taoyuanAdapter.id, taoyuanAdapter],
+  [chiayiCityAdapter.id, chiayiCityAdapter],
+  [chiayiCountyAdapter.id, chiayiCountyAdapter],
 ]);
 
 export function sourceAdapter(source: SourceDefinition): SourceAdapter {

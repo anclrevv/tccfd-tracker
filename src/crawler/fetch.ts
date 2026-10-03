@@ -22,6 +22,13 @@ export interface SourceFetchConfig {
   crawlMaxPages: number;
   crawlTimeoutMs: number;
   crawlMaxHtmlBytes: number;
+  /**
+   * Most official feeds are served as HTML. A small number of public
+   * endpoints deliberately return an HTML fragment as text/plain; adapters
+   * must opt in explicitly rather than weakening the global content-type
+   * guard.
+   */
+  allowedContentTypes?: readonly string[];
 }
 
 export interface FetchCaselistResult {
@@ -110,7 +117,8 @@ export async function fetchHtmlPage(
     if (!response) throw new SourceFetchError("Source fetch did not return a response");
     if (!response.ok) throw new SourceFetchError(`Source returned HTTP ${response.status}`, response.status, "HTTP");
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
-    if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
+    const allowedContentTypes = config.allowedContentTypes ?? ["text/html", "application/xhtml+xml"];
+    if (!allowedContentTypes.some((expected) => contentType.includes(expected))) {
       throw new SourceFetchError(
         `Unexpected source content type: ${contentType || "missing"}`,
         response.status,
