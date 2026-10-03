@@ -1,4 +1,4 @@
-const DASHBOARD_ASSET_VERSION = "16";
+const DASHBOARD_ASSET_VERSION = "17";
 const HISTORY_ASSET_VERSION = "4";
 const ANALYTICS_ASSET_VERSION = "2";
 
@@ -43,13 +43,23 @@ export const DASHBOARD_HTML = `<!doctype html>
   <a class="skip-link" href="#caseFeed">跳到即時案件</a>
   ${header(true)}
   <main>
-    <section class="live-intro" aria-labelledby="heroTitle">
-      <div><p class="section-kicker">TAIWAN FIRE &amp; EMS LIVE OBSERVATORY</p><h1 id="heroTitle">全台消防救護即時資訊觀測站</h1>
-        <p class="hero-copy">彙整各縣市目前公開可取得的消防／救護即時案件；地圖顯示案件所在區域，Live Feed 呈現來源列表中的變化。</p>
-        <label class="scope-selector">資料範圍<select id="scopeSelector"><option value="">全台公開來源</option></select></label></div>
-      <div class="refresh-block">
+    <section class="live-intro operations-header" aria-labelledby="heroTitle">
+      <div class="operations-title"><p class="section-kicker">TAIWAN FIRE &amp; EMS LIVE OBSERVATORY</p><h1 id="heroTitle">全台消防救護即時資訊觀測站</h1>
+        <p class="hero-copy">彙整各縣市目前公開可取得的消防／救護即時案件，持續呈現位置與來源列表變化。</p></div>
+      <div class="operations-controls">
+        <div class="scope-navigation">
+          <select id="scopeSelector" class="sr-only" tabindex="-1" aria-hidden="true"><option value="">全台公開來源</option></select>
+          <button id="scopeButton" class="scope-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="scopePopover"><span class="scope-button-icon" aria-hidden="true">◎</span><span><strong id="scopeButtonLabel">全台公開來源</strong><small id="scopeButtonCount">讀取即時案件…</small></span><span class="scope-button-chevron" aria-hidden="true">⌄</span></button>
+          <div id="scopeBackdrop" class="sheet-backdrop" hidden></div>
+          <section id="scopePopover" class="scope-popover" role="dialog" aria-modal="false" aria-labelledby="scopeMenuTitle" hidden>
+            <div class="scope-popover-header"><div><p class="section-kicker">DATA SCOPE</p><h2 id="scopeMenuTitle">選擇資料範圍</h2></div><button id="scopeClose" class="dialog-close" type="button" aria-label="關閉資料範圍選單">×</button></div>
+            <label class="scope-search"><span class="sr-only">搜尋縣市</span><input id="scopeSearch" type="search" placeholder="搜尋縣市"></label>
+            <div id="scopeOptions" class="scope-options" role="listbox" aria-label="公開資料來源"></div>
+          </section>
+        </div>
+        <span class="operations-live"><span class="live-dot" aria-hidden="true"></span><strong>LIVE</strong><span id="operationsLastUpdated">準備同步</span></span>
         <button id="refreshButton" class="button button-secondary refresh-button" type="button" aria-busy="false"><span class="refresh-icon" aria-hidden="true">↻</span><span id="refreshButtonLabel">立即同步</span></button>
-        <p id="lastUpdated">準備自動同步</p>
+        <p id="lastUpdated" class="sr-only">準備自動同步</p>
         <span id="refreshFeedback" class="sr-only" aria-live="polite" aria-atomic="true"></span>
       </div>
     </section>
@@ -64,29 +74,31 @@ export const DASHBOARD_HTML = `<!doctype html>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
     <section class="live-workspace" aria-label="即時地圖與案件">
       <article class="map-panel" aria-labelledby="mapTitle">
-        <div class="panel-heading"><div><p class="section-kicker">LIVE MAP</p><h2 id="mapTitle">進行中案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 標記</span><span id="precisionBadge" class="precision-badge">ROAD</span></div></div>
+        <div class="panel-heading compact-panel-heading"><div><h2 id="mapTitle"><span>LIVE MAP</span> · 進行中案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 已定位</span><span id="mapActivity" class="live-activity-pill"><i aria-hidden="true"></i><span>LIVE</span></span></div></div>
         <div class="map-stage"><div id="caseMap" class="case-map" role="region" aria-label="進行中案件互動地圖"></div>
+          <aside id="mapEventHud" class="map-event-hud is-idle" aria-label="即時地圖動態" aria-live="polite"><div class="map-event-hud-title"><span class="live-dot" aria-hidden="true"></span><strong>LIVE</strong></div><div id="mapEventList" class="map-event-list"></div></aside>
           <div id="mapEmpty" class="map-empty map-overlay" aria-live="polite"><span aria-hidden="true">⌖</span><strong>正在載入背景定位結果</strong><p>地址定位由背景排程預先處理。</p></div>
           <div id="mapWarning" class="map-warning" role="status" hidden>地圖底圖暫時無法載入，案件標記仍可使用。</div>
           <aside id="mapLegend" class="map-legend" aria-label="地圖圖例"><button id="mapLegendToggle" type="button" aria-expanded="false">ⓘ 圖例</button><div class="map-legend-content"><strong>圖例</strong><span>顏色＝案件狀態</span><div class="map-legend-statuses"><span class="status-dispatched">藍 已出動</span><span class="status-arrived">琥珀 已到達</span><span class="status-transporting">橘 送醫中</span><span class="status-left">紫 已離院</span><span class="status-returning">灰藍 返隊中</span><span class="status-returned">綠 已返隊</span><span class="status-unknown">灰 未知</span></div><p><i class="legend-border legend-border-solid" aria-hidden="true"></i>實線框＝道路／較精確定位</p><p><i class="legend-border legend-border-dashed" aria-hidden="true"></i>虛線框＝行政區約略定位</p><small>圖示代表案件種類</small></div></aside></div>
-        <p class="map-note">地址定位為最佳努力結果，並非消防局提供的經緯度；道路無法定位時會改用行政區約略位置，詳細精度會顯示於案件標記資訊。地圖與定位資料：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>、Nominatim。</p>
+        <details class="map-note"><summary>ⓘ 定位說明</summary><p>地址定位為最佳努力結果，並非消防局提供的經緯度；道路無法定位時會改用行政區約略位置。地圖與定位資料：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>、Nominatim。</p></details>
       </article>
 
       <article class="case-panel live-feed-panel">
-        <div class="panel-heading live-feed-heading">
-          <div><p class="section-kicker">LIVE FEED</p><h2>即時案件</h2><p>目前仍出現在消防局即時災情列表中的案件</p></div>
+        <div class="panel-heading compact-panel-heading live-feed-heading">
+          <div><h2>LIVE FEED · 即時案件</h2><p>目前仍出現在消防局即時災情列表中的案件</p></div>
           <span id="caseCount" class="count-pill">0 筆</span>
         </div>
         <div id="quickFilters" class="quick-filters" aria-label="快速狀態篩選"></div>
         <form id="filterForm" class="case-filter-bar" aria-label="案件篩選">
           <label class="search-field"><span class="sr-only">搜尋案件</span><input id="keywordFilter" type="search" placeholder="搜尋案類、案別、地點或分隊"></label>
-          <details id="advancedFilters" class="advanced-filters"><summary>進階篩選</summary><div class="advanced-filter-grid">
+          <details id="advancedFilters" class="advanced-filters"><summary aria-controls="advancedFilterPanel">進階篩選</summary><div id="filterBackdrop" class="sheet-backdrop" hidden></div><div id="advancedFilterPanel" class="advanced-filter-grid" role="dialog" aria-label="進階案件篩選">
+            <div class="filter-sheet-header"><strong>進階案件篩選</strong><button id="closeFilters" class="dialog-close" type="button" aria-label="關閉進階篩選">×</button></div>
             <label>案類<select id="classFilter"><option value="">全部案類</option></select></label>
             <label>行政區<select id="districtFilter"><option value="">全部行政區</option></select></label>
             <label>案別<select id="typeFilter"><option value="">全部案別</option></select></label>
             <label>分隊<select id="unitFilter"><option value="">全部分隊</option></select></label>
             <label>狀態<select id="statusFilter"><option value="">全部狀態</option><option value="DISPATCHED">已出動</option><option value="ARRIVED_SCENE">已到達</option><option value="TRANSPORTING">送醫中</option><option value="LEFT_HOSPITAL">已離院</option><option value="RETURNING">返隊中</option><option value="RETURNED">已返隊</option><option value="UNKNOWN">未知狀態</option></select></label>
-            <button id="resetButton" class="button button-quiet" type="button">清除條件</button>
+            <div class="filter-sheet-actions"><button id="resetButton" class="button button-quiet" type="button">清除條件</button><button id="applyFilters" class="button button-primary" type="button">套用</button></div>
           </div></details>
         </form>
         <div class="feed-column-labels" aria-hidden="true"><span>受理</span><span>案類／案件／地點</span><span>派遣</span><span>狀態</span></div>
@@ -99,9 +111,9 @@ export const DASHBOARD_HTML = `<!doctype html>
       </article>
     </section>
 
-    <section class="analytics-grid" aria-label="今日案件分布">
-      <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">DISTRICT</p><h2>今日行政區分布</h2></div></div><div id="districtChart" class="bar-list"></div></article>
-      <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">CASE CLASS</p><h2>今日案類分布</h2></div></div><div id="classChart" class="bar-list"></div></article>
+    <section class="analytics-grid live-insights" aria-label="即時觀測資訊">
+      <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">GEOGRAPHY</p><h2 id="geographyTitle">即時各縣市分布</h2></div><button id="clearGeography" class="button button-quiet" type="button" hidden>清除</button></div><div id="geographyChart" class="bar-list interactive-bars"></div></article>
+      <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">LIVE ACTIVITY</p><h2>本頁最近 60 分鐘</h2></div><span id="activityTotal" class="count-pill">0 次變化</span></div><div id="liveActivity" class="activity-insight"></div></article>
     </section>
 
     <dialog id="caseDialog" class="case-dialog" aria-labelledby="detailTitle">
