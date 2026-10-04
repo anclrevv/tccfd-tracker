@@ -10,5 +10,5 @@
 - official ID：未見；synthetic identity 使用 source namespace + time + class/type + location，不含狀態或分隊。
 - transport：Cloudflare egress 於 2026-10-04 timeout；Pi／本機 GET 200，因此只標記為 Collector candidate，不做 automatic fallback。
 - staging：2026-10-04 Pi signed ingest 兩輪皆完成，觀察 3–4 rows、4 個 distinct source keys；第二輪未產生重複 case/event，公開 staging API 維持 404。
-- availability／coverage／registry-ready：limited；coverage unknown；可進 production Collector Shadow，仍需要 natural observation 與真實 empty contract，尚不可 PUBLIC。
+- availability／coverage／registry-ready：limited；coverage unknown。2026-10-04 production Shadow 累積 315 次 completed observations、0 failures、44 distinct identities；live 2 rows 與 2 active rows 一致，source-aware geocodes 無越界，quality gate 通過後逐一進 Public canary。真實 empty contract仍未確認，因此 zero-row 繼續 fail-closed。
 - 注意：若後續 timeout、WAF 或 schema 不穩定，保持停用，不以猜測補齊。
