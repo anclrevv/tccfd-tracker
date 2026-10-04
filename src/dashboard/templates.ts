@@ -1,4 +1,4 @@
-const DASHBOARD_ASSET_VERSION = "18";
+const DASHBOARD_ASSET_VERSION = "19";
 const HISTORY_ASSET_VERSION = "4";
 const ANALYTICS_ASSET_VERSION = "2";
 
@@ -44,7 +44,7 @@ export const DASHBOARD_HTML = `<!doctype html>
   ${header(true)}
   <main>
     <section class="live-intro operations-header" aria-labelledby="heroTitle">
-      <div class="operations-title"><p class="section-kicker">TAIWAN FIRE &amp; EMS LIVE OBSERVATORY</p><h1 id="heroTitle">全台消防救護即時資訊觀測站</h1>
+      <div class="operations-title"><p class="section-kicker">TAIWAN FIRE &amp; EMS OPERATIONS</p><h1 id="heroTitle">全台消防救護即時資訊觀測站</h1>
         <p class="hero-copy">彙整各縣市目前公開可取得的消防／救護即時案件，持續呈現位置與來源列表變化。</p></div>
       <div class="operations-controls">
         <div class="scope-navigation">
@@ -57,7 +57,7 @@ export const DASHBOARD_HTML = `<!doctype html>
             <div id="scopeOptions" class="scope-options" role="listbox" aria-label="公開資料來源"></div>
           </section>
         </div>
-        <span class="operations-live"><span class="live-dot" aria-hidden="true"></span><strong>LIVE</strong><span id="operationsLastUpdated">準備同步</span></span>
+        <span class="operations-live" aria-label="首頁同步狀態"><span id="operationsLastUpdated">準備同步</span></span>
         <button id="refreshButton" class="button button-secondary refresh-button" type="button" aria-busy="false"><span class="refresh-icon" aria-hidden="true">↻</span><span id="refreshButtonLabel">立即同步</span></button>
         <p id="lastUpdated" class="sr-only">準備自動同步</p>
         <span id="refreshFeedback" class="sr-only" aria-live="polite" aria-atomic="true"></span>
@@ -74,9 +74,9 @@ export const DASHBOARD_HTML = `<!doctype html>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
     <section class="live-workspace" aria-label="即時地圖與案件">
       <article class="map-panel" aria-labelledby="mapTitle">
-        <div class="panel-heading compact-panel-heading"><div><h2 id="mapTitle"><span>LIVE MAP</span> · 進行中案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 已定位</span><span id="mapActivity" class="live-activity-pill"><i aria-hidden="true"></i><span>LIVE</span></span></div></div>
+        <div class="panel-heading compact-panel-heading"><div><h2 id="mapTitle">即時地圖 · 進行中案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 已定位</span><span id="mapActivity" class="live-activity-pill"><i aria-hidden="true"></i><span>監看中</span></span></div></div>
         <div class="map-stage"><div id="caseMap" class="case-map" role="region" aria-label="進行中案件互動地圖"></div>
-          <aside id="mapEventHud" class="map-event-hud is-idle" aria-label="即時地圖動態" aria-live="polite"><div class="map-event-hud-title"><span class="live-dot" aria-hidden="true"></span><strong>LIVE</strong></div><div id="mapEventList" class="map-event-list"></div></aside>
+          <aside id="mapEventHud" class="map-event-hud is-idle" aria-label="即時地圖動態" aria-live="polite"><div class="map-event-hud-title"><span class="live-dot" aria-hidden="true"></span><strong>地圖動態</strong></div><div id="mapEventList" class="map-event-list"></div></aside>
           <div id="mapEmpty" class="map-empty map-overlay" aria-live="polite"><span aria-hidden="true">⌖</span><strong>正在載入背景定位結果</strong><p>地址定位由背景排程預先處理。</p></div>
           <div id="mapWarning" class="map-warning" role="status" hidden>地圖底圖暫時無法載入，案件標記仍可使用。</div>
           <aside id="mapLegend" class="map-legend" aria-label="地圖圖例"><button id="mapLegendToggle" type="button" aria-expanded="false">ⓘ 圖例</button><div class="map-legend-content"><strong>圖例</strong><span>顏色＝案件狀態</span><div class="map-legend-statuses"><span class="status-dispatched">藍 已出動</span><span class="status-arrived">琥珀 已到達</span><span class="status-transporting">橘 送醫中</span><span class="status-left">紫 已離院</span><span class="status-returning">灰藍 返隊中</span><span class="status-returned">綠 已返隊</span><span class="status-unknown">灰 未知</span></div><p><i class="legend-border legend-border-solid" aria-hidden="true"></i>實線框＝道路／較精確定位</p><p><i class="legend-border legend-border-dashed" aria-hidden="true"></i>虛線框＝行政區約略定位</p><small>圖示代表案件種類</small></div></aside></div>
@@ -85,7 +85,7 @@ export const DASHBOARD_HTML = `<!doctype html>
 
       <article class="case-panel live-feed-panel">
         <div class="panel-heading compact-panel-heading live-feed-heading">
-          <div><h2>LIVE FEED · 即時案件</h2><p>目前仍出現在消防局即時災情列表中的案件</p></div>
+          <div><h2>即時案件</h2><p>目前仍出現在消防局即時災情列表中的案件</p></div>
           <span id="caseCount" class="count-pill">0 筆</span>
         </div>
         <div id="quickFilters" class="quick-filters" aria-label="快速狀態篩選"></div>
@@ -113,7 +113,7 @@ export const DASHBOARD_HTML = `<!doctype html>
 
     <section class="analytics-grid live-insights" aria-label="即時觀測資訊">
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">GEOGRAPHY</p><h2 id="geographyTitle">即時各縣市分布</h2></div><button id="clearGeography" class="button button-quiet" type="button" hidden>清除</button></div><div id="geographyChart" class="bar-list interactive-bars"></div></article>
-      <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">LIVE ACTIVITY</p><h2>本頁最近 60 分鐘</h2></div><span id="activityTotal" class="count-pill">0 次變化</span></div><div id="liveActivity" class="activity-insight"></div></article>
+      <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">RECENT ACTIVITY</p><h2>本頁最近 60 分鐘</h2></div><span id="activityTotal" class="count-pill">0 次變化</span></div><div id="liveActivity" class="activity-insight"></div></article>
     </section>
 
     <dialog id="caseDialog" class="case-dialog" aria-labelledby="detailTitle">

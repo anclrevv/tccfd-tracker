@@ -31,7 +31,7 @@ describe("Dashboard", () => {
     expect(html).toContain("全台消防救護即時資訊觀測站");
     expect(html).toContain('id="scopeSelector"');
     expect(html).toContain('id="classFilter"');
-    expect(html).toContain("LIVE ACTIVITY");
+    expect(html).toContain("RECENT ACTIVITY");
     expect(html).toContain("GEOGRAPHY");
     expect(html).toContain("即時案件");
     expect(html).toContain("目前有資料縣市");
@@ -39,9 +39,9 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("進行中案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=18"');
+    expect(html).toContain('src="/dashboard.js?v=19"');
     expect(html).toContain('href="/analytics"');
-    expect(html).toContain('href="/dashboard.css?v=18"');
+    expect(html).toContain('href="/dashboard.css?v=19"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -55,6 +55,9 @@ describe("Dashboard", () => {
     expect(html).toContain('id="scopeButton"');
     expect(html).toContain('id="scopePopover"');
     expect(html).toContain('id="mapEventHud"');
+    expect(html.match(/<strong>LIVE<\/strong>/g)).toHaveLength(1);
+    expect(html).toContain("地圖動態");
+    expect(html).toContain("監看中");
     expect(html).toContain('id="geographyChart"');
     expect(html).toContain('id="liveActivity"');
     expect(html).toContain('id="filterBackdrop"');
