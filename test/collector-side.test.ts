@@ -8,6 +8,7 @@ describe("Pi collector bounded source fetch", () => {
   it("accepts only allowlisted registry collector sources", () => {
     expect(collectorSource("tainan-fire").sourceUrl).toContain("tncfd.gov.tw");
     expect(collectorSource("chiayi-city-fire").fetchUrl).toContain("Getfdcaselist.ashx");
+    expect(collectorSource("taitung-fire").fetchUrl).toBe("https://dt.ttfd.gov.tw/DTS/caselist/html");
     expect(() => collectorSource("taichung-fire")).toThrow();
     expect(() => collectorSource("https://example.org/")).toThrow();
     expect(() => readCollectorConfig({ SOURCE_IDS: "tainan-fire" } as unknown as NodeJS.ProcessEnv, true)).not.toThrow();

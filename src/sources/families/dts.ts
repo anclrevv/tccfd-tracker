@@ -19,6 +19,7 @@ const DTS_SCHEMAS: Readonly<Record<string, DtsSchema>> = {
   // preserves that structural whitespace rather than weakening all guards.
   "kaohsiung-fire": { headers: ["序 號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "caseType", "location", "units", "status"] },
   "yilan-fire": { headers: ["序號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "caseType", "location", "units", "status"] },
+  "taitung-fire": { headers: ["序號", "受理時間", "案類", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "location", "units", "status"] },
 };
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", apos: "'", gt: ">", lt: "<", nbsp: " ", quot: "\"" };

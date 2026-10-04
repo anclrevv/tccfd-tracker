@@ -24,7 +24,7 @@
 | `pingtung-fire` | 屏東縣 | available | 是／是／未知 | `pingtung-html` prototype | `pingtung-news119@0.1.0` | 否 | 否 |
 | `yilan-fire` | 宜蘭縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `hualien-fire` | 花蓮縣 | unavailable | 否／否／否 | none | — | 否 | 否 |
-| `taitung-fire` | 臺東縣 | unverified | 未知／未知／未知 | endpoint 待確認 | — | 否 | 否 |
+| `taitung-fire` | 臺東縣 | limited | 是／是／未知 | 官方 DTS 六欄 live probe／fixture／identity guard | `dts@1.0.0` | 是 | 待 Collector staging |
 | `penghu-fire` | 澎湖縣 | unverified | 未知／未知／未知 | none | — | 否 | 否 |
 | `kinmen-fire` | 金門縣 | unavailable | 否／否／否 | none | — | 否 | 否 |
 | `lienchiang-fire` | 連江縣 | unavailable | 否／否／否 | none | — | 否 | 否 |
