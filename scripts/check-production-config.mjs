@@ -54,7 +54,7 @@ if (collectorSourceIds.length < currentCollectorCount || collectorSourceIds.join
 const reviewedPublicPromotionOrder = [
   "taichung-fire", "nantou-fire", "changhua-fire", "tainan-fire",
   "kaohsiung-fire", "yilan-fire", "keelung-fire", "hsinchu-city-fire",
-  "miaoli-fire", "yunlin-fire", "chiayi-county-fire",
+  "miaoli-fire", "yunlin-fire", "chiayi-county-fire", "taitung-fire",
 ];
 const publicSourceIds = (vars.PUBLIC_SOURCE_IDS ?? "").split(",").map((source) => source.trim()).filter(Boolean);
 const expectedPublicPrefix = reviewedPublicPromotionOrder.slice(0, publicSourceIds.length);
