@@ -38,8 +38,8 @@ describe("Taoyuan verified table contract", () => {
 
   it("fails closed for schema drift, pagination, and the unverified empty contract", async () => {
     expect(() => parseTaoyuanHtml(taoInvalid)).toThrow();
-    expect(() => parseTaoyuanHtml(taoNormal.replace(/<\/div>\s*<\/div>\s*$/u,
-      '<nav class="pagination"><a href="?page=2">2</a></nav></div></div>'))).toThrow();
+    expect(() => parseTaoyuanHtml(taoNormal.replace('title="第1頁" href="#">1',
+      'title="第2頁" href="?page=2">2'))).toThrow("pagination exposes more");
     expect(parseTaoyuanHtml(taoEmpty)).toMatchObject({ observations: [], validEmpty: true });
     expect(isVerifiedTaoyuanEmpty(taoEmpty)).toBe(false);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(taoEmpty, { status: 200, headers: { "content-type": "text/html" } })));

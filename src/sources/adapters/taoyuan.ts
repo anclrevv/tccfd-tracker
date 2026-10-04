@@ -63,10 +63,25 @@ export function isVerifiedTaoyuanEmpty(_html: string): boolean {
   return false;
 }
 
+function verifyObservedSinglePagePagination(document: string): void {
+  const pagination = divsWithClasses(document, ["pagination-area"]);
+  if (pagination.length !== 1) {
+    throw new ParserStructureError(`Taoyuan expected one pagination container; found ${pagination.length}`);
+  }
+  const pageNumbers = [...pagination[0]!.matchAll(/\btitle\s*=\s*["']第(\d+)頁["']/giu)]
+    .map((match) => Number.parseInt(match[1]!, 10));
+  const hrefs = [...pagination[0]!.matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"']*)["'][^>]*>/giu)]
+    .map((match) => match[1]!.trim());
+  if (pageNumbers.length !== 1 || pageNumbers[0] !== 1 || hrefs.some((href) => href !== "#")) {
+    throw new ParserStructureError("Taoyuan pagination exposes more than the observed inert single-page listing");
+  }
+}
+
 export function parseTaoyuanHtml(html: string): { observations: RawCaseObservation[]; headers: string[]; validEmpty: boolean } {
   // The source keeps historical sample rows in HTML comments. They are not
   // part of the official listing and must never become observations.
   const document = html.replace(/<!--[\s\S]*?-->/gu, "");
+  verifyObservedSinglePagePagination(document);
   const tables = divsWithClasses(document, ["table-content", "table-classic", "has-state"]);
   if (tables.length !== 1) throw new ParserStructureError(`Taoyuan expected one live table container; found ${tables.length}`);
   const rows = divsWithClasses(tables[0]!, ["tr"]);
@@ -80,9 +95,6 @@ export function parseTaoyuanHtml(html: string): { observations: RawCaseObservati
   const dataRows = rows.slice(1);
   const validEmpty = dataRows.length === 0 && EMPTY_MARKERS.some((marker) => text(tables[0]!).includes(marker));
   if (!dataRows.length && !validEmpty) throw new ParserStructureError("Taoyuan zero rows without a recognized empty marker");
-  if (/\b(?:pagination|page-list|pager)\b/iu.test(tables[0]!) || /<a\b/iu.test(tables[0]!)) {
-    throw new ParserStructureError("Taoyuan pagination requires separate verification");
-  }
   const observations = validEmpty ? [] : dataRows.map((row, index) => {
     const cells = divsWithClasses(row, ["td"]);
     if (cells.length !== headers.length) throw new ParserStructureError(`Taoyuan row ${index + 1} has ${cells.length} cells`);
