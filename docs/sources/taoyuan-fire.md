@@ -9,4 +9,4 @@
 - 空清單：尚未取得官方 contract；zero-row 必須 fail-closed，不能 reconciliation。
 - 官方 ID：未見；synthetic identity 使用 source namespace + 發生時間 + 案類／案別 + 地點，不含狀態或分隊。
 - 座標：未確認。
-- availability／coverage／enabled：limited；火災、EMS 與災害搶救；registry 已允許 Collector，但尚未經 staging／production Shadow observation，不得加入 production allowlist。
+- availability／coverage／enabled：limited；火災、EMS 與災害搶救；兩次 Pi signed-ingest staging observations 均完成，6 rows／6 distinct identities 且第二次無重複 event。Production 僅能先進 Shadow；Public 仍受 identity／real-empty 長期品質 gate 阻擋。

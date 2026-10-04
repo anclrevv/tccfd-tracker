@@ -25,21 +25,28 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}
 
 if (config.name !== "tcfd-tracker") fail("name must be tcfd-tracker");
 if (vars.ENVIRONMENT !== "production") fail("ENVIRONMENT must be production");
-const expectedIngest = [
+const reviewedIngestOrder = [
   "taichung-fire", "changhua-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "nantou-fire",
   "yunlin-fire", "tainan-fire", "kaohsiung-fire", "yilan-fire", "chiayi-city-fire", "chiayi-county-fire",
-  "taitung-fire",
-].join(",");
-if (vars.INGEST_SOURCE_IDS !== expectedIngest) {
-  fail(`INGEST_SOURCE_IDS must be exactly the reviewed Stage A shadow allowlist: ${expectedIngest}`);
+  "taitung-fire", "taoyuan-fire",
+];
+const currentIngestCount = 13;
+const ingestSourceIds = (vars.INGEST_SOURCE_IDS ?? "").split(",").map((source) => source.trim()).filter(Boolean);
+const expectedIngestPrefix = reviewedIngestOrder.slice(0, ingestSourceIds.length);
+if (ingestSourceIds.length < currentIngestCount || ingestSourceIds.join(",") !== expectedIngestPrefix.join(",")) {
+  fail(`INGEST_SOURCE_IDS must be a reviewed cumulative shadow prefix: ${reviewedIngestOrder.join(",")}`);
 }
-const expectedCollectorSources = [
+const reviewedCollectorOrder = [
   "tainan-fire", "kaohsiung-fire", "yilan-fire", "keelung-fire", "hsinchu-city-fire",
   "miaoli-fire", "yunlin-fire", "chiayi-city-fire", "chiayi-county-fire", "taitung-fire",
-].join(",");
+  "taoyuan-fire",
+];
+const currentCollectorCount = 10;
+const collectorSourceIds = (vars.COLLECTOR_SOURCE_IDS ?? "").split(",").map((source) => source.trim()).filter(Boolean);
+const expectedCollectorPrefix = reviewedCollectorOrder.slice(0, collectorSourceIds.length);
 if (vars.COLLECTOR_ENABLED !== "true") fail("COLLECTOR_ENABLED must preserve the reviewed production collector rollout");
-if (vars.COLLECTOR_SOURCE_IDS !== expectedCollectorSources) {
-  fail(`COLLECTOR_SOURCE_IDS must be exactly the reviewed Collector allowlist: ${expectedCollectorSources}`);
+if (collectorSourceIds.length < currentCollectorCount || collectorSourceIds.join(",") !== expectedCollectorPrefix.join(",")) {
+  fail(`COLLECTOR_SOURCE_IDS must be a reviewed cumulative Collector prefix: ${reviewedCollectorOrder.join(",")}`);
 }
 // Promotions are deliberately cumulative and ordered. This keeps the deployment
 // guard fail-closed while allowing a reviewed source to be made public without

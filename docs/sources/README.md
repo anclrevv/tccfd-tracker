@@ -9,7 +9,7 @@
 | `taipei-fire` | 臺北市 | available | 是／是／未知 | 待完成 `taipei-json` | — | 否 | 否 |
 | `new-taipei-fire` | 新北市 | unverified | 未知／未知／未知 | 待驗證地圖 API | — | 否 | 否 |
 | `keelung-fire` | 基隆市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
-| `taoyuan-fire` | 桃園市 | available | 是／是／未知 | `taoyuan-html` fixture／live probe 完成；待 staging | `taoyuan-table-classic@0.1.0` | 否 | 否 |
+| `taoyuan-fire` | 桃園市 | limited | 是／是／未知 | `taoyuan-html` fixture／live probe／Pi signed-ingest staging 完成；空清單仍 fail-closed | `taoyuan-table-classic@0.1.0` | 是 | 否 |
 | `hsinchu-city-fire` | 新竹市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `hsinchu-county-fire` | 新竹縣 | unavailable | 否／否／否 | none | — | 否 | 否 |
 | `miaoli-fire` | 苗栗縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
