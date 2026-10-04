@@ -17,7 +17,7 @@ export interface FetchedSource {
 
 export async function fetchCollectorSource(sourceId: string, fetcher: typeof fetch = fetch): Promise<FetchedSource> {
   const source = collectorSource(sourceId);
-  const approved = new URL(source.sourceUrl);
+  const approved = new URL(source.fetchUrl);
   const started = Date.now();
   let current = approved;
   const signal = AbortSignal.timeout(source.crawl.timeoutMs);
@@ -35,7 +35,7 @@ export async function fetchCollectorSource(sourceId: string, fetcher: typeof fet
     }
     if (!response.ok) { await response.body?.cancel(); throw new Error(`HTTP_${response.status}`); }
     const contentType = response.headers.get("content-type") ?? "";
-    if (!/^text\/html(?:;|$)/iu.test(contentType)) throw new Error("CONTENT_TYPE");
+    if (!source.allowedContentTypes.some((allowed) => contentType.toLowerCase().includes(allowed))) throw new Error("CONTENT_TYPE");
     const maxBytes = source.crawl.maxResponseBytes;
     if (Number(response.headers.get("content-length")) > maxBytes) throw new Error("BODY_SIZE");
     if (!response.body) throw new Error("EMPTY_BODY");

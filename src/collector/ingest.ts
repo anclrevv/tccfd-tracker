@@ -144,7 +144,9 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
 
   if (!validObservation(payload)) return reject("INVALID_OBSERVATION", 422, "invalid_observation");
   if (!Number.isInteger(payload.http_status) || payload.http_status < 200 || payload.http_status >= 300 ||
-      !/^text\/html(?:;|$)/iu.test(payload.content_type)) return reject("FETCH_NOT_SUCCESSFUL", 422, "invalid_observation");
+      !sourceDefinition(payload.source_id).allowedContentTypes.some((allowed) => payload.content_type.toLowerCase().includes(allowed))) {
+    return reject("FETCH_NOT_SUCCESSFUL", 422, "invalid_observation");
+  }
   const fetchedAtMs = Date.parse(payload.fetched_at);
   // The latest-observation fence compares stored timestamps lexically. Require
   // one canonical UTC representation so an offset cannot bypass that ordering.
@@ -155,7 +157,7 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
   }
   let finalUrl: URL;
   try { finalUrl = new URL(payload.final_url); } catch { return reject("INVALID_FINAL_URL", 422, "invalid_observation"); }
-  if (finalUrl.protocol !== "https:" || finalUrl.origin !== new URL(source.sourceUrl).origin) return reject("INVALID_FINAL_URL", 422, "invalid_observation");
+  if (finalUrl.protocol !== "https:" || finalUrl.origin !== new URL(source.fetchUrl).origin) return reject("INVALID_FINAL_URL", 422, "invalid_observation");
   if (payload.body_sha256 !== await sha256Hex(new TextEncoder().encode(payload.body))) return reject("INVALID_BODY_HASH", 422, "body_hash_failure");
   const key = await sha256Hex(new TextEncoder().encode([id, source.id, payload.fetched_at, payload.body_sha256].join("|")));
   const adapter = sourceAdapter(source);

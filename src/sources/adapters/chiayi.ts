@@ -4,7 +4,7 @@ import { ParserStructureError } from "../../crawler/parser";
 import type { RawCaseObservation } from "../../crawler/types";
 import type { SourceAdapter, SourceDefinition, SourceFetchResult } from "../types";
 
-export const CHIAYI_CITY_PARSER_VERSION = "chiayi-city-cases@0.1.0";
+export const CHIAYI_CITY_PARSER_VERSION = "chiayi-city-cases@0.2.0";
 export const CHIAYI_COUNTY_PARSER_VERSION = "chiayi-county-cases@0.1.0";
 export const CHIAYI_HEADERS = ["受理時間", "案類-細項", "案發地點", "派遣分隊", "案件狀態"] as const;
 
@@ -57,8 +57,15 @@ function parseTable(html: string, allowVerifiedEmpty: boolean): { observations: 
     throw new ParserStructureError(`Unexpected Chiayi headers: ${JSON.stringify(headers)}`);
   }
   const rows = [...sourceTable.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/giu)].slice(1);
-  const validEmpty = rows.length === 0 && allowVerifiedEmpty;
-  if (!rows.length && !validEmpty) throw new ParserStructureError("Chiayi zero-row listing has no verified official empty contract");
+  const officialEmptyRow = rows.length === 1
+    && [...rows[0]![1]!.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/giu)].some((cell) => {
+      const colspan = /\bcolspan\s*=\s*["']?5["']?/iu.test(cell[1] ?? "");
+      return colspan && text(cell[2] ?? "") === "無相關資訊";
+    });
+  const validEmpty = allowVerifiedEmpty && (rows.length === 0 || officialEmptyRow);
+  if ((!rows.length || officialEmptyRow) && !validEmpty) {
+    throw new ParserStructureError("Chiayi zero-row listing has no verified official empty contract");
+  }
   if (/<(?:a|button|nav)\b[^>]*(?:class=["'][^"']*(?:pagination|pager)|href=["'][^"']*(?:page|p=))/iu.test(sourceTable)) {
     throw new ParserStructureError("Chiayi pagination requires separate verification");
   }
@@ -74,7 +81,7 @@ function parseTable(html: string, allowVerifiedEmpty: boolean): { observations: 
   return { observations, headers, validEmpty };
 }
 
-/** 嘉義市的公開 endpoint 已實測為 header-only table 的合法空清單。 */
+/** 嘉義市的公開 endpoint 已實測為 header-only 或 colspan empty-marker row 的合法空清單。 */
 export function parseChiayiCityHtml(html: string): { observations: RawCaseObservation[]; headers: string[]; validEmpty: boolean } {
   return parseTable(html, true);
 }
@@ -85,10 +92,9 @@ export function parseChiayiCountyHtml(html: string): { observations: RawCaseObse
 }
 
 async function fetchChiayiCity(source: SourceDefinition): Promise<SourceFetchResult> {
-  const endpoint = new URL("/Common/Getfdcaselist.ashx?mode=Page", source.sourceUrl).toString();
-  const { response, html, htmlBytes } = await fetchHtmlPage(endpoint, {
+  const { response, html, htmlBytes } = await fetchHtmlPage(source.fetchUrl, {
     sourceUrl: source.sourceUrl, crawlMaxPages: 1, crawlTimeoutMs: source.crawl.timeoutMs,
-    crawlMaxHtmlBytes: source.crawl.maxResponseBytes, allowedContentTypes: ["text/html", "application/xhtml+xml", "text/plain"],
+    crawlMaxHtmlBytes: source.crawl.maxResponseBytes, allowedContentTypes: source.allowedContentTypes,
   });
   const parsed = parseChiayiCityHtml(html);
   return { observations: parsed.observations, pageCount: 1, sourcePageCount: 1, listingComplete: true, httpStatus: response.status,
@@ -99,6 +105,7 @@ async function fetchChiayiCity(source: SourceDefinition): Promise<SourceFetchRes
 async function fetchChiayiCounty(source: SourceDefinition): Promise<SourceFetchResult> {
   const { response, html, htmlBytes } = await fetchHtmlPage(source.sourceUrl, {
     sourceUrl: source.sourceUrl, crawlMaxPages: 1, crawlTimeoutMs: source.crawl.timeoutMs, crawlMaxHtmlBytes: source.crawl.maxResponseBytes,
+    allowedContentTypes: source.allowedContentTypes,
   });
   const parsed = parseChiayiCountyHtml(html);
   return { observations: parsed.observations, pageCount: 1, sourcePageCount: 1, listingComplete: true, httpStatus: response.status,

@@ -8,5 +8,6 @@
 - pagination：live page 的案件 table 未見控制項；若出現，adapter fail-closed。
 - 空清單：尚未驗證，header-only／未標記 zero rows 一律拒絕，不得 reconciliation。
 - official ID：未見；synthetic identity 使用 source namespace + time + class/type + location，不含狀態或分隊。
-- availability／coverage／enabled：unverified；unknown；disabled。仍需要 repeated snapshot、staging ingest 與 Shadow observation。
+- transport：Cloudflare egress 於 2026-10-04 timeout；Pi／本機 GET 200，因此只標記為 Collector candidate，不做 automatic fallback。
+- availability／coverage／registry-ready：limited；coverage unknown；可進 Collector staging，仍需要 repeated snapshot、Shadow observation 與真實 empty contract，尚不可 PUBLIC。
 - 注意：若後續 timeout、WAF 或 schema 不穩定，保持停用，不以猜測補齊。

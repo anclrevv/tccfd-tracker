@@ -12,6 +12,10 @@ export interface SourceDefinition {
   displayName: string;
   attribution: string;
   sourceUrl: string;
+  /** Exact transport target; defaults to sourceUrl when the public page is itself the feed. */
+  fetchUrl: string;
+  /** Bounded source-specific MIME allowlist shared by DIRECT and Collector transports. */
+  allowedContentTypes: readonly string[];
   enabled: boolean;
   availability: SourceAvailability;
   coverage: { fire: CoverageValue; ems: CoverageValue; rescue: CoverageValue };

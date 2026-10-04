@@ -48,9 +48,11 @@ describe("Taoyuan verified table contract", () => {
 });
 
 describe("Chiayi city and county five-column contracts", () => {
-  it("accepts the officially observed 嘉義市 header-only empty response only for 嘉義市", () => {
+  it("accepts the officially observed 嘉義市 empty-marker response only for 嘉義市", () => {
     expect(parseChiayiCityHtml(cityEmpty)).toMatchObject({ observations: [], validEmpty: true });
     expect(() => parseChiayiCountyHtml(cityEmpty)).toThrow("no verified official empty contract");
+    const markerDrift = cityEmpty.replace("無相關資訊", "系統維護中");
+    expect(() => parseChiayiCityHtml(markerDrift)).toThrow("has 1 cells");
   });
 
   it("normalizes ROC timestamps and leaves unverified status vocabulary as UNKNOWN", () => {

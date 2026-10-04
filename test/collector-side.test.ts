@@ -7,6 +7,7 @@ import { clockSkewState } from "../collector/src/doctor-checks.ts";
 describe("Pi collector bounded source fetch", () => {
   it("accepts only allowlisted registry collector sources", () => {
     expect(collectorSource("tainan-fire").sourceUrl).toContain("tncfd.gov.tw");
+    expect(collectorSource("chiayi-city-fire").fetchUrl).toContain("Getfdcaselist.ashx");
     expect(() => collectorSource("taichung-fire")).toThrow();
     expect(() => collectorSource("https://example.org/")).toThrow();
     expect(() => readCollectorConfig({ SOURCE_IDS: "tainan-fire" } as unknown as NodeJS.ProcessEnv, true)).not.toThrow();
@@ -28,6 +29,13 @@ describe("Pi collector bounded source fetch", () => {
     const result = await fetchCollectorSource("tainan-fire", fetcher as typeof fetch);
     expect(result).toMatchObject({ sourceId: "tainan-fire", httpStatus: 200, bodyBytes: 19 });
     expect(result.bodySha256).toMatch(/^[0-9a-f]{64}$/u);
+  });
+  it("accepts a source-specific official text/plain HTML fragment", async () => {
+    const fetcher = vi.fn(async () => new Response("<table class=\"disaster_form\"></table>", { status: 200,
+      headers: { "Content-Type": "text/plain; charset=utf-8" } }));
+    await expect(fetchCollectorSource("chiayi-city-fire", fetcher as typeof fetch)).resolves.toMatchObject({
+      sourceId: "chiayi-city-fire", contentType: "text/plain; charset=utf-8",
+    });
   });
   it("staggered cycle limits concurrency and isolates failures", async () => {
     let active = 0;

@@ -9,6 +9,7 @@ import {
   sha256Hex, signCollectorRequest,
 } from "../src/collector/protocol";
 import normal from "./fixtures/sources/dts-numbered-normal.html?raw";
+import chiayiCityEmpty from "./fixtures/sources/chiayi-city/valid-empty.html?raw";
 
 const SECRET = "e5".repeat(32);
 const BASE = "https://local.example";
@@ -128,6 +129,28 @@ describe("collector authenticated local D1 integration", () => {
       expect((await worker.fetch(await signedRequest(await observation(empty, new Date(Date.now()+2000+index).toISOString())), configured)).status).toBe(200);
     }
     expect(await env.DB.prepare("SELECT listing_state FROM cases").first()).toMatchObject({ listing_state: "NOT_LISTED" });
+  });
+
+  it("accepts the official Chiayi City text/plain empty contract without inventing cases", async () => {
+    const configured = {
+      ...collectorEnv(),
+      COLLECTOR_SOURCE_IDS: "chiayi-city-fire",
+      INGEST_SOURCE_IDS: "taichung-fire,chiayi-city-fire",
+      COLLECTOR_CREDENTIALS: JSON.stringify({
+        "pi5-test": { secret: SECRET, allowed_sources: ["chiayi-city-fire"] },
+      }),
+    } as unknown as Env;
+    const payload = {
+      protocol_version: 1, collector_id: "pi5-test", source_id: "chiayi-city-fire",
+      fetched_at: new Date().toISOString(), http_status: 200, content_type: "text/plain; charset=utf-8",
+      body_encoding: "utf-8", body: chiayiCityEmpty,
+      body_sha256: await sha256Hex(new TextEncoder().encode(chiayiCityEmpty)),
+      final_url: "https://cyfd.chiayi.gov.tw/Common/Getfdcaselist.ashx?mode=Page", fetch_duration_ms: 120,
+    };
+    const response = await worker.fetch(await signedRequest(payload), configured);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ accepted: true, row_count: 0, new_cases: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM cases").first()).toMatchObject({ n: 0 });
   });
 
   it("rejects an older signed snapshot instead of reverting a newer source state", async () => {
