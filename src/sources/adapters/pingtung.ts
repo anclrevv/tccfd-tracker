@@ -40,7 +40,8 @@ export function parsePingtungHtml(html: string): { observations: RawCaseObservat
     return { acceptedAtRaw: `${acceptedAtMinute}:00`, caseClassRaw, caseTypeRaw: "", locationRaw,
       dispatchUnitsRaw: dispatchUnitsRaw ?? "", rawStatus: rawStatus ?? "", sourceCaseId: null };
   });
-  if (/<a\b[^>]*href=["'][^"']*News119\?[^"']*(?:page|p=)/iu.test(table)) {
+  if (/<a\b[^>]*href=["'][^"']*(?:News119)?\?[^"']*(?:page(?:index)?|p)=/iu.test(html) ||
+      /<form\b[^>]*(?:action=["'][^"']*News119[^"']*["'])?[^>]*>[\s\S]*?<input\b[^>]*name=["'](?:page(?:index)?|p)["']/iu.test(html)) {
     throw new ParserStructureError("Pingtung pagination needs verification");
   }
   return { observations, headers };
