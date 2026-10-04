@@ -10,3 +10,9 @@
 ## 2026-10-02 結構補充
 
 本輪 bounded GET 為 5 個 feature（動態值）。`Point.coordinates` 與同 feature 的 `properties.lng/lat` 相同，但這只能確認欄位重複，**不能確認 Point 是案件地點**。觀察到 `type=AmbulanceBack`、`FireV2`；單 feature 可有 1–2 筆 `caseList`。`caseList` 的鍵僅 `path,startPointInfo,startPoint,startPointKey`，其中 `path` 是座標序列，未見可供案件 identity 的受理時間、案別或狀態欄位。`featureId` 是字串，但是否跨刷新穩定尚未證明。此圖層可能反映救援任務或車輛路徑；在官方語意與跨輪關聯確認前，不應建立案件 adapter，更不能把其 geometry 存成 incident coordinates。
+
+## 2026-10-04 live semantic probe
+
+兩次相隔 5 秒的 API snapshot 都有 4 features、合計 5 個 `caseList` rows，feature IDs 短時間內相同；type 分布為 3 個 `AmbulanceBack`、1 個 `FireV2`。`caseList` 仍只有 `path,startPoint,startPointInfo,startPointKey`，沒有案件受理時間、案類、狀態或可驗證的 incident ID。
+
+這些證據更符合任務／車輛或 operational resource 圖層，而不是可安全建立 identity 的逐案 feed。Point 語意仍未獲官方 schema 或 UI 行為證明，來源維持 **`NWT_SEMANTIC_BLOCKED`**；不得把 geometry 當案件座標。

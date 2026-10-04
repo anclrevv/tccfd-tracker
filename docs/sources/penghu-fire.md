@@ -1,8 +1,8 @@
 # penghu-fire（澎湖縣）
 
 - 官方入口：`https://www.penghu.gov.tw/phfd/`
-- 最後驗證：2026-10-01；HTTP 200。
-- 首頁「即時災情訊息」導向明文 HTTP IP:8080 DTS 候選；未採用不安全 endpoint。
-- schema、identity、pagination、coverage 與公開使用條件尚未驗證。
+- 最後驗證：2026-10-04；官方網站 sitemap 明確連到 `http://210.241.42.144:8080/DTS/caselist/html`。
+- Live probe 為 HTTP 200、3,453 bytes、七欄 DTS schema、10 rows；當下未見 pagination 或 form。
+- 該官方 feed 僅提供明文 HTTP IP endpoint。既有 Collector 強制 HTTPS，不為單一來源關閉 TLS／origin integrity；在官方提供 HTTPS 或可驗證的安全 transport 前不得 ingestion。
 - adapter／parser：none。
-- availability／coverage／enabled：unverified；unknown；disabled。
+- availability／coverage／enabled：`TRANSPORT_BLOCKED`；逐案 feed 已發現但 transport 不符合 production 安全要求；disabled。

@@ -7,3 +7,9 @@
 - 本輪 HTML 未見 `<form>`、案件查詢 hidden input 或指向 `News119?page=…` 的分頁 link；頁面導覽中的 `/News119` 連結本身不是案件 pagination。這僅是此刻觀察，不能保證永遠不分頁。
 - `pingtung-news119@0.1.0` 已有專屬五欄 Parser Guard 與最小匿名 fixture；空清單官方標記尚未確認，遇到零筆會 fail closed，不會觸發 NOT_LISTED。
 - 準備狀態：**adapter prototype；不可進 SHADOW**。先驗證 minute-level collision、真實空清單與分頁。
+
+## 2026-10-04 live structure probe
+
+Live GET 為 HTTP 200、39,764 bytes；解析到 10 rows、固定五欄，頁面沒有 form 或可用的 pagination href。當下 10 個 `minute + class + location` 比較鍵皆不同，但這只能描述該 snapshot，不能排除未來同分鐘同案類同地點的真實多案碰撞。
+
+官方仍未提供 stable row ID，real-empty DOM 也未取得；因此 adapter 繼續 fail closed，來源標記 **`PIF_IDENTITY_BLOCKED`**。HTTP 200 與目前沒有碰撞，不足以解除 identity／empty gate。

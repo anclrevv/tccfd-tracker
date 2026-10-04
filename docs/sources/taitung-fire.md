@@ -9,5 +9,5 @@
 - empty：未觀察官方真實空清單；schema valid + 0 rows 仍 fail closed，不執行 missing reconciliation。
 - transport：`COLLECTOR`。Pi 路徑穩定 HTTP 200；signed-ingest staging 與 production Shadow 已通過。
 - production quality：截至 2026-10-04 已有 293+ 筆自然 Collector observations，均為 `COMPLETED`；最近 snapshot 為 10 rows。D1 有 34 cases／34 distinct source keys、10 active，無 duplicate source key，outbox 為 0。官方 live DTS 的 10 rows 與 Shadow active rows 相符。
-- lifecycle：production Shadow quality gate 通過；PUBLIC promotion 仍須保持逐來源 canary、API isolation 與三輪自然 observations 驗證。
+- lifecycle：production Shadow quality gate、逐來源 PUBLIC canary、API／Dashboard isolation 與三輪自然 observations 均已通過；目前為 Collector / PUBLIC。
 - coverage：目前可見火災、緊急救護與災害搶救大類；availability 為 limited。
