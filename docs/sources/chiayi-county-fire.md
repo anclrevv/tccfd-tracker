@@ -9,5 +9,6 @@
 - 空清單：尚未驗證，header-only／未標記 zero rows 一律拒絕，不得 reconciliation。
 - official ID：未見；synthetic identity 使用 source namespace + time + class/type + location，不含狀態或分隊。
 - transport：Cloudflare egress 於 2026-10-04 timeout；Pi／本機 GET 200，因此只標記為 Collector candidate，不做 automatic fallback。
-- availability／coverage／registry-ready：limited；coverage unknown；可進 Collector staging，仍需要 repeated snapshot、Shadow observation 與真實 empty contract，尚不可 PUBLIC。
+- staging：2026-10-04 Pi signed ingest 兩輪皆完成，觀察 3–4 rows、4 個 distinct source keys；第二輪未產生重複 case/event，公開 staging API 維持 404。
+- availability／coverage／registry-ready：limited；coverage unknown；可進 production Collector Shadow，仍需要 natural observation 與真實 empty contract，尚不可 PUBLIC。
 - 注意：若後續 timeout、WAF 或 schema 不穩定，保持停用，不以猜測補齊。

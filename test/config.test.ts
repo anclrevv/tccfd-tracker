@@ -81,6 +81,18 @@ describe("configuration", () => {
     expect(config.ingestSourceIds).toContain("changhua-fire");
   });
 
+  it("accepts Chiayi County as an explicit collector Shadow source", () => {
+    const config = getConfig({
+      ...env,
+      INGEST_SOURCE_IDS: "taichung-fire,chiayi-county-fire",
+      PUBLIC_SOURCE_IDS: "taichung-fire",
+      COLLECTOR_ENABLED: "true",
+      COLLECTOR_SOURCE_IDS: "chiayi-county-fire",
+    } as unknown as Env);
+    expect(config.collectorSourceIds).toEqual(["chiayi-county-fire"]);
+    expect(config.publicSourceIds).toEqual(["taichung-fire"]);
+  });
+
   it("takes source URLs only from the server-side registry", () => {
     const config = getConfig({ ...env, SOURCE_URL: "https://example.com/cases" } as unknown as Env);
     expect(config.sources[0]?.sourceUrl).toContain("fire.taichung.gov.tw");

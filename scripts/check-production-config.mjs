@@ -27,10 +27,18 @@ if (config.name !== "tcfd-tracker") fail("name must be tcfd-tracker");
 if (vars.ENVIRONMENT !== "production") fail("ENVIRONMENT must be production");
 const expectedIngest = [
   "taichung-fire", "changhua-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "nantou-fire",
-  "yunlin-fire", "tainan-fire", "kaohsiung-fire", "yilan-fire",
+  "yunlin-fire", "tainan-fire", "kaohsiung-fire", "yilan-fire", "chiayi-county-fire",
 ].join(",");
 if (vars.INGEST_SOURCE_IDS !== expectedIngest) {
   fail(`INGEST_SOURCE_IDS must be exactly the reviewed Stage A shadow allowlist: ${expectedIngest}`);
+}
+const expectedCollectorSources = [
+  "tainan-fire", "kaohsiung-fire", "yilan-fire", "keelung-fire", "hsinchu-city-fire",
+  "miaoli-fire", "yunlin-fire", "chiayi-county-fire",
+].join(",");
+if (vars.COLLECTOR_ENABLED !== "true") fail("COLLECTOR_ENABLED must preserve the reviewed production collector rollout");
+if (vars.COLLECTOR_SOURCE_IDS !== expectedCollectorSources) {
+  fail(`COLLECTOR_SOURCE_IDS must be exactly the reviewed Collector allowlist: ${expectedCollectorSources}`);
 }
 // Promotions are deliberately cumulative and ordered. This keeps the deployment
 // guard fail-closed while allowing a reviewed source to be made public without

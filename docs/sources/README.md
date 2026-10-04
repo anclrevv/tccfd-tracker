@@ -18,7 +18,7 @@
 | `nantou-fire` | 南投縣 | available | 是／是／未知 | `nantou-html` prototype | `nantou-main-table@0.1.0`；真實空頁待驗證 | 否 | 否 |
 | `yunlin-fire` | 雲林縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `chiayi-city-fire` | 嘉義市 | limited | 是／否／未知 | `chiayi-city-html` fixture／official valid empty；待 staging active row | `chiayi-city-cases@0.1.0` | 否 | 否 |
-| `chiayi-county-fire` | 嘉義縣 | unverified | 未知／未知／未知 | `chiayi-county-html` fixture／live probe；空清單待驗證 | `chiayi-county-cases@0.1.0` | 否 | 否 |
+| `chiayi-county-fire` | 嘉義縣 | limited | 未知／未知／未知 | `chiayi-county-html` fixture／live probe／Pi signed-ingest staging 完成；空清單仍 fail-closed | `chiayi-county-cases@0.1.0` | 是 | 否 |
 | `tainan-fire` | 臺南市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `kaohsiung-fire` | 高雄市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Shadow candidate |
 | `pingtung-fire` | 屏東縣 | available | 是／是／未知 | `pingtung-html` prototype | `pingtung-news119@0.1.0` | 否 | 否 |
