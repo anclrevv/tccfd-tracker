@@ -1,6 +1,6 @@
-import { ANALYTICS_JS, DASHBOARD_JS, HISTORY_JS } from "./scripts";
+import { ANALYTICS_JS, DASHBOARD_JS, HISTORY_JS, SYSTEM_HEALTH_JS } from "./scripts";
 import { DASHBOARD_CSS } from "./styles";
-import { ANALYTICS_HTML, DASHBOARD_HTML, HISTORY_HTML } from "./templates";
+import { ANALYTICS_HTML, DASHBOARD_HTML, HISTORY_HTML, SYSTEM_HEALTH_HTML } from "./templates";
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -29,6 +29,9 @@ export function routeDashboard(request: Request): Response | null {
   if (path === "/analytics") {
     return staticResponse(ANALYTICS_HTML, "text/html; charset=utf-8", request, "public, max-age=60");
   }
+  if (path === "/system-health") {
+    return staticResponse(SYSTEM_HEALTH_HTML, "text/html; charset=utf-8", request, "public, max-age=60");
+  }
   if (path === "/dashboard.css") {
     return staticResponse(DASHBOARD_CSS, "text/css; charset=utf-8", request, "public, max-age=31536000, immutable");
   }
@@ -40,6 +43,9 @@ export function routeDashboard(request: Request): Response | null {
   }
   if (path === "/analytics.js") {
     return staticResponse(ANALYTICS_JS, "text/javascript; charset=utf-8", request, "public, max-age=31536000, immutable");
+  }
+  if (path === "/system-health.js") {
+    return staticResponse(SYSTEM_HEALTH_JS, "text/javascript; charset=utf-8", request, "public, max-age=31536000, immutable");
   }
   return null;
 }

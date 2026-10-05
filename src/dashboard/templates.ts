@@ -1,6 +1,7 @@
 const DASHBOARD_ASSET_VERSION = "19";
 const HISTORY_ASSET_VERSION = "4";
 const ANALYTICS_ASSET_VERSION = "2";
+const SYSTEM_HEALTH_ASSET_VERSION = "1";
 
 const HEAD = `<meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -16,7 +17,7 @@ function header(showLiveStatus: boolean): string {
       <span><span class="eyebrow">TAIWAN FIRE &amp; EMS OBSERVATORY</span><strong>Taiwan Fire &amp; EMS Tracker</strong></span>
     </a>
     <nav class="site-nav" aria-label="主要導覽">
-      <a href="/">即時總覽</a><a href="/analytics">進階分析</a><a href="/history">歷史統計</a>
+      <a href="/">即時總覽</a><a href="/analytics">進階分析</a><a href="/history">歷史統計</a><a href="/system-health">系統狀態</a>
     </nav>
     <div class="header-status">
       ${showLiveStatus ? `<span id="liveIndicator" class="live-indicator"><span class="live-dot" aria-hidden="true"></span><strong>LIVE</strong></span>` : `<span class="live-dot" aria-hidden="true"></span>`}
@@ -123,6 +124,17 @@ export const DASHBOARD_HTML = `<!doctype html>
   </main>
   ${FOOTER}
 </body></html>`;
+
+export const SYSTEM_HEALTH_HTML = "<!doctype html><html lang=\"zh-Hant-TW\"><head>" +
+  HEAD +
+  "<title>系統狀態｜TCFD Tracker</title><script src=\"/system-health.js?v=" + SYSTEM_HEALTH_ASSET_VERSION + "\" defer></script>" +
+  "</head><body><a class=\"skip-link\" href=\"#sourceHealthList\">跳到來源狀態</a>" +
+  header(false) +
+  "<main><section class=\"hero analytics-hero\" aria-labelledby=\"systemHealthTitle\"><div><p class=\"section-kicker\">SYSTEM HEALTH</p><h1 id=\"systemHealthTitle\">來源與系統狀態</h1><p class=\"hero-copy\">僅顯示來源運作與資料品質彙總，不包含 Shadow 案件內容。</p></div></section>" +
+  "<section class=\"stat-grid\" aria-label=\"系統狀態摘要\"><article class=\"stat-card stat-accent\"><span>目前狀態</span><strong id=\"healthOverall\">讀取中</strong><small id=\"healthSummary\">正在載入來源健康資料</small></article><article class=\"stat-card\"><span>Collector</span><strong id=\"collectorSummary\">讀取中</strong><small>簽章觀測僅顯示彙總</small></article></section>" +
+  "<section class=\"chart-panel source-health-panel\" aria-labelledby=\"sourceHealthTitle\"><div class=\"panel-heading\"><div><p class=\"section-kicker\">SOURCE STATUS</p><h2 id=\"sourceHealthTitle\">Ingestion 來源</h2></div></div><ul id=\"sourceHealthList\" class=\"source-health-list\" aria-live=\"polite\"><li class=\"empty-copy\">正在讀取來源狀態…</li></ul></section></main>" +
+  FOOTER +
+  "</body></html>";
 
 export const HISTORY_HTML = `<!doctype html>
 <html lang="zh-Hant-TW"><head>

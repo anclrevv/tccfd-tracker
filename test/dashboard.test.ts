@@ -4,6 +4,7 @@ import worker from "../src/index";
 import { ANALYTICS_DASHBOARD_JS } from "../src/dashboard/analytics-script";
 import { HISTORY_DASHBOARD_JS } from "../src/dashboard/history-script";
 import { LIVE_DASHBOARD_JS } from "../src/dashboard/live-script";
+import { SYSTEM_HEALTH_JS } from "../src/dashboard/health-script";
 
 function request(path: string, method = "GET"): Promise<Response> {
   return worker.fetch(new Request(`https://tracker.example${path}`, { method }), env);
@@ -14,6 +15,7 @@ describe("Dashboard", () => {
     expect(() => new Function(LIVE_DASHBOARD_JS)).not.toThrow();
     expect(() => new Function(HISTORY_DASHBOARD_JS)).not.toThrow();
     expect(() => new Function(ANALYTICS_DASHBOARD_JS)).not.toThrow();
+    expect(() => new Function(SYSTEM_HEALTH_JS)).not.toThrow();
   });
 
   it("serves the dashboard shell with restrictive browser security headers", async () => {
@@ -41,6 +43,7 @@ describe("Dashboard", () => {
     expect(html).toContain("本系統非各縣市消防局官方服務");
     expect(html).toContain('src="/dashboard.js?v=19"');
     expect(html).toContain('href="/analytics"');
+    expect(html).toContain('href="/system-health"');
     expect(html).toContain('href="/dashboard.css?v=19"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
@@ -250,6 +253,10 @@ describe("Dashboard", () => {
     expect((await request("/dashboard")).status).toBe(200);
     expect((await request("/history")).status).toBe(200);
     expect((await request("/analytics")).status).toBe(200);
+    const healthPage = await request("/system-health");
+    expect(healthPage.status).toBe(200);
+    expect(await healthPage.text()).toContain('id="sourceHealthList"');
+    expect((await request("/system-health.js")).status).toBe(200);
     const head = await request("/", "HEAD");
     expect(head.status).toBe(200);
     expect(await head.text()).toBe("");
