@@ -124,6 +124,16 @@ async function fetchTaoyuan(source: SourceDefinition): Promise<SourceFetchResult
 
 export const taoyuanAdapter: SourceAdapter = {
   id: "taoyuan-html", parserVersion: TAOYUAN_PARSER_VERSION, fetch: fetchTaoyuan,
-  parse: (body) => ({ ...parseTaoyuanHtml(body), paginationUrls: [], pageCount: 1, sourceLastModifiedRaw: null }),
+  // Collector observations bypass `fetchTaoyuan`, so the signed-ingest path
+  // must enforce the same zero-row gate. A syntactically plausible empty page
+  // is not evidence of an official empty listing until its live contract has
+  // been verified; accepting it here would reconcile active cases away.
+  parse: (body) => {
+    const parsed = parseTaoyuanHtml(body);
+    if (parsed.validEmpty && !isVerifiedTaoyuanEmpty(body)) {
+      throw new ParserStructureError("Taoyuan zero-row listing has no verified official empty contract");
+    }
+    return { ...parsed, paginationUrls: [], pageCount: 1, sourceLastModifiedRaw: null };
+  },
   normalize: normalizeObservation,
 };

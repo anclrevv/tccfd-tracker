@@ -57,6 +57,7 @@ describe("Taoyuan verified table contract", () => {
     expect(isVerifiedTaoyuanEmpty(taoEmpty)).toBe(false);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(taoEmpty, { status: 200, headers: { "content-type": "text/html" } })));
     await expect(taoyuanAdapter.fetch(source)).rejects.toThrow("no verified official empty contract");
+    expect(() => taoyuanAdapter.parse!(taoEmpty, source)).toThrow("no verified official empty contract");
   });
 });
 
