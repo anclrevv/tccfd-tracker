@@ -177,7 +177,14 @@ function sourceHealth(source: SourceDefinition, data: Snapshot, quality: Quality
   let operational: "HEALTHY" | "DEGRADED" | "STALE" | "FAILING" = "HEALTHY";
   if (quality.consecutive_failures >= 3 || (data.latestOperational?.outcome === "FAILED" && freshness !== "fresh")) operational = "FAILING";
   else if (freshness === "stale" || freshness === "unknown") operational = "STALE";
-  else if (reasons.some((reason) => reason !== "crawl_in_progress")) operational = "DEGRADED";
+  // Historical quality signals remain visible as source warnings. They become
+  // an operational incident only when the current source is late, unavailable,
+  // or its latest run is failing; otherwise a recovered source must not turn
+  // the public serving health red for a full reporting window.
+  else if (reasons.some((reason) => [
+    "source_freshness_delayed", "collector_offline", "collector_fetch_failed",
+    "latest_crawl_failed", "crawler_run_stalled", "source_listing_truncated",
+  ].includes(reason))) operational = "DEGRADED";
   const lifecycle = config.publicSourceIds.includes(source.id) ? "PUBLIC" : "SHADOW";
   return {
     status: operational === "HEALTHY" ? "healthy" as const : "degraded" as const,
