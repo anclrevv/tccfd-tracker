@@ -18,3 +18,23 @@
 兩次相隔 5 秒的 bounded POST 都回 `total=rows.length=16`，response hash 相同；以 `inTime|csKindName|csCodeName|csPlaceFuzzy` 比較時，當下沒有重複鍵。回應另外包含 `csPlace, csX, csY`，但官方公開 UI 使用的是 `csPlaceFuzzy`，adapter 不得把較精細的內部欄位誤當公開地址。
 
 短時間相同 snapshot 仍無法證明 composite identity 能跨狀態更新保持穩定，也無法排除同時間、同分類、同模糊地點的合法碰撞。因 API 沒有已確認的官方 stable ID，目前結論為 **`IDENTITY_BLOCKED`**；不建立 speculative production identity、不進 Shadow。
+
+## 2026-10-05 bounded multi-poll identity study
+
+- 保存 13 份完整 raw JSON snapshots 於本機 temporary research directory（不進 Git、不寫 D1）；有 timestamp 的 12 次從 `23:54:37Z` 至 `23:58:38Z`，每次約 20 秒。`total` 與 `rows.length` 每次相同，row count 依序出現 17、14、15；未見額外 request parameter、next URL 或 detail request。
+- row key 聯集只有：`inTime, dpKdid, csKindName, csCodeName, caseStatus, csPlaceFuzzy, fuzzyAble, fuzzyX, fuzzyY, csPlace, csX, csY`。`csPlace/csX/csY` 只出現在部分 B/C 列；沒有任何 `id/caseId/caseNo/caseSeq/seq/taskId/eventId/dispatchNo` 類欄位或 nested object。當次 17 rows 中沒有 dispatch-unit 欄。
+- 200 個 row instances 對應 18 個 `inTime|dpKdid|csKindName|csCodeName|csPlaceFuzzy` candidates；每份 snapshot 內，該 composite 與精確秒級 `inTime` 都沒有重複。這是正面但有限的 uniqueness evidence，不是對未來 collision 的證明。
+- 一筆候選在 9 次連續 snapshot 中由 `已派遣` 改為 `已出勤`；`inTime`、`dpKdid`、案類／案別和公開模糊地點均未變。這證明 `caseStatus` 必須排除在 identity 外，也證明該 composite 可跨一次觀察到的 status update 穩定。
+- 新案件插入與案件離開造成至少 18 次共用列的 index 改變，正式排除 row index／position 作 identity。沒有觀察到 location 修正或同秒 collision，亦未觀察到 valid-empty response。
+- 重新下載並搜尋 `frontend.js`、`portalApp.js`、`service119App.js`：與此 public page 直接相關的 endpoint 仍只有 `citizenCase/caseList` 和 `appConfig/getMaps`；`getMaps` 是底圖設定。`onClickRow` 只以地點／TM97 座標呼叫地圖，無 case detail ID 或 detail endpoint。`portalApp.js` 出現的 `no/flowId/seq` 屬於其他 workflow UI，沒有與 citizen case list 連結證據。
+
+### Candidate matrix
+
+| candidate | cross-poll stability | uniqueness evidence | mutable-field independence | verdict |
+|---|---|---|---|---|
+| row index | FAIL（18 次重排） | 不適用 | 不適用 | reject |
+| `caseStatus` | FAIL（已派遣→已出勤） | 不適用 | mutable | reject |
+| `inTime` only | stable within sample | 當前無重複，但未證明跨未來案例 | 不足 entropy | reject |
+| `inTime + dpKdid + csKindName + csCodeName + csPlaceFuzzy` | PASS（一次 status update） | 13 snapshots 未見重複 | status／row index 已排除；location update 未驗證 | **not accepted** |
+
+結論維持 **`TPE_IDENTITY_BLOCKED`**：有秒級時間與一個 promising composite，但沒有官方 stable ID，也沒有足夠長期 update／reappearance／location-change 與 collision evidence 來安全採用它。不得實作 speculative adapter、不得進 staging 或 production Shadow。
