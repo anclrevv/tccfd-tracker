@@ -9,6 +9,6 @@
 - 空清單：尚未取得官方 contract；zero-row 必須 fail-closed，不能 reconciliation。
 - 官方 ID：未見；synthetic identity 使用 source namespace + 發生時間 + 案類／案別 + 地點，不含狀態或分隊。
 - 座標：未確認。
-- production Shadow：截至 2026-10-05 有 434 observations，其中 427 `COMPLETED`、7 次 `ParserStructureError`；failure 均 fail closed。成功 snapshot 為 4–15 rows，D1 有 31 cases／31 distinct source keys、10 active；outbox 0。
-- identity quality：已記錄 2 個 `IDENTITY_AMBIGUITY` event；雖沒有 duplicate source key，仍表示 live 資料曾出現 composite identity 無法安全判定的形狀。
-- availability／coverage／enabled：limited；火災、EMS 與災害搶救；staging 與 production Collector Shadow 完成。Public 受真實 empty contract未證實、長期 identity 與已觀察 ambiguity 阻擋，維持 Shadow。
+- production Shadow：2026-10-05 本輪檢查時有 462 observations，其中 455 `COMPLETED`、7 次 `ParserStructureError`；failure 均 fail closed。最近成功 snapshot 為 13 rows；outbox 0。
+- identity quality：兩個 `IDENTITY_AMBIGUITY` event（2026-10-04 23:00 UTC）已完成根因稽核。兩筆都是同一分鐘的「緊急救護／車禍」，但分別位於中壢區中園路與洽溪路／民權路四段、派遣分隊亦不同；該輪由 7 rows 正常變為 8 rows，後續快照維持 8 rows。現有 source-namespaced synthetic key 含地點，因此兩筆 key 不同、沒有 duplicate 或重複寫入。警示來自 shared ambiguity detector 的較粗 `time + class + type` 對照，不代表 parser 漂移或將兩案合併。歷史 raw HTML 不保留於 production，故只能以 canonical event snapshot 與 observation metadata 交叉驗證；對應 regression fixture 已加入。
+- availability／coverage／enabled：limited；火災、EMS 與災害搶救；staging 與 production Collector Shadow 完成。Public 仍受真實 empty contract未證實、沒有官方 stable ID 與需要更長期的自然 identity evidence 阻擋，維持 Shadow。

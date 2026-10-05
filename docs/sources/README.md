@@ -7,11 +7,11 @@
 | source id | 縣市 | availability | coverage（火災／救護／救援） | adapter | parser | registry enabled | 實際部署 |
 |---|---|---|---|---|---|---:|---:|
 | `taipei-fire` | 臺北市 | available | 是／是／未知 | API contract已定位；`IDENTITY_BLOCKED` | — | 否 | Disabled |
-| `new-taipei-fire` | 新北市 | unverified | 未知／未知／未知 | GeoJSON Point 語意未證明；`SEMANTIC_BLOCKED` | — | 否 | Disabled |
+| `new-taipei-fire` | 新北市 | unverified | 未知／未知／未知 | 官方僅公開 vehicle／task GeoJSON，沒有 textual incident feed；`SEMANTIC_BLOCKED` | — | 否 | Disabled |
 | `keelung-fire` | 基隆市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Collector / Public |
 | `taoyuan-fire` | 桃園市 | limited | 是／是／未知 | `taoyuan-html` fixture／live probe／staging 與 production Collector Shadow 完成；空清單仍 fail-closed | `taoyuan-table-classic@0.1.0` | 是 | Shadow |
 | `hsinchu-city-fire` | 新竹市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Collector / Public |
-| `hsinchu-county-fire` | 新竹縣 | unavailable | 否／否／否 | none；`NO_PUBLIC_REALTIME_SOURCE_FOUND` | — | 否 | Disabled |
+| `hsinchu-county-fire` | 新竹縣 | unavailable | 否／否／否 | 「即時災情」為數日到數週間隔的手動公告，不是 live case feed；`NO_PUBLIC_REALTIME_SOURCE_FOUND` | — | 否 | Disabled |
 | `miaoli-fire` | 苗栗縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Collector / Public |
 | `taichung-fire` | 臺中市 | available | 是／是／未知 | `taichung-list` | `taichung-list@1.3.0` | 是 | Direct / Public |
 | `changhua-fire` | 彰化縣 | available | 是／是／未知 | `changhua-list` | `changhua-list@0.1.0` | 是 | Direct / Public |
@@ -21,11 +21,11 @@
 | `chiayi-county-fire` | 嘉義縣 | limited | 未知／未知／未知 | `chiayi-county-html` fixture／live probe／Pi signed-ingest staging 與 production quality gate 完成 | `chiayi-county-cases@0.1.0` | 是 | Collector / Public |
 | `tainan-fire` | 臺南市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Collector / Public |
 | `kaohsiung-fire` | 高雄市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Collector / Public |
-| `pingtung-fire` | 屏東縣 | available | 是／是／未知 | `pingtung-html` prototype；`IDENTITY_BLOCKED` | `pingtung-news119@0.1.0` | 否 | Disabled |
+| `pingtung-fire` | 屏東縣 | available | 是／是／未知 | `pingtung-html` prototype；重查未見 hidden official ID，`IDENTITY_BLOCKED` | `pingtung-news119@0.1.0` | 否 | Disabled |
 | `yilan-fire` | 宜蘭縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Collector / Public |
 | `hualien-fire` | 花蓮縣 | unavailable | 否／否／否 | none；`NO_PUBLIC_REALTIME_SOURCE_FOUND` | — | 否 | Disabled |
 | `taitung-fire` | 臺東縣 | limited | 是／是／未知 | 官方 DTS 六欄；staging、production Shadow 與 quality gate 完成 | `dts@1.0.0` | 是 | Collector / Public |
-| `penghu-fire` | 澎湖縣 | unverified | 是／是／未知 | 官方明文 HTTP DTS；`TRANSPORT_BLOCKED` | — | 否 | Disabled |
+| `penghu-fire` | 澎湖縣 | unverified | 是／是／未知 | 官方只連明文 HTTP DTS，HTTPS probe 無法完成；`TRANSPORT_BLOCKED` | — | 否 | Disabled |
 | `kinmen-fire` | 金門縣 | unavailable | 否／否／否 | none；`NO_PUBLIC_REALTIME_SOURCE_FOUND` | — | 否 | Disabled |
 | `lienchiang-fire` | 連江縣 | unavailable | 否／否／否 | none；`NO_PUBLIC_REALTIME_SOURCE_FOUND` | — | 否 | Disabled |
 

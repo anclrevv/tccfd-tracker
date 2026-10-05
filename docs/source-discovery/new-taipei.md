@@ -16,3 +16,10 @@
 兩次相隔 5 秒的 API snapshot 都有 4 features、合計 5 個 `caseList` rows，feature IDs 短時間內相同；type 分布為 3 個 `AmbulanceBack`、1 個 `FireV2`。`caseList` 仍只有 `path,startPoint,startPointInfo,startPointKey`，沒有案件受理時間、案類、狀態或可驗證的 incident ID。
 
 這些證據更符合任務／車輛或 operational resource 圖層，而不是可安全建立 identity 的逐案 feed。Point 語意仍未獲官方 schema 或 UI 行為證明，來源維持 **`NWT_SEMANTIC_BLOCKED`**；不得把 geometry 當案件座標。
+
+## 2026-10-05 textual-feed separation
+
+- 再讀公開 SPA menu API：`GET /v3/api/menu/newsInfo` 的「目前救援」只列出一個 `layer-rescue`，API URL 為 `v3/api/map/dynamic/layer/rescue`；沒有第二個 list／incident／dispatch endpoint。
+- live API 此輪回傳 5 個 `AmbulanceBack` features。官方 bundle 將其明確渲染為「救護車」與「起點 前往 終點」；`FireV2` 則渲染為「出勤消防車」。因此 Point 是 vehicle／任務 operational view，不能推論為 incident location。
+- feature 與 `caseList` 仍未提供受理時間、案類、案件狀態、文字案件地點或跨輪可驗證的 incident ID。**textual case feed track = unavailable；GeoJSON track = semantic blocked。**
+- 未來只在官方 menu 新增文字案件 endpoint、feature schema 出現可驗證 incident fields，或官方說明澄清 geometry/featureId 語意時重開研究；在此之前不實作 adapter。

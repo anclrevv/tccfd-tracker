@@ -8,6 +8,7 @@ import taoNormal from "./fixtures/sources/taoyuan/normal.html?raw";
 import taoUnknown from "./fixtures/sources/taoyuan/unknown-status.html?raw";
 import taoEmpty from "./fixtures/sources/taoyuan/valid-empty.html?raw";
 import taoInvalid from "./fixtures/sources/taoyuan/schema-mismatch.html?raw";
+import taoSameTime from "./fixtures/sources/taoyuan/same-time-distinct-location.html?raw";
 import cityEmpty from "./fixtures/sources/chiayi-city/valid-empty.html?raw";
 import cityNormal from "./fixtures/sources/chiayi-city/normal.html?raw";
 import cityInvalid from "./fixtures/sources/chiayi-city/schema-mismatch.html?raw";
@@ -34,6 +35,18 @@ describe("Taoyuan verified table contract", () => {
     const original = normalizeObservation(raw, source);
     const changed = normalizeObservation({ ...raw, rawStatus: "已完成", dispatchUnitsRaw: "乙分隊" }, source);
     expect(await generateCaseIdentity(original, source.id)).toEqual(await generateCaseIdentity(changed, source.id));
+  });
+
+  it("keeps simultaneous same-time/type incidents at distinct locations distinct", async () => {
+    const rows = parseTaoyuanHtml(taoSameTime).observations.map((row) => normalizeObservation(row, source));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.acceptedAt).toBe(rows[1]!.acceptedAt);
+    expect(rows[0]!.caseClass).toBe(rows[1]!.caseClass);
+    expect(rows[0]!.caseType).toBe(rows[1]!.caseType);
+    expect(rows[0]!.locationNormalized).not.toBe(rows[1]!.locationNormalized);
+    expect(await generateCaseIdentity(rows[0]!, source.id)).not.toEqual(
+      await generateCaseIdentity(rows[1]!, source.id),
+    );
   });
 
   it("fails closed for schema drift, pagination, and the unverified empty contract", async () => {

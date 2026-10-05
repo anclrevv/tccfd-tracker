@@ -9,5 +9,5 @@
 - official ID：未見；時間為民國年格式時轉為 Gregorian timestamp，synthetic identity 不含狀態或分隊。
 - status vocabulary：未有 active fire row 可驗證；未識別值保留 `UNKNOWN`。
 - transport：Cloudflare egress 於 2026-10-04 回 520；Pi／本機 GET 200，因此只標記為 Collector candidate，不做 automatic fallback。Public landing URL 與 exact fragment fetch URL 分開記錄。
-- production Shadow：截至 2026-10-05 已有 747 次 Collector observations，全部 `COMPLETED`、0 failures；726 次為官方合法 empty marker，21 次為 1 row。D1 僅累積 1 case／1 distinct source key，之後正常產生 `CASE_NOT_LISTED`，outbox 0。
+- production Shadow：截至 2026-10-05 已有 772 次 Collector observations，全部 `COMPLETED`、0 failures；751 次為官方合法 empty marker，21 次為 1 row。D1 僅累積 1 case／1 distinct source key，事件為 1 `CASE_CREATED`、1 `STATUS_CHANGED`、1 `CASE_NOT_LISTED`，沒有 reappearance 或 units update，outbox 0。
 - availability／coverage／registry-ready：limited；fire=true、ems=false、rescue=unknown。合法 empty 已證實且 fail-closed contract 正常，但目前只有單一案件的 active evidence，不足以驗證長期 identity／更新完整性；維持 Collector Shadow，不進 PUBLIC。
