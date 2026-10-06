@@ -31,7 +31,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     cases:[],initialized:false,removedIds:new Set(),changes:new Map(),selectedId:null,hoveredId:null,quickStatus:"",
     geographyFilter:null,geographyHover:null,refreshing:false,hiddenAt:null,refreshFeedbackTimer:null,map:null,markerLayer:null,
     markers:new Map(),metricInitialized:false,autoRefreshTimer:null,nextRefreshAt:null,refreshMessage:null,sourceMeta:null,
-    scopeSourceId:"",scopeCounts:new Map(),positions:new Map(),activityEvents:[],activityTimer:null,mapActivityTimer:null,mapMotion:null
+    scopeSourceId:"",scopeEpoch:0,pendingScopeRefresh:false,scopeCounts:new Map(),positions:new Map(),activityEvents:[],activityTimer:null,mapActivityTimer:null,mapMotion:null
   };
 
   async function getJson(url) {
@@ -119,27 +119,27 @@ export const LIVE_DASHBOARD_JS = `(() => {
   function currentFilterValues() {
     return {keyword:byId("keywordFilter").value.trim().toLocaleLowerCase("zh-TW"),caseClass:byId("classFilter").value,district:byId("districtFilter").value,type:byId("typeFilter").value,unit:byId("unitFilter").value,status:byId("statusFilter").value || state.quickStatus};
   }
-  function matchesFilters(item) {
+  function matchesFilters(item,ignoreGeography) {
     const filter = currentFilterValues();
     if (filter.status && item.normalized_status !== filter.status) return false;
     if (filter.caseClass && item.case_class !== filter.caseClass) return false;
     if (filter.district && item.district !== filter.district) return false;
     if (filter.type && item.case_type !== filter.type) return false;
     if (filter.unit && !(item.dispatch_units || []).includes(filter.unit)) return false;
-    if (state.geographyFilter) {
+    if (state.geographyFilter && !ignoreGeography) {
       const value = state.scopeSourceId ? item.district : item.municipality;
       if (value !== state.geographyFilter) return false;
     }
     if (!filter.keyword) return true;
     return [item.case_class,item.case_type,item.district,item.location,item.raw_status,item.municipality].concat(item.dispatch_units || []).filter(Boolean).join(" ").toLocaleLowerCase("zh-TW").includes(filter.keyword);
   }
-  function filteredCases() { return state.cases.filter(matchesFilters); }
+  function filteredCases() { return state.cases.filter((item) => matchesFilters(item)); }
   function activeMapCases() { return filteredCases().filter((item) => item.listing_state === "ACTIVE" && item.normalized_status !== "RETURNED"); }
-  async function loadAllActiveCases() {
+  async function loadAllActiveCases(sourceId) {
     const cases = []; let cursor = null;
     for (let page = 0; page < MAX_API_PAGES; page += 1) {
       const params = new URLSearchParams({listing_state:"ACTIVE",limit:"100"});
-      if (state.scopeSourceId) params.set("source_id",state.scopeSourceId);
+      if (sourceId) params.set("source_id",sourceId);
       if (cursor) params.set("cursor",cursor);
       const result = await getJson("/api/v1/cases?" + params.toString()); cases.push(...result.data); cursor = result.next_cursor;
       if (!cursor) return sortedCases(cases);
@@ -184,7 +184,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const target = byId("scopeOptions"); target.replaceChildren(); const normalized = (query || "").trim().toLocaleLowerCase("zh-TW");
     const entries = [{id:"",municipality:"全台公開來源"}].concat(scopeSources()).filter((source) => !normalized || source.municipality.toLocaleLowerCase("zh-TW").includes(normalized));
     entries.forEach((source) => {
-      const option = document.createElement("button"); option.type = "button"; option.className = "scope-option"; option.dataset.sourceId = source.id; option.setAttribute("role","option"); option.setAttribute("aria-selected",String(source.id === state.scopeSourceId));
+      const option = document.createElement("button"); option.type = "button"; option.className = "scope-option"; option.dataset.sourceId = source.id; option.setAttribute("role","option"); option.setAttribute("aria-selected",String(source.id === state.scopeSourceId)); option.tabIndex = source.id === state.scopeSourceId ? 0 : -1;
       const label = document.createElement("span"); label.textContent = source.municipality; const count = document.createElement("strong"); count.textContent = scopeCount(source.id) + " 件"; option.append(label,count);
       option.addEventListener("click",() => chooseScope(source.id)); target.append(option);
     });
@@ -205,8 +205,8 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
   function chooseScope(sourceId) {
     if (sourceId === state.scopeSourceId) { closeScopeMenu(true); return; }
-    state.scopeSourceId = sourceId; byId("scopeSelector").value = sourceId; state.cases = []; state.removedIds = new Set(); state.positions = new Map(); state.initialized = false; state.selectedId = null; state.hoveredId = null; state.geographyFilter = null; state.activityEvents = [];
-    closeScopeMenu(true); if (state.mapMotion) state.mapMotion.resetForScope(mapConfigForScope()); if (state.markerLayer) state.markerLayer.clearLayers(); state.markers.clear(); renderActivity(); refreshNow(false,true);
+    state.scopeEpoch += 1; state.scopeSourceId = sourceId; byId("scopeSelector").value = sourceId; state.cases = []; state.removedIds = new Set(); state.positions = new Map(); state.initialized = false; state.selectedId = null; state.hoveredId = null; state.geographyFilter = null; state.activityEvents = [];
+    closeScopeMenu(true); if (byId("caseDialog").open) byId("caseDialog").close(); if (state.mapMotion) state.mapMotion.resetForScope(mapConfigForScope()); state.markers.forEach((record) => { if (record.removeTimer) clearTimeout(record.removeTimer); if (record.glideFrame) cancelAnimationFrame(record.glideFrame); }); if (state.markerLayer) state.markerLayer.clearLayers(); state.markers.clear(); clearTimeout(state.mapActivityTimer); byId("mapActivity").querySelector("span").textContent = "監看中"; byId("mapActivity").classList.remove("has-event"); byId("clearGeography").hidden = true; renderActivity(); renderGeography(); renderFeed([]); refreshNow(false,true);
   }
 
   function renderQuickFilters() {
@@ -223,7 +223,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
   function makeTag(text,className) { const tag = document.createElement("span"); tag.className = className; tag.textContent = text; return tag; }
   function createCaseItem(item) {
     const row = document.createElement("article"); row.className = "case-item"; row.dataset.caseId = item.id; row.setAttribute("role","listitem"); row.tabIndex = 0;
-    const time = document.createElement("div"); time.className = "case-time"; time.append(document.createElement("strong"),document.createElement("span"));
+    const time = document.createElement("div"); time.className = "case-time"; const timeIcon = document.createElement("div"); timeIcon.className = "case-time-icon"; timeIcon.setAttribute("aria-hidden","true"); time.append(timeIcon,document.createElement("strong"),document.createElement("span"));
     const summary = document.createElement("div"); summary.className = "case-summary"; const title = document.createElement("div"); title.className = "case-title";
     title.append(document.createElement("strong"),document.createElement("span"));
     const location = document.createElement("div"); location.className = "case-location"; summary.append(title,location);
@@ -235,7 +235,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
   function updateCaseItem(row,item,types) {
     row.setAttribute("aria-label",(item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + (item.raw_status || statusFor(item)[0]));
     row.classList.toggle("is-selected",state.selectedId === item.id); row.classList.toggle("is-hovered",state.hoveredId === item.id); row.classList.remove("is-entering","is-reappeared","is-status-changed","is-units-changed","is-leaving");
-    const time = row.querySelector(".case-time"); time.querySelector("strong").textContent = acceptedTime(item); time.querySelector("span").textContent = relativeTime(item.accepted_at);
+    const time = row.querySelector(".case-time"); time.querySelector(".case-time-icon").replaceChildren(caseIcon(item)); time.querySelector("strong").textContent = acceptedTime(item); time.querySelector("span").textContent = relativeTime(item.accepted_at);
     const title = row.querySelector(".case-title"); title.querySelector("strong").textContent = (item.district || "未提供") + " · " + (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別"); const tagSlot = title.querySelector("span:last-child"); tagSlot.replaceChildren();
     if (!state.scopeSourceId && item.municipality) tagSlot.append(makeTag(item.municipality,"municipality-badge"));
     if (types.includes("CASE_CREATED")) { const badge = makeTag("NEW","new-badge"); tagSlot.append(badge); setTimeout(() => badge.remove(),4500); }
@@ -256,18 +256,18 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
 
   class MapMotionController {
-    constructor(map) { this.map = map; this.scopeBaseline = null; this.userView = null; this.focusRestore = null; this.focusId = null; this.queue = []; this.timer = null; this.token = 0; this.userActiveUntil = 0; this.programmatic = false; }
+    constructor(map) { this.map = map; this.scopeBaseline = null; this.scopeBaselineFromCases = false; this.userView = null; this.focusRestore = null; this.focusId = null; this.autoRestore = null; this.queue = []; this.recentCreated = []; this.timer = null; this.userTimer = null; this.token = 0; this.userActiveUntil = 0; }
     view() { const center = this.map.getCenter(); return {center:[center.lat,center.lng],zoom:this.map.getZoom()}; }
-    runCamera(action) { this.programmatic = true; action(); window.setTimeout(() => { this.programmatic = false; },reducedMotion.matches ? 30 : 950); }
-    cancelAuto(clearQueue) { this.token += 1; if (this.timer !== null) clearTimeout(this.timer); this.timer = null; if (clearQueue) this.queue = []; this.map.stop(); }
-    userInteracted() { if (this.programmatic) return; this.cancelAuto(false); this.userActiveUntil = Date.now() + USER_CAMERA_GRACE_MS; window.setTimeout(() => { if (Date.now() >= this.userActiveUntil) this.userView = this.view(); this.processQueue(); },USER_CAMERA_GRACE_MS + 50); }
-    resetForScope(config) { this.cancelAuto(true); this.focusId = null; this.focusRestore = null; this.userView = null; state.selectedId = null; if (config && Array.isArray(config.center)) { this.scopeBaseline = {center:config.center.slice(),zoom:Number(config.zoom) || 7}; this.runCamera(() => this.map.setView(this.scopeBaseline.center,this.scopeBaseline.zoom,{animate:false})); } else this.scopeBaseline = null; }
+    runCamera(action) { action(); }
+    cancelAuto(clearQueue) { this.token += 1; if (this.timer !== null) clearTimeout(this.timer); this.timer = null; this.autoRestore = null; if (clearQueue) this.queue = []; this.map.stop(); }
+    userInteracted() { this.cancelAuto(true); this.userActiveUntil = Date.now() + USER_CAMERA_GRACE_MS; if (this.userTimer !== null) clearTimeout(this.userTimer); this.userTimer = setTimeout(() => { this.userTimer = null; this.userView = this.view(); this.processQueue(); },USER_CAMERA_GRACE_MS + 50); }
+    resetForScope(config) { this.cancelAuto(true); if (this.userTimer !== null) clearTimeout(this.userTimer); this.userTimer = null; this.userActiveUntil = 0; this.recentCreated = []; this.focusId = null; this.focusRestore = null; this.userView = null; this.scopeBaselineFromCases = false; state.selectedId = null; if (config && Array.isArray(config.center)) { this.scopeBaseline = {center:config.center.slice(),zoom:Number(config.zoom) || 7}; this.runCamera(() => this.map.setView(this.scopeBaseline.center,this.scopeBaseline.zoom,{animate:false})); } else this.scopeBaseline = null; }
     establishScopeBaseline(bounds,config) {
       if (!bounds.length) { if (config && Array.isArray(config.center)) this.resetForScope(config); return; }
-      this.cancelAuto(true); this.runCamera(() => this.map.fitBounds(bounds,{padding:[32,32],maxZoom:14,animate:false})); this.scopeBaseline = this.view(); this.userView = null;
+      this.cancelAuto(true); this.runCamera(() => this.map.fitBounds(bounds,{padding:[32,32],maxZoom:14,animate:false})); this.scopeBaseline = this.view(); this.scopeBaselineFromCases = true; this.userView = null;
     }
     focusCase(caseId,record,item,openPopup) {
-      if (!record) return; this.cancelAuto(true); if (!this.focusId) this.focusRestore = this.view(); this.focusId = caseId; state.selectedId = caseId; applyMarkerEmphasis();
+      if (!record) return; const restore = this.autoRestore || this.view(); this.cancelAuto(true); if (!this.focusId) this.focusRestore = restore; this.focusId = caseId; state.selectedId = caseId; applyMarkerEmphasis();
       const targetZoom = item.coordinate_precision === "DISTRICT" ? Math.max(12,Math.min(13,this.map.getMaxZoom())) : Math.max(15,Math.min(16,this.map.getMaxZoom())); const position = record.marker.getLatLng();
       this.runCamera(() => reducedMotion.matches ? this.map.setView(position,targetZoom,{animate:false}) : this.map.flyTo(position,targetZoom,{animate:true,duration:.75,easeLinearity:.25}));
       if (openPopup) window.setTimeout(() => { if (this.focusId === caseId) record.marker.openPopup(); },reducedMotion.matches ? 0 : 520);
@@ -277,21 +277,23 @@ export const LIVE_DASHBOARD_JS = `(() => {
       this.map.closePopup(); if (restore && target) this.runCamera(() => reducedMotion.matches ? this.map.setView(target.center,target.zoom,{animate:false}) : this.map.flyTo(target.center,target.zoom,{animate:true,duration:.7,easeLinearity:.25}));
     }
     enqueueCreated(caseIds) {
-      if (reducedMotion.matches || document.hidden || this.focusId) return; const now = Date.now(); caseIds.forEach((caseId) => { if (!this.queue.some((entry) => entry.caseId === caseId)) this.queue.push({caseId,expiresAt:now + NEW_CASE_FOCUS_TTL_MS}); }); this.processQueue();
+      if (document.hidden || this.focusId || !caseIds.length) return; const now = Date.now(); this.recentCreated = this.recentCreated.filter((entry) => now - entry.at < 5000); caseIds.forEach((caseId) => { this.recentCreated.push({caseId,at:now}); if (!this.queue.some((entry) => entry.caseId === caseId)) this.queue.push({caseId,expiresAt:now + NEW_CASE_FOCUS_TTL_MS}); });
+      if (this.recentCreated.length >= 3 && this.timer !== null) { const restore = this.autoRestore || this.view(); const ids = [...new Set(this.recentCreated.map((entry) => entry.caseId))]; this.cancelAuto(true); this.runBurst(ids,restore); return; }
+      this.processQueue();
     }
     processQueue() {
       if (this.timer !== null || this.focusId || Date.now() < this.userActiveUntil || !this.queue.length) return;
       this.queue = this.queue.filter((entry) => entry.expiresAt > Date.now()); if (!this.queue.length) return;
       if (this.queue.length >= 3) { const burst = this.queue.splice(0); this.runBurst(burst.map((entry) => entry.caseId)); return; }
       const entry = this.queue.shift(); const record = state.markers.get(entry.caseId); if (!record) { this.processQueue(); return; }
-      const restore = this.view(); const zoom = record.item.coordinate_precision === "DISTRICT" ? 12 : 14; const token = ++this.token;
-      this.runCamera(() => this.map.flyTo(record.marker.getLatLng(),zoom,{animate:true,duration:.82,easeLinearity:.25}));
-      this.timer = setTimeout(() => { if (token !== this.token) return; this.runCamera(() => this.map.flyTo(restore.center,restore.zoom,{animate:true,duration:.72,easeLinearity:.25})); this.timer = setTimeout(() => { this.timer = null; if (token === this.token) this.processQueue(); },1050); },1250);
+      const restore = this.view(); this.autoRestore = restore; const zoom = record.item.coordinate_precision === "DISTRICT" ? 12 : 14; const token = ++this.token;
+      this.runCamera(() => reducedMotion.matches ? this.map.setView(record.marker.getLatLng(),zoom,{animate:false}) : this.map.flyTo(record.marker.getLatLng(),zoom,{animate:true,duration:.82,easeLinearity:.25}));
+      this.timer = setTimeout(() => { if (token !== this.token) return; this.runCamera(() => reducedMotion.matches ? this.map.setView(restore.center,restore.zoom,{animate:false}) : this.map.flyTo(restore.center,restore.zoom,{animate:true,duration:.72,easeLinearity:.25})); this.timer = setTimeout(() => { this.timer = null; this.autoRestore = null; if (token === this.token) this.processQueue(); },reducedMotion.matches ? 30 : 800); },reducedMotion.matches ? 600 : 2050);
     }
-    runBurst(caseIds) {
+    runBurst(caseIds,returnView) {
       const points = caseIds.map((id) => state.markers.get(id)).filter(Boolean).map((record) => record.marker.getLatLng()); if (!points.length) return;
-      const restore = this.view(); const token = ++this.token; this.runCamera(() => this.map.fitBounds(points,{padding:[42,42],maxZoom:12,animate:true,duration:.8}));
-      this.timer = setTimeout(() => { if (token !== this.token) return; this.runCamera(() => this.map.flyTo(restore.center,restore.zoom,{animate:true,duration:.72})); this.timer = setTimeout(() => { this.timer = null; if (token === this.token) this.processQueue(); },1000); },1500);
+      const restore = returnView || this.view(); this.autoRestore = restore; const token = ++this.token; this.runCamera(() => this.map.fitBounds(points,{padding:[42,42],maxZoom:12,animate:!reducedMotion.matches,duration:.8}));
+      this.timer = setTimeout(() => { if (token !== this.token) return; this.runCamera(() => reducedMotion.matches ? this.map.setView(restore.center,restore.zoom,{animate:false}) : this.map.flyTo(restore.center,restore.zoom,{animate:true,duration:.72})); this.timer = setTimeout(() => { this.timer = null; this.autoRestore = null; if (token === this.token) this.processQueue(); },reducedMotion.matches ? 30 : 800); },reducedMotion.matches ? 600 : 1500);
     }
   }
 
@@ -333,12 +335,12 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const step = (now) => { const progress = Math.min(1,(now - started) / duration); const eased = 1 - Math.pow(1 - progress,3); record.marker.setLatLng([from.lat + (next[0] - from.lat) * eased,from.lng + (next[1] - from.lng) * eased]); if (progress < 1) record.glideFrame = requestAnimationFrame(step); else { record.glideFrame = null; done(); } }; record.glideFrame = requestAnimationFrame(step);
   }
   function syncMarkers(changes,fromRefresh) {
-    if (!initializeMap()) return; const changesById = changeMap(changes); const mappable = activeMapCases(); const wanted = new Set(); const bounds = []; let approximateCount = 0; const positionEvents = [];
+    if (!initializeMap()) return; const changesById = changeMap(changes); const mappable = activeMapCases(); const wanted = new Set(); let approximateCount = 0; const positionEvents = [];
     mappable.forEach((item) => {
-      const coordinates = safeCoordinates(item); if (!coordinates) return; wanted.add(item.id); bounds.push([coordinates.latitude,coordinates.longitude]); if (item.coordinate_precision === "DISTRICT") approximateCount += 1; const types = (changesById.get(item.id) || []).slice(); const existing = state.markers.get(item.id); const label = (item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + (item.raw_status || statusFor(item)[0]);
+      const coordinates = safeCoordinates(item); if (!coordinates) return; wanted.add(item.id); if (item.coordinate_precision === "DISTRICT") approximateCount += 1; const types = (changesById.get(item.id) || []).slice(); const existing = state.markers.get(item.id); const label = (item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + (item.raw_status || statusFor(item)[0]);
       if (!existing && state.initialized && fromRefresh && state.positions.has(item.id) && state.positions.get(item.id) === null) { types.push("MAP_POSITION_UPDATED"); positionEvents.push({caseId:item.id,type:"MAP_POSITION_UPDATED"}); }
       if (existing) {
-        if (existing.removeTimer) { clearTimeout(existing.removeTimer); existing.removeTimer = null; }
+        if (existing.removeTimer) { clearTimeout(existing.removeTimer); existing.removeTimer = null; const shell = existing.marker.getElement() && existing.marker.getElement().querySelector(".case-marker-shell"); if (shell) shell.classList.remove("is-leaving"); }
         const positionChanged = existing.latitude !== coordinates.latitude || existing.longitude !== coordinates.longitude || existing.coordinatePrecision !== item.coordinate_precision; if (positionChanged && state.initialized && fromRefresh) { types.push("MAP_POSITION_UPDATED"); positionEvents.push({caseId:item.id,type:"MAP_POSITION_UPDATED"}); }
         const finish = () => { existing.item = item; existing.latitude = coordinates.latitude; existing.longitude = coordinates.longitude; existing.coordinatePrecision = item.coordinate_precision; updateMarkerVisual(existing,item,types); existing.marker.setPopupContent(popupContent(item)); const element = existing.marker.getElement(); if (element) element.setAttribute("aria-label",label); applyMarkerEmphasis(); };
         existing.marker.options.title = label; existing.marker.options.alt = label; if (positionChanged && fromRefresh) animateMarkerPosition(existing,[coordinates.latitude,coordinates.longitude],finish); else { existing.marker.setLatLng([coordinates.latitude,coordinates.longitude]); finish(); }
@@ -347,13 +349,17 @@ export const LIVE_DASHBOARD_JS = `(() => {
       }
     });
     state.markers.forEach((record,id) => {
-      if (wanted.has(id)) return; const leaving = (changesById.get(id) || []).includes("CASE_NOT_LISTED"); const remove = () => { if (record.glideFrame) cancelAnimationFrame(record.glideFrame); state.markerLayer.removeLayer(record.marker); state.markers.delete(id); };
+      if (wanted.has(id)) return; const leaving = (changesById.get(id) || []).includes("CASE_NOT_LISTED"); const remove = () => { if (record.glideFrame) cancelAnimationFrame(record.glideFrame); state.markerLayer.removeLayer(record.marker); if (state.markers.get(id) === record) state.markers.delete(id); };
       if (leaving && fromRefresh && !reducedMotion.matches) { const shell = record.marker.getElement() && record.marker.getElement().querySelector(".case-marker-shell"); if (shell) shell.classList.add("is-leaving"); record.removeTimer = setTimeout(remove,720); } else remove();
     });
     if (fromRefresh) { const nextPositions = new Map(); state.cases.forEach((item) => { const coordinates = safeCoordinates(item); nextPositions.set(item.id,coordinates ? [coordinates.latitude,coordinates.longitude,item.coordinate_precision] : null); }); state.positions = nextPositions; }
     const waitingCount = Math.max(0,mappable.length - wanted.size); byId("mapCount").textContent = wanted.size + " / " + mappable.length + " 已定位" + (approximateCount ? " · " + approximateCount + " 約略" : "") + (waitingCount ? " · " + waitingCount + " 定位中" : "");
-    if (!bounds.length) { setMapMessage(mappable.length ? "等待背景定位" : "目前沒有符合條件的進行中案件",mappable.length ? "背景排程會持續處理地址；案件資料仍可在列表查看。" : "調整篩選條件即可重新顯示案件。"); }
-    else { byId("mapEmpty").hidden = true; state.map.invalidateSize(); if (!state.initialized && fromRefresh && state.mapMotion) state.mapMotion.establishScopeBaseline(bounds,mapConfigForScope()); }
+    if (!wanted.size) { setMapMessage(mappable.length ? "等待背景定位" : "目前沒有符合條件的進行中案件",mappable.length ? "背景排程會持續處理地址；案件資料仍可在列表查看。" : "調整篩選條件即可重新顯示案件。"); }
+    else { byId("mapEmpty").hidden = true; state.map.invalidateSize(); }
+    if (fromRefresh && state.mapMotion && !state.mapMotion.scopeBaselineFromCases && !state.mapMotion.userView && !state.mapMotion.focusId && Date.now() >= state.mapMotion.userActiveUntil) {
+      const scopeBounds = state.cases.filter((item) => item.listing_state === "ACTIVE" && item.normalized_status !== "RETURNED").map(safeCoordinates).filter(Boolean).map((coordinates) => [coordinates.latitude,coordinates.longitude]);
+      if (scopeBounds.length) state.mapMotion.establishScopeBaseline(scopeBounds,mapConfigForScope());
+    }
     if (positionEvents.length) recordActivity(positionEvents,new Map(),new Map(state.cases.map((item) => [item.id,item]))); applyMarkerEmphasis();
   }
   function setHovered(id) { state.hoveredId = id; document.querySelectorAll(".case-item").forEach((row) => row.classList.toggle("is-hovered",row.dataset.caseId === id)); applyMarkerEmphasis(); }
@@ -367,13 +373,13 @@ export const LIVE_DASHBOARD_JS = `(() => {
     if (change.type === "STATUS_CHANGED" && before && after) detail = statusFor(before)[0] + " → " + statusFor(after)[0];
     if (change.type === "UNITS_CHANGED") detail = (after.dispatch_units || []).join("、") || "派遣內容已更新";
     if (change.type === "MAP_POSITION_UPDATED") detail = item.coordinate_precision === "DISTRICT" ? "位置已更新" : "已取得道路級位置";
-    return {id:change.type + "-" + change.caseId + "-" + Date.now() + "-" + Math.random().toString(16).slice(2),caseId:change.caseId,type:change.type,sourceId:item.source_id,municipality:item.municipality || "公開來源",detail,occurredAt:Date.now()};
+    return {id:change.type + "-" + change.caseId + "-" + Date.now() + "-" + Math.random().toString(16).slice(2),caseId:change.caseId,type:change.type,sourceId:item.source_id,municipality:item.municipality || "公開來源",detail,filterItem:item,occurredAt:Date.now()};
   }
   function recordActivity(changes,beforeById,afterById) {
     changes.forEach((change) => { const event = activityItem(change,beforeById.get(change.caseId),afterById.get(change.caseId)); if (event) state.activityEvents.unshift(event); }); state.activityEvents = state.activityEvents.filter((event) => Date.now() - event.occurredAt <= ACTIVITY_WINDOW_MS).slice(0,80); renderActivity();
-    const latest = state.activityEvents[0]; if (latest) flashMapActivity(latest);
+    const latest = scopedActivity()[0]; if (latest) flashMapActivity(latest);
   }
-  function scopedActivity() { return state.activityEvents.filter((event) => !state.scopeSourceId || event.sourceId === state.scopeSourceId); }
+  function scopedActivity() { return state.activityEvents.filter((event) => (!state.scopeSourceId || event.sourceId === state.scopeSourceId) && matchesFilters(event.filterItem)); }
   function flashMapActivity(event) { const target = byId("mapActivity"); const meta = eventMeta[event.type] || ["資料更新",""]; target.querySelector("span").textContent = event.municipality + meta[0]; target.classList.add("has-event"); clearTimeout(state.mapActivityTimer); state.mapActivityTimer = setTimeout(() => { target.querySelector("span").textContent = "監看中"; target.classList.remove("has-event"); },2800); }
   function renderActivity() {
     const events = scopedActivity(); const hud = byId("mapEventHud"); const list = byId("mapEventList"); list.replaceChildren(); events.slice(0,3).forEach((event,index) => { const meta = eventMeta[event.type] || ["資料更新","generic"]; const button = document.createElement("button"); button.type = "button"; button.className = "map-event-item event-" + meta[1]; button.style.setProperty("--event-opacity",String(Math.max(.45,1 - index * .28))); const title = document.createElement("strong"); title.textContent = meta[0]; const detail = document.createElement("span"); detail.textContent = event.municipality + " · " + event.detail; const time = document.createElement("small"); time.textContent = relativeTime(new Date(event.occurredAt).toISOString()); button.append(title,detail,time); button.addEventListener("click",() => selectCase(event.caseId,{scroll:true,popup:true})); list.append(button); }); hud.classList.toggle("is-idle",events.length === 0);
@@ -385,11 +391,11 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const trend = document.createElement("div"); trend.className = "activity-trend"; trend.setAttribute("aria-label","最近 60 分鐘頁面活動趨勢"); const now = Date.now(); const buckets = Array.from({length:5},() => 0); events.forEach((event) => { const age = now - event.occurredAt; const bucket = Math.min(4,Math.floor(age / (ACTIVITY_WINDOW_MS / 5))); buckets[4 - bucket] += 1; }); const max = Math.max(1,...buckets); buckets.forEach((count,index) => { const column = document.createElement("span"); column.style.setProperty("--activity-height",Math.max(8,(count / max) * 100) + "%"); column.title = String((index - 4) * 12) + " 分鐘：" + count + " 次"; trend.append(column); }); target.append(list,trend);
   }
   function renderGeography() {
-    const target = byId("geographyChart"); target.replaceChildren(); const field = state.scopeSourceId ? "district" : "municipality"; byId("geographyTitle").textContent = state.scopeSourceId ? "即時行政區分布" : "即時各縣市分布"; const counts = new Map(); state.cases.forEach((item) => { const label = item[field] || "未提供"; counts.set(label,(counts.get(label) || 0) + 1); }); const entries = Array.from(counts.entries()).sort((a,b) => b[1] - a[1]).slice(0,10); const max = Math.max(1,...entries.map((entry) => entry[1]));
-    entries.forEach(([label,count]) => { const button = document.createElement("button"); button.type = "button"; button.className = "bar-row interactive-bar"; button.setAttribute("aria-pressed",String(state.geographyFilter === label)); const name = document.createElement("span"); name.textContent = label; const bar = document.createElement("span"); bar.className = "bar-meter"; bar.style.setProperty("--bar-size",(count / max) * 100 + "%"); const value = document.createElement("strong"); value.className = "bar-value"; value.textContent = count + " 件"; button.append(name,bar,value); button.addEventListener("mouseenter",() => { state.geographyHover = label; applyMarkerEmphasis(); }); button.addEventListener("mouseleave",() => { state.geographyHover = null; applyMarkerEmphasis(); }); button.addEventListener("focus",() => { state.geographyHover = label; applyMarkerEmphasis(); }); button.addEventListener("blur",() => { state.geographyHover = null; applyMarkerEmphasis(); }); button.addEventListener("click",() => { state.geographyFilter = state.geographyFilter === label ? null : label; byId("clearGeography").hidden = !state.geographyFilter; renderGeography(); renderFilteredView(); }); target.append(button); });
+    const target = byId("geographyChart"); target.replaceChildren(); const field = state.scopeSourceId ? "district" : "municipality"; byId("geographyTitle").textContent = state.scopeSourceId ? "即時行政區分布" : "即時各縣市分布"; const counts = new Map(); state.cases.filter((item) => matchesFilters(item,true)).forEach((item) => { const label = item[field] || "未提供"; counts.set(label,(counts.get(label) || 0) + 1); }); const entries = Array.from(counts.entries()).sort((a,b) => b[1] - a[1]).slice(0,10); const max = Math.max(1,...entries.map((entry) => entry[1]));
+    entries.forEach(([label,count]) => { const button = document.createElement("button"); button.type = "button"; button.className = "bar-row interactive-bar"; button.setAttribute("aria-pressed",String(state.geographyFilter === label)); const name = document.createElement("span"); name.textContent = label; const bar = document.createElement("span"); bar.className = "bar-meter"; bar.style.setProperty("--bar-size",(count / max) * 100 + "%"); const value = document.createElement("strong"); value.className = "bar-value"; value.textContent = count + " 件"; button.append(name,bar,value); button.addEventListener("mouseenter",() => { state.geographyHover = label; applyMarkerEmphasis(); }); button.addEventListener("mouseleave",() => { state.geographyHover = null; applyMarkerEmphasis(); }); button.addEventListener("focus",() => { state.geographyHover = label; applyMarkerEmphasis(); }); button.addEventListener("blur",() => { state.geographyHover = null; applyMarkerEmphasis(); }); button.addEventListener("click",() => { state.geographyFilter = state.geographyFilter === label ? null : label; byId("clearGeography").hidden = !state.geographyFilter; renderFilteredView(); }); target.append(button); });
     if (!entries.length) { const empty = document.createElement("p"); empty.className = "empty-copy"; empty.textContent = "目前尚無即時案件"; target.append(empty); }
   }
-  function renderFilteredView() { if (state.selectedId && !filteredCases().some((item) => item.id === state.selectedId) && state.mapMotion) state.mapMotion.clearFocus(true); renderFeed([]); syncMarkers([],false); }
+  function renderFilteredView() { if (state.selectedId && !filteredCases().some((item) => item.id === state.selectedId) && state.mapMotion) state.mapMotion.clearFocus(true); renderFeed([]); syncMarkers([],false); renderGeography(); renderActivity(); }
 
   function addDetailField(parent,label,value) { const row = document.createElement("div"); const name = document.createElement("span"); const content = document.createElement("strong"); name.textContent = label; content.textContent = value || "—"; row.append(name,content); parent.append(row); }
   async function openCaseDetails(id) {
@@ -405,7 +411,12 @@ export const LIVE_DASHBOARD_JS = `(() => {
     state.metricInitialized = true;
   }
   function applyHealth(data) {
-    const copy = {no_recent_successful_crawl:"資料逾時",latest_crawl_failed:"最新資料抓取失敗",crawler_run_stalled:"後台同步中斷",crawl_in_progress:"資料更新中",telegram_failed_outbox:"通知傳送失敗",telegram_pending_backlog:"通知佇列壅塞"}; const priority = ["latest_crawl_failed","crawler_run_stalled","telegram_failed_outbox","telegram_pending_backlog","no_recent_successful_crawl","crawl_in_progress"]; const reasons = Array.isArray(data.reasons) ? data.reasons : []; const reason = priority.find((item) => reasons.includes(item)) || reasons[0]; byId("systemState").textContent = data.status === "healthy" ? "系統正常" : (copy[reason] || "系統狀態需注意"); byId("systemState").title = reasons.map((item) => copy[item] || item).join("、"); const scopedHealth = state.scopeSourceId && data.sources ? data.sources[state.scopeSourceId] : null; const healthSources = data.sources ? Object.values(data.sources) : []; const lastSuccessfulFetch = (scopedHealth && scopedHealth.lastSuccessfulFetch) || (data.source && data.source.lastSuccessfulFetch) || healthSources.map((source) => source.lastSuccessfulFetch).filter(Boolean).sort().at(-1); const text = lastSuccessfulFetch ? "資料同步 " + timeFormatter.format(new Date(lastSuccessfulFetch)) : "尚無成功同步"; byId("headerLastUpdated").textContent = text; byId("operationsLastUpdated").textContent = text; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy");
+    const copy = {no_recent_successful_crawl:"資料逾時",latest_crawl_failed:"最新資料抓取失敗",crawler_run_stalled:"後台同步中斷",crawl_in_progress:"資料更新中",telegram_failed_outbox:"通知傳送失敗",telegram_pending_backlog:"通知佇列壅塞"};
+    const sources = data.sources || {}; const healthSources = Object.values(sources); const degraded = healthSources.filter((source) => source.status !== "healthy"); const summary = data.public_status || {};
+    const healthy = Number.isFinite(summary.healthy_sources) ? summary.healthy_sources : healthSources.length - degraded.length; const total = Number.isFinite(summary.enabled_sources) ? summary.enabled_sources : healthSources.length;
+    const stateLink = byId("systemState"); stateLink.textContent = healthy + " / " + total + " 公開來源正常"; stateLink.classList.toggle("is-degraded",data.status !== "healthy");
+    const degradedNames = degraded.map((source) => { const reasons = Array.isArray(source.reasons) ? source.reasons : []; return source.municipality + " · " + (copy[reasons[0]] || "資料需留意"); }); stateLink.title = degradedNames.length ? degradedNames.join("；") : "查看完整系統狀態";
+    const scopedHealth = state.scopeSourceId ? sources[state.scopeSourceId] : null; const lastSuccessfulFetch = (scopedHealth && scopedHealth.lastSuccessfulFetch) || (data.source && data.source.lastSuccessfulFetch) || healthSources.map((source) => source.lastSuccessfulFetch).filter(Boolean).sort().at(-1); const text = lastSuccessfulFetch ? "資料同步 " + timeFormatter.format(new Date(lastSuccessfulFetch)) : "尚無成功同步"; byId("headerLastUpdated").textContent = text; byId("operationsLastUpdated").textContent = text; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy");
   }
   function applyCases(next,silent) {
     const beforeCases = state.cases; const baselineOnly = !state.initialized || silent; const diff = detectCaseChanges(beforeCases,next,state.removedIds,baselineOnly); const cameraChanges = baselineOnly ? [] : selectMotionChanges(diff.changes,next); const boundedMotion = cameraChanges.length !== diff.changes.length; state.removedIds = diff.removedIds; state.cases = next; updateScopeCounts(next); updateFilterOptions(); renderQuickFilters(); renderFeed(diff.changes); syncMarkers(diff.changes,true); renderGeography(); populateScopeSelector();
@@ -419,22 +430,40 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
   function setRefreshPresentation(active,message) { const button = byId("refreshButton"); button.disabled = active; button.classList.toggle("is-refreshing",active); button.setAttribute("aria-busy",String(active)); byId("refreshButtonLabel").textContent = active ? "同步中…" : "立即同步"; clearTimeout(state.refreshFeedbackTimer); state.refreshFeedbackTimer = null; state.refreshMessage = message || null; if (message) { const target = byId("lastUpdated"); const feedback = byId("refreshFeedback"); feedback.textContent = message; byId("operationsLastUpdated").textContent = message; target.classList.remove("updated"); if (!active) requestAnimationFrame(() => target.classList.add("updated")); } updateRefreshCountdown(); if (!active && message) state.refreshFeedbackTimer = setTimeout(() => { state.refreshMessage = null; byId("lastUpdated").classList.remove("updated"); updateRefreshCountdown(); },2200); }
   async function refreshAll(manual,silent) {
-    if (state.refreshing) return; state.refreshing = true; const started = Date.now(); let failed = false; let casesUpdated = false; if (manual) { clearTimeout(state.refreshFeedbackTimer); setRefreshPresentation(true,"正在讀取最新資料…"); } else updateRefreshCountdown();
-    try { const metadata = state.sourceMeta ? Promise.resolve({data:state.sourceMeta}) : getJson("/api/v1/meta"); const params = new URLSearchParams(); if (state.scopeSourceId) params.set("source_id",state.scopeSourceId); const summaryUrl = "/api/v1/stats/summary" + (params.size ? "?" + params.toString() : ""); const results = await Promise.allSettled([loadAllActiveCases(),getJson(summaryUrl),getHealth(),metadata]); if (results[3].status === "fulfilled") { state.sourceMeta = results[3].value.data; populateScopeSelector(); } if (results[0].status === "fulfilled") { applyCases(results[0].value,silent); casesUpdated = true; byId("errorBanner").hidden = true; pulseLiveIndicator(); } else { failed = true; showError(results[0].reason instanceof Error ? results[0].reason.message : "即時案件讀取失敗"); } if (results[1].status === "fulfilled") applySummary(results[1].value.data); else failed = true; if (results[2].status === "fulfilled") applyHealth(results[2].value); else { byId("systemState").textContent = "狀態無法取得"; document.querySelector(".live-dot").classList.add("degraded"); } if (silent && casesUpdated) byId("feedMessage").textContent = "已同步最新案件"; }
+    if (state.refreshing) return; state.refreshing = true; const started = Date.now(); const scopeEpoch = state.scopeEpoch; const sourceId = state.scopeSourceId; let failed = false; let casesUpdated = false; if (manual) { clearTimeout(state.refreshFeedbackTimer); setRefreshPresentation(true,"正在讀取最新資料…"); } else updateRefreshCountdown();
+    try {
+      const metadata = state.sourceMeta ? Promise.resolve({data:state.sourceMeta}) : getJson("/api/v1/meta"); const params = new URLSearchParams(); if (sourceId) params.set("source_id",sourceId); const summaryUrl = "/api/v1/stats/summary" + (params.size ? "?" + params.toString() : "");
+      const results = await Promise.allSettled([loadAllActiveCases(sourceId),getJson(summaryUrl),getHealth(),metadata]);
+      if (scopeEpoch !== state.scopeEpoch) return;
+      if (results[3].status === "fulfilled") { state.sourceMeta = results[3].value.data; populateScopeSelector(); }
+      if (results[0].status === "fulfilled") { applyCases(results[0].value,silent); casesUpdated = true; byId("errorBanner").hidden = true; pulseLiveIndicator(); } else { failed = true; showError(results[0].reason instanceof Error ? results[0].reason.message : "即時案件讀取失敗"); }
+      if (results[1].status === "fulfilled") applySummary(results[1].value.data); else failed = true;
+      if (results[2].status === "fulfilled") applyHealth(results[2].value); else { byId("systemState").textContent = "狀態無法取得"; document.querySelector(".live-dot").classList.add("degraded"); }
+      if (silent && casesUpdated) byId("feedMessage").textContent = "已同步最新案件";
+    }
     catch (error) { failed = true; showError(error instanceof Error ? error.message : "畫面更新失敗，系統將在下一輪重試"); }
     finally { try { if (manual) { const delay = Math.max(0,450 - (Date.now() - started)); if (delay) await new Promise((resolve) => setTimeout(resolve,delay)); setRefreshPresentation(false,failed ? "部分資料同步失敗" : "已同步最新案件"); } } finally { state.refreshing = false; updateRefreshCountdown(); } }
   }
-  function scheduleAutoRefresh() { if (state.autoRefreshTimer !== null) clearTimeout(state.autoRefreshTimer); state.nextRefreshAt = Date.now() + POLL_INTERVAL_MS; updateRefreshCountdown(); state.autoRefreshTimer = setTimeout(() => { state.autoRefreshTimer = null; state.nextRefreshAt = null; if (document.hidden) { scheduleAutoRefresh(); return; } void refreshAll(false,false).finally(() => scheduleAutoRefresh()); },POLL_INTERVAL_MS); }
-  function refreshNow(manual,silent) { if (state.autoRefreshTimer !== null) clearTimeout(state.autoRefreshTimer); state.autoRefreshTimer = null; state.nextRefreshAt = null; updateRefreshCountdown(); void refreshAll(manual,silent).finally(() => scheduleAutoRefresh()); }
+  function scheduleAutoRefresh() { if (state.autoRefreshTimer !== null) clearTimeout(state.autoRefreshTimer); state.nextRefreshAt = Date.now() + POLL_INTERVAL_MS; updateRefreshCountdown(); state.autoRefreshTimer = setTimeout(() => { state.autoRefreshTimer = null; state.nextRefreshAt = null; if (document.hidden) { scheduleAutoRefresh(); return; } refreshNow(false,false); },POLL_INTERVAL_MS); }
+  function refreshNow(manual,silent) { if (state.autoRefreshTimer !== null) clearTimeout(state.autoRefreshTimer); state.autoRefreshTimer = null; state.nextRefreshAt = null; updateRefreshCountdown(); if (state.refreshing) { state.pendingScopeRefresh = state.pendingScopeRefresh || silent; return; } void refreshAll(manual,silent).finally(() => { if (state.pendingScopeRefresh) { state.pendingScopeRefresh = false; refreshNow(false,true); } else scheduleAutoRefresh(); }); }
   function closeFilters(returnFocus) { const details = byId("advancedFilters"); details.open = false; byId("filterBackdrop").hidden = true; if (returnFocus) details.querySelector("summary").focus(); }
 
   byId("filterForm").addEventListener("submit",(event) => event.preventDefault()); byId("keywordFilter").addEventListener("input",renderFilteredView);
   ["classFilter","districtFilter","typeFilter","unitFilter","statusFilter"].forEach((id) => byId(id).addEventListener("change",() => { if (id === "statusFilter" && byId(id).value) { state.quickStatus = ""; renderQuickFilters(); } renderFilteredView(); }));
-  byId("resetButton").addEventListener("click",() => { byId("filterForm").reset(); state.quickStatus = ""; state.geographyFilter = null; byId("clearGeography").hidden = true; renderQuickFilters(); renderGeography(); renderFilteredView(); }); byId("applyFilters").addEventListener("click",() => closeFilters(true)); byId("closeFilters").addEventListener("click",() => closeFilters(true)); byId("filterBackdrop").addEventListener("click",() => closeFilters(true));
+  byId("resetButton").addEventListener("click",() => { byId("filterForm").reset(); state.quickStatus = ""; state.geographyFilter = null; byId("clearGeography").hidden = true; renderQuickFilters(); renderFilteredView(); }); byId("applyFilters").addEventListener("click",() => closeFilters(true)); byId("closeFilters").addEventListener("click",() => closeFilters(true)); byId("filterBackdrop").addEventListener("click",() => closeFilters(true));
   byId("advancedFilters").addEventListener("toggle",() => { byId("filterBackdrop").hidden = !byId("advancedFilters").open; if (byId("advancedFilters").open && window.matchMedia("(max-width:700px)").matches) setTimeout(() => byId("classFilter").focus(),0); });
-  byId("clearGeography").addEventListener("click",() => { state.geographyFilter = null; byId("clearGeography").hidden = true; renderGeography(); renderFilteredView(); }); byId("refreshButton").addEventListener("click",() => refreshNow(true,false));
+  byId("clearGeography").addEventListener("click",() => { state.geographyFilter = null; byId("clearGeography").hidden = true; renderFilteredView(); }); byId("refreshButton").addEventListener("click",() => refreshNow(true,false));
   byId("mapLegendToggle").addEventListener("click",() => { const legend = byId("mapLegend"); const open = legend.classList.toggle("is-open"); byId("mapLegendToggle").setAttribute("aria-expanded",String(open)); });
   byId("scopeButton").addEventListener("click",() => byId("scopePopover").hidden ? openScopeMenu() : closeScopeMenu(true)); byId("scopeClose").addEventListener("click",() => closeScopeMenu(true)); byId("scopeBackdrop").addEventListener("click",() => closeScopeMenu(true)); byId("scopeSearch").addEventListener("input",() => renderScopeOptions(byId("scopeSearch").value));
+  byId("scopePopover").addEventListener("keydown",(event) => {
+    if (!["ArrowDown","ArrowUp","Home","End","Enter"].includes(event.key)) return;
+    const options = Array.from(byId("scopeOptions").querySelectorAll(".scope-option")); if (!options.length) return;
+    if (event.key === "Enter" && document.activeElement.classList.contains("scope-option")) { event.preventDefault(); document.activeElement.click(); return; }
+    if (event.key === "Enter") return;
+    event.preventDefault(); const current = options.indexOf(document.activeElement); const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : event.key === "ArrowDown" ? (current + 1) % options.length : (current < 0 ? options.length - 1 : (current - 1 + options.length) % options.length);
+    options.forEach((option) => { option.tabIndex = -1; }); options[next].tabIndex = 0; options[next].focus();
+  });
+  document.addEventListener("pointerdown",(event) => { if (!byId("scopePopover").hidden && !byId("scopePopover").contains(event.target) && !byId("scopeButton").contains(event.target) && !byId("scopeBackdrop").contains(event.target)) closeScopeMenu(false); });
   byId("scopeSelector").addEventListener("change",() => chooseScope(byId("scopeSelector").value));
   byId("closeDialog").addEventListener("click",() => byId("caseDialog").close()); byId("caseDialog").addEventListener("click",(event) => { if (event.target === byId("caseDialog")) byId("caseDialog").close(); }); byId("caseDialog").addEventListener("close",() => { if (state.mapMotion) state.mapMotion.clearFocus(true); });
   function trapFocus(container,event) { const focusable = Array.from(container.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter((node) => !node.hidden); if (!focusable.length) return; const first = focusable[0]; const last = focusable[focusable.length - 1]; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } }

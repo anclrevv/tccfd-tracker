@@ -1,4 +1,4 @@
-const DASHBOARD_ASSET_VERSION = "20";
+const DASHBOARD_ASSET_VERSION = "21";
 const HISTORY_ASSET_VERSION = "4";
 const ANALYTICS_ASSET_VERSION = "2";
 const SYSTEM_HEALTH_ASSET_VERSION = "1";
@@ -21,7 +21,7 @@ function header(showLiveStatus: boolean): string {
     </nav>
     <div class="header-status">
       ${showLiveStatus ? `<span id="liveIndicator" class="live-indicator"><span class="live-dot" aria-hidden="true"></span><strong>LIVE</strong></span>` : `<span class="live-dot" aria-hidden="true"></span>`}
-      <span class="header-sync"><span id="systemState">讀取系統狀態…</span>${showLiveStatus ? `<span aria-hidden="true">·</span><span id="headerLastUpdated">尚未同步</span>` : ""}</span>
+      <span class="header-sync"><a id="systemState" href="/system-health" title="查看完整系統狀態">讀取系統狀態…</a>${showLiveStatus ? `<span aria-hidden="true">·</span><span id="headerLastUpdated">尚未同步</span>` : ""}</span>
     </div>
   </header>`;
 }

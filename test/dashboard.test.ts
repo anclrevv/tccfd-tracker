@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("進行中案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=20"');
+    expect(html).toContain('src="/dashboard.js?v=21"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=20"');
+    expect(html).toContain('href="/dashboard.css?v=21"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -85,7 +85,7 @@ describe("Dashboard", () => {
     expect(js).toContain('getJson("/api/v1/meta")');
     expect(js).toContain("function mapConfigForScope()");
     expect(js).toContain("enabled.length === 1");
-    expect(js).toContain('params.set("source_id",state.scopeSourceId)');
+    expect(js).toContain('if (sourceId) params.set("source_id",sourceId)');
     expect(js).toContain('item.municipality,"municipality-badge"');
     expect(js).toContain('populateSelect("classFilter","全部案類"');
     expect(js).toContain('item.case_class !== filter.caseClass');
@@ -100,7 +100,8 @@ describe("Dashboard", () => {
     expect(js).toContain('tiles.on("tileerror"');
     expect(js).toContain('crawler_run_stalled:"後台同步中斷"');
     expect(js).toContain('no_recent_successful_crawl:"資料逾時"');
-    expect(js).toContain('["latest_crawl_failed","crawler_run_stalled"');
+    expect(js).toContain('data.public_status || {}');
+    expect(js).toContain('stateLink.textContent = healthy + " / " + total + " 公開來源正常"');
     expect(js).toContain("function detectCaseChanges");
     expect(js).toContain('"CASE_REAPPEARED" : "CASE_CREATED"');
     expect(js).toContain('type:"CASE_NOT_LISTED"');
@@ -113,11 +114,11 @@ describe("Dashboard", () => {
     expect(js).toContain('change.type === "CASE_CREATED"');
     expect(js).toContain("function selectMotionChanges(changes,current)");
     expect(js).toContain('enqueueCreated(caseIds)');
-    expect(js).toContain('if (reducedMotion.matches || document.hidden || this.focusId) return');
+    expect(js).toContain('if (document.hidden || this.focusId || !caseIds.length) return');
     expect(js).toContain('const restore = this.view()');
     expect(js).toContain('"資料同步 " + timeFormatter.format(new Date(lastSuccessfulFetch))');
-    expect(js).toContain('reducedMotion.matches || document.hidden');
-    expect(js).toContain('state.mapMotion.establishScopeBaseline(bounds,mapConfigForScope())');
+    expect(js).toContain('reducedMotion.matches ? this.map.setView');
+    expect(js).toContain('state.mapMotion.establishScopeBaseline(scopeBounds,mapConfigForScope())');
     expect(js).toContain('document.addEventListener("visibilitychange"');
     expect(js).toContain("LONG_RESUME_MS");
     expect(js).toContain("async function getHealth()");
@@ -153,7 +154,8 @@ describe("Dashboard", () => {
     expect(js).toContain('byId("mapLegendToggle")');
     expect(js).toContain('shell.classList.add("is-status-changed")');
     expect(js).toContain('shell.classList.add("is-position-updated")');
-    expect(js).not.toContain('className = "feed-case-icon"');
+    expect(js).toContain('className = "case-time-icon"');
+    expect(css).toContain('.case-time-icon{position:absolute');
     expect(css).toContain("Live feed readability pass");
     expect(css).toContain(".case-time strong{font-size:.94rem");
     expect(css).toContain(".case-title{gap:.42rem;font-size:.9rem");
@@ -171,7 +173,7 @@ describe("Dashboard", () => {
     expect(js).toContain("userActiveUntil");
     expect(js).toContain("USER_CAMERA_GRACE_MS");
     expect(js).toContain("this.queue.length >= 3");
-    expect(js).toContain("runBurst(caseIds)");
+    expect(js).toContain("runBurst(caseIds,returnView)");
     expect(js).toContain("this.focusId = null");
     expect(js).toContain("this.map.closePopup()");
     expect(js).toContain('reducedMotion.matches ? this.map.setView');
@@ -192,6 +194,9 @@ describe("Dashboard", () => {
     expect(js).toContain("function scopedActivity()");
     expect(js).toContain("function renderGeography()");
     expect(js).toContain("function trapFocus(container,event)");
+    expect(js).toContain('const scopeEpoch = state.scopeEpoch');
+    expect(js).toContain('if (scopeEpoch !== state.scopeEpoch) return');
+    expect(js).toContain('if (sourceId) params.set("source_id",sourceId)');
     expect(js).toContain('event.key === "Tab"');
     expect(js).toContain('event.key !== "Escape"');
   });
