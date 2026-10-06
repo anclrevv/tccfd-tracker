@@ -5,7 +5,7 @@ Description=Taipei identity diagnostic observer (quarantined, local-only)
 Type=oneshot
 WorkingDirectory=/home/andrew/tccfd-tpe-diagnostic
 Environment=TPE_DIAGNOSTIC_DATA_DIR=/home/andrew/.local/state/tccfd-tpe-diagnostic
-ExecStart=/usr/bin/node /home/andrew/tccfd-tpe-diagnostic/tpe-diagnostic/pi-observer.mjs once
+ExecStart=/usr/bin/node /home/andrew/tccfd-tpe-diagnostic/pi-observer.bundle.mjs once
 TimeoutStartSec=45
 UMask=0077
 NoNewPrivileges=true
