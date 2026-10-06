@@ -10,4 +10,4 @@ TimeoutStartSec=45
 UMask=0077
 NoNewPrivileges=true
 MemoryMax=256M
-CPUQuota=50%%
+CPUQuota=50%
