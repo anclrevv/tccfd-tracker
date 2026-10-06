@@ -1,0 +1,16 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "tccfd-tpe-diagnostic",
+  "main": "worker.ts",
+  "compatibility_date": "2026-09-17",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [{
+    "binding": "EVIDENCE",
+    "database_name": "tccfd-tpe-diagnostic",
+    "database_id": "0c20390c-ed41-4f7f-8c5f-1d79b9a707ff",
+    "migrations_dir": "migrations"
+  }],
+  "observability": { "enabled": true, "logs": { "enabled": true, "head_sampling_rate": 1 } }
+}

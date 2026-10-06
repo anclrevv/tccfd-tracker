@@ -11,3 +11,11 @@
 - adapter／parser：規劃 `taipei-json`；尚未實作，避免把未被證明的 composite 寫入 production identity。
 - availability／coverage／enabled：available；消防與救護；disabled／`IDENTITY_BLOCKED`。
 - 注意：官方 UI 的 `onClickRow` 只使用公開地點／座標做地圖操作；頁面與引用 JS 未見 case detail endpoint 或 stable row parameter。完整 raw JSON 僅保存於本機 temporary research directory，不進 Git。
+
+## Diagnostic observer (2026-10-06)
+
+`tpe-diagnostic/` defines an isolated scheduled observer with a dedicated D1 database. It records bounded anonymous raw API observations for 21 days and retains up to 200 sanitized decisive signals. It computes C1–C4 comparison candidates and records collisions, same-second groups, status and location changes, disappearance/reappearance candidates, schema drift, and completeness drift. It does not use C4 as a production `source_key` and cannot write `cases`, `case_events`, or the production D1.
+
+Observer 的本機 live gate 另證實 `csCodeName` 可合法為空字串；這是 row 內已存在的欄位，不是缺欄或 API error。診斷 parser 接受該欄為空，同時仍要求時間、分類與公開模糊地點存在。
+
+Run `pnpm tpe:diagnostic-report` for daily counts and the current identity verdict once the dedicated D1 is provisioned. A C4 collision rejects C4; no collision does not automatically accept it. TPE remains **Disabled / IDENTITY_BLOCKED** until long-term evidence and manual identity review justify a separate adapter decision. The official API was checked again on 2026-10-06: anonymous POST returned HTTP 200, `application/json`, `total=rows.length=19`, and the known 12-field union.

@@ -15,6 +15,8 @@
     "test:live-source": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts",
     "source:probe": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts --reporter=verbose",
     "source:quality": "node scripts/source-quality.mjs",
+    "tpe:diagnostic-report": "node scripts/tpe-diagnostic-report.mjs",
+    "tpe:diagnostic-check": "node scripts/check-tpe-diagnostic-config.mjs",
     "collector": "node collector/src/index.ts",
     "collector:doctor": "node collector/src/doctor.ts",
     "collector:staging:dry-run": "node scripts/check-collector-staging-config.mjs wrangler.collector-staging.example.jsonc --allow-placeholder && wrangler deploy --config wrangler.collector-staging.example.jsonc --dry-run",
