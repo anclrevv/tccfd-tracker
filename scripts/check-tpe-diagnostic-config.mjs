@@ -11,7 +11,7 @@ const checks = {
   separate_d1: binding?.database_name === "tccfd-tpe-diagnostic" && validId && binding.database_id !== productionId,
   no_public_route: diagnostic.workers_dev === false && diagnostic.preview_urls === false &&
     diagnostic.route === undefined && diagnostic.routes === undefined,
-  scheduled_only: diagnostic.triggers?.crons?.length === 1 && diagnostic.triggers.crons[0] === "* * * * *",
+  cloudflare_cron_disabled: Array.isArray(diagnostic.triggers?.crons) && diagnostic.triggers.crons.length === 0,
   no_production_vars: diagnostic.vars === undefined && diagnostic.secrets === undefined,
   diagnostic_entry: diagnostic.main === "worker.ts",
   diagnostic_migrations: binding?.migrations_dir === "migrations",
