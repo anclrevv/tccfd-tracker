@@ -270,10 +270,10 @@ export const LIVE_DASHBOARD_JS = `(() => {
       if (!record) return; const restore = this.autoRestore || this.view(); this.cancelAuto(true); if (!this.focusId) this.focusRestore = restore; this.focusId = caseId; state.selectedId = caseId; applyMarkerEmphasis();
       const targetZoom = item.coordinate_precision === "DISTRICT" ? Math.max(12,Math.min(13,this.map.getMaxZoom())) : Math.max(15,Math.min(16,this.map.getMaxZoom())); const position = record.marker.getLatLng();
       this.runCamera(() => reducedMotion.matches ? this.map.setView(position,targetZoom,{animate:false}) : this.map.flyTo(position,targetZoom,{animate:true,duration:.75,easeLinearity:.25}));
-      if (openPopup) window.setTimeout(() => { if (this.focusId === caseId) record.marker.openPopup(); },reducedMotion.matches ? 0 : 520);
+      if (openPopup) window.setTimeout(() => { if (this.focusId === caseId) record.marker.openPopup(); },reducedMotion.matches ? 0 : 850);
     }
     clearFocus(restore) {
-      if (!this.focusId && !state.selectedId) return; const target = this.focusRestore || this.userView || this.scopeBaseline; this.focusId = null; this.focusRestore = null; state.selectedId = null; applyMarkerEmphasis();
+      if (!this.focusId && !state.selectedId) return; const target = this.focusRestore || this.userView || this.scopeBaseline; this.focusId = null; this.focusRestore = null; state.selectedId = null; document.querySelectorAll(".case-item.is-selected").forEach((row) => row.classList.remove("is-selected")); applyMarkerEmphasis();
       this.map.closePopup(); if (restore && target) this.runCamera(() => reducedMotion.matches ? this.map.setView(target.center,target.zoom,{animate:false}) : this.map.flyTo(target.center,target.zoom,{animate:true,duration:.7,easeLinearity:.25}));
     }
     enqueueCreated(caseIds) {

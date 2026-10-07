@@ -31,7 +31,7 @@ function createMotionHarness(reduced = false) {
     stop: () => calls.push({ method: "stop" }),
     closePopup: () => calls.push({ method: "closePopup" }),
   };
-  vi.stubGlobal("document", { hidden: false });
+  vi.stubGlobal("document", { hidden: false, querySelectorAll: () => [] });
   vi.stubGlobal("window", { setTimeout });
   const MotionController = new Function(
     "state", "reducedMotion", "NEW_CASE_FOCUS_TTL_MS", "USER_CAMERA_GRACE_MS", "applyMarkerEmphasis",
@@ -102,6 +102,11 @@ describe("MapMotionController", () => {
     expect(getView()).toEqual({ center: [23.01, 120.28], zoom: 16 });
     motion.clearFocus(true);
     expect(getView()).toEqual({ center: [22.99, 120.21], zoom: 11 });
+  });
+
+  it("waits until a flight completes before opening a popup and clears feed selection on close", () => {
+    expect(LIVE_DASHBOARD_JS).toContain('reducedMotion.matches ? 0 : 850');
+    expect(LIVE_DASHBOARD_JS).toContain('document.querySelectorAll(".case-item.is-selected").forEach');
   });
 
   it("cancels the tour and queue on user interaction", () => {
