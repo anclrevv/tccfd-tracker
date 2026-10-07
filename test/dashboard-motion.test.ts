@@ -140,6 +140,12 @@ describe("MapMotionController", () => {
 });
 
 describe("dashboard filter contract", () => {
+  it("reveals the map for a mobile feed selection without scrolling marker clicks back to the feed", () => {
+    expect(LIVE_DASHBOARD_JS).toContain('selectCase(item.id,{scroll:false,popup:true,revealMap:true})');
+    expect(LIVE_DASHBOARD_JS).toContain('options.revealMap && stackedLayout');
+    expect(LIVE_DASHBOARD_JS).toContain('if (options.scroll && !stackedLayout)');
+  });
+
   it("feeds map markers from the same filtered case set as the live feed", () => {
     const start = LIVE_DASHBOARD_JS.indexOf("  function currentFilterValues() {");
     const end = LIVE_DASHBOARD_JS.indexOf("\n  async function loadAllActiveCases", start);

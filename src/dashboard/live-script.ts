@@ -230,7 +230,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const units = document.createElement("div"); units.className = "case-units"; const status = document.createElement("div"); status.className = "case-status"; const actions = document.createElement("div"); actions.className = "case-actions";
     const detail = document.createElement("button"); detail.type = "button"; detail.className = "detail-button"; detail.textContent = "詳情"; detail.setAttribute("aria-label","查看案件詳情"); detail.addEventListener("click",(event) => { event.stopPropagation(); selectCase(item.id,{scroll:false,popup:true}); void openCaseDetails(item.id); }); actions.append(detail);
     row.append(time,summary,units,status,actions); row.addEventListener("mouseenter",() => setHovered(item.id)); row.addEventListener("mouseleave",() => setHovered(null)); row.addEventListener("focus",() => setHovered(item.id)); row.addEventListener("blur",(event) => { if (!row.contains(event.relatedTarget)) setHovered(null); });
-    row.addEventListener("click",() => selectCase(item.id,{scroll:false,popup:true})); row.addEventListener("keydown",(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectCase(item.id,{scroll:false,popup:true}); } }); return row;
+    row.addEventListener("click",() => selectCase(item.id,{scroll:false,popup:true,revealMap:true})); row.addEventListener("keydown",(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectCase(item.id,{scroll:false,popup:true,revealMap:true}); } }); return row;
   }
   function updateCaseItem(row,item,types) {
     row.setAttribute("aria-label",(item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + (item.raw_status || statusFor(item)[0]));
@@ -364,8 +364,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
   function setHovered(id) { state.hoveredId = id; document.querySelectorAll(".case-item").forEach((row) => row.classList.toggle("is-hovered",row.dataset.caseId === id)); applyMarkerEmphasis(); }
   function selectCase(id,options) {
-    const item = state.cases.find((entry) => entry.id === id); if (!item) return; const record = state.markers.get(id); state.selectedId = id; document.querySelectorAll(".case-item").forEach((row) => row.classList.toggle("is-selected",row.dataset.caseId === id)); if (record && state.mapMotion) state.mapMotion.focusCase(id,record,item,options.popup); else applyMarkerEmphasis();
-    if (options.scroll) { let row = document.querySelector('[data-case-id="' + CSS.escape(id) + '"]'); if (!row) { state.quickStatus = ""; state.geographyFilter = null; byId("statusFilter").value = ""; byId("keywordFilter").value = ""; renderQuickFilters(); renderFilteredView(); row = document.querySelector('[data-case-id="' + CSS.escape(id) + '"]'); } if (row) row.scrollIntoView({behavior:reducedMotion.matches ? "auto" : "smooth",block:"nearest"}); }
+    const item = state.cases.find((entry) => entry.id === id); if (!item) return; const record = state.markers.get(id); const stackedLayout = window.matchMedia("(max-width:900px)").matches; state.selectedId = id; document.querySelectorAll(".case-item").forEach((row) => row.classList.toggle("is-selected",row.dataset.caseId === id)); if (record && state.mapMotion) state.mapMotion.focusCase(id,record,item,options.popup); else applyMarkerEmphasis();
+    if (record && options.revealMap && stackedLayout) byId("caseMap").scrollIntoView({behavior:reducedMotion.matches ? "auto" : "smooth",block:"center"});
+    if (options.scroll && !stackedLayout) { let row = document.querySelector('[data-case-id="' + CSS.escape(id) + '"]'); if (!row) { state.quickStatus = ""; state.geographyFilter = null; byId("statusFilter").value = ""; byId("keywordFilter").value = ""; renderQuickFilters(); renderFilteredView(); row = document.querySelector('[data-case-id="' + CSS.escape(id) + '"]'); } if (row) row.scrollIntoView({behavior:reducedMotion.matches ? "auto" : "smooth",block:"nearest"}); }
   }
 
   function activityItem(change,before,after) {
