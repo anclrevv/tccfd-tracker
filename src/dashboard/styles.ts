@@ -51,6 +51,7 @@ main{padding-top:.8rem}.operations-header{min-height:64px;align-items:center;mar
 @media(max-width:390px){.map-stage,.case-map{height:260px;min-height:260px}.operations-header h1{font-size:1.24rem}.scope-button strong{font-size:.72rem}.stat-card{min-height:68px}}
 /* Keep the live feed usable on phones without burying the activity panels beneath every case. */
 @media(max-width:700px){.live-feed-panel .case-feed{flex:0 1 auto;min-height:360px;max-height:clamp(360px,62dvh,620px);overflow:auto;overscroll-behavior:contain}}
+@media(max-width:700px){.map-stage.has-case-focus,.map-stage.has-case-focus .case-map{height:440px;min-height:440px}}
 /* Live feed readability pass: category icons stay on the map while text owns the list. */
 .live-workspace{grid-template-columns:minmax(0,1.3fr) minmax(440px,1fr)}
 .header-sync a{overflow:hidden;max-width:17rem;color:inherit;font-weight:800;text-decoration:none;text-overflow:ellipsis;white-space:nowrap}.header-sync a:hover,.header-sync a:focus-visible{text-decoration:underline}.header-sync a.is-degraded{color:#ffd092}
