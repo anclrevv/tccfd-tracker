@@ -12,3 +12,9 @@
 - production Shadow：2026-10-05 本輪檢查時有 462 observations，其中 455 `COMPLETED`、7 次 `ParserStructureError`；failure 均 fail closed。最近成功 snapshot 為 13 rows；outbox 0。
 - identity quality：兩個 `IDENTITY_AMBIGUITY` event（2026-10-04 23:00 UTC）已完成根因稽核。兩筆都是同一分鐘的「緊急救護／車禍」，但分別位於中壢區中園路與洽溪路／民權路四段、派遣分隊亦不同；該輪由 7 rows 正常變為 8 rows，後續快照維持 8 rows。現有 source-namespaced synthetic key 含地點，因此兩筆 key 不同、沒有 duplicate 或重複寫入。警示來自 shared ambiguity detector 的較粗 `time + class + type` 對照，不代表 parser 漂移或將兩案合併。歷史 raw HTML 不保留於 production，故只能以 canonical event snapshot 與 observation metadata 交叉驗證；對應 regression fixture 已加入。
 - availability／coverage／enabled：limited；火災、EMS 與災害搶救；staging 與 production Collector Shadow 完成。Public 仍受真實 empty contract未證實、沒有官方 stable ID 與需要更長期的自然 identity evidence 阻擋，維持 Shadow。
+
+## 2026-10-07 Public readiness recheck
+
+Production `/health` 於 07:36 UTC 顯示 Collector Shadow 累積 2,780 observations：2,601 `COMPLETED`、179 `FAILED`，全部成功觀測皆非空；`valid_empty=0`。目前 301 個 distinct source keys、最多同時 15 案、duplicate source keys 0；已觀察到 14 次狀態、7 次派遣、8 次地點更新、98 次離開列表及 2 次重新出現。最近 24 小時成功率 97.31%（977/1004），27 次 parser/schema fail-closed，沒有 reconciliation failure。所有 TAO status 目前仍為 `UNKNOWN`；這是未猜測官方「處理中／已完成」生命週期的既定映射，不可用來掩飾 Public gate。
+
+唯讀稽核 production `IDENTITY_AMBIGUITY` 共 18 筆 event，組成 9 對同分鐘、同案類／案別的案件；每對的地點、派遣單位、source key 均不同。這與前次兩筆相同，反映粗粒度 ambiguity detector 的提示，而不是觀察到的 key collision 或誤合併。歷史 raw HTML 不保存，不能把這項分類升格為官方 stable ID 證明。**Public gate 仍未通過**：官方真實、有效的 0-row snapshot 尚未出現；後續自然 identity lifecycle 仍需持續審查。不得用人工空頁或 mock fixture 代替 real-empty evidence。
