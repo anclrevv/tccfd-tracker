@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("進行中案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=25"');
+    expect(html).toContain('src="/dashboard.js?v=26"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=25"');
+    expect(html).toContain('href="/dashboard.css?v=26"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -64,6 +64,8 @@ describe("Dashboard", () => {
     expect(html).toContain('id="geographyChart"');
     expect(html).toContain('id="liveActivity"');
     expect(html).toContain('id="filterBackdrop"');
+    expect(html).not.toContain("fixtureControls");
+    expect(html).not.toContain("/__scenario");
   });
 
   it("serves a responsive map-first live workspace with safe incremental JavaScript", async () => {
@@ -82,6 +84,7 @@ describe("Dashboard", () => {
     expect(css).toContain('grid-template-areas:"brand status" "nav nav"');
     expect(css).toContain("#historyTable td:before{content:attr(data-label)");
     expect(js).toContain("/api/v1/cases");
+    expect(js).not.toContain("/__scenario");
     expect(js).toContain('getJson("/api/v1/meta")');
     expect(js).toContain("function mapConfigForScope()");
     expect(js).toContain("enabled.length === 1");

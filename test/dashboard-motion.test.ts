@@ -88,6 +88,16 @@ describe("MapMotionController", () => {
     expect(calls.filter((call) => call.method === "flyTo")).toHaveLength(2);
   });
 
+  it("uses a less precise zoom for an approximate new case", () => {
+    vi.useFakeTimers();
+    const { motion, marker, state, getView } = createMotionHarness();
+    const record = marker(22.98, 120.23);
+    record.item.coordinate_precision = "DISTRICT";
+    state.markers.set("approximate", record);
+    motion.enqueueCreated(["approximate"]);
+    expect(getView().zoom).toBe(12);
+  });
+
   it("restores a selected case and lets neither new cases nor prior tours steal focus", () => {
     vi.useFakeTimers();
     const { motion, marker, state, getView } = createMotionHarness();
@@ -141,6 +151,80 @@ describe("MapMotionController", () => {
     motion.enqueueCreated(["a", "b", "c"]);
     expect(calls.filter((call) => call.method === "fitBounds")).toHaveLength(1);
     expect(calls.filter((call) => call.method === "flyTo")).toHaveLength(0);
+  });
+});
+
+describe("dashboard event visuals", () => {
+  it("keeps a removed case in the HUD as information, not a dead click target", () => {
+    const start = LIVE_DASHBOARD_JS.indexOf("  function renderActivity() {");
+    const end = LIVE_DASHBOARD_JS.indexOf("\n  function renderLiveActivity", start);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const entries: Array<{ tag: string; listeners: string[]; className: string }> = [];
+    const list = { replaceChildren: () => { entries.length = 0; }, append: (entry: typeof entries[number]) => entries.push(entry) };
+    const document = {
+      createElement: (tag: string) => ({
+        tag, listeners: [] as string[], className: "", textContent: "", type: "",
+        style: { setProperty: () => {} }, append: () => {},
+        addEventListener(name: string) { this.listeners.push(name); },
+      }),
+    };
+    const event = { caseId: "gone", type: "CASE_NOT_LISTED", municipality: "臺南市", detail: "離開即時列表", occurredAt: Date.now() };
+    const state = { cases: [{ id: "present" }] };
+    const render = new Function(
+      "state", "byId", "document", "eventMeta", "scopedActivity", "relativeTime", "selectCase", "renderLiveActivity",
+      LIVE_DASHBOARD_JS.slice(start, end) + "\nreturn renderActivity;",
+    )(
+      state,
+      (id: string) => id === "mapEventList" ? list : { classList: { toggle: () => {} } },
+      document,
+      { CASE_NOT_LISTED: ["離開即時列表", "removed"], CASE_CREATED: ["新案件", "new"] },
+      () => [event, { ...event, caseId: "present", type: "CASE_CREATED" }],
+      () => "剛剛", () => {}, () => {},
+    ) as () => void;
+    render();
+    expect(entries.map((entry) => entry.tag)).toEqual(["div", "button"]);
+    expect(entries[0]!.className).toContain("is-informational");
+    expect(entries[0]!.listeners).toEqual([]);
+    expect(entries[1]!.listeners).toEqual(["click"]);
+  });
+
+  it("glides a marker through intermediate coordinates and skips glide in reduced motion", () => {
+    const start = LIVE_DASHBOARD_JS.indexOf("  function animateMarkerPosition(");
+    const end = LIVE_DASHBOARD_JS.indexOf("\n  function syncMarkers", start);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    function run(reduced: boolean) {
+      const positions: number[][] = [];
+      const frames: Array<(now: number) => void> = [];
+      const marker = {
+        getLatLng: () => ({ lat: 22.98, lng: 120.23 }),
+        setLatLng: (point: number[]) => { positions.push(point); },
+      };
+      const record = { marker, glideFrame: null as number | null };
+      const done = vi.fn();
+      const glide = new Function(
+        "reducedMotion", "performance", "requestAnimationFrame", "cancelAnimationFrame",
+        LIVE_DASHBOARD_JS.slice(start, end) + "\nreturn animateMarkerPosition;",
+      )(
+        { matches: reduced }, { now: () => 0 },
+        (callback: (now: number) => void) => { frames.push(callback); return frames.length; },
+        () => {},
+      ) as (target: { marker: typeof marker; glideFrame: number | null }, next: number[], done: () => void) => void;
+      glide(record, [22.991, 120.235], done);
+      if (!reduced) { frames.shift()!(0); frames.shift()!(325); frames.shift()!(650); }
+      return { positions, done, frames };
+    }
+    const normal = run(false);
+    expect(normal.positions).toHaveLength(3);
+    expect(normal.positions[1]![0]).toBeGreaterThan(22.98);
+    expect(normal.positions[1]![0]).toBeLessThan(22.991);
+    expect(normal.positions.at(-1)).toEqual([22.991, 120.235]);
+    expect(normal.done).toHaveBeenCalledOnce();
+    const reduced = run(true);
+    expect(reduced.positions).toEqual([[22.991, 120.235]]);
+    expect(reduced.frames).toHaveLength(0);
+    expect(reduced.done).toHaveBeenCalledOnce();
   });
 });
 

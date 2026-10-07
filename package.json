@@ -12,6 +12,7 @@
     "typecheck": "wrangler types --check && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "dashboard:simulate": "node scripts/dashboard-event-simulation.mjs",
     "test:live-source": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts",
     "source:probe": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts --reporter=verbose",
     "source:quality": "node scripts/source-quality.mjs",
