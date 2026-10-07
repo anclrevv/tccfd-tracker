@@ -1,0 +1,12 @@
+[Unit]
+Description=Collect Pingtung anonymous identity evidence once per minute
+
+[Timer]
+OnCalendar=*-*-* *:*:40
+AccuracySec=5s
+RandomizedDelaySec=5s
+Persistent=false
+Unit=tccfd-pif-diagnostic.service
+
+[Install]
+WantedBy=timers.target

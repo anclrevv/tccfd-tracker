@@ -17,7 +17,8 @@ export default defineConfig({
     })),
   ],
   test: {
-    exclude: [...configDefaults.exclude, "test/live-source.test.ts", "tpe-diagnostic/pi-observer.test.mjs"],
+    exclude: [...configDefaults.exclude, "test/live-source.test.ts", "tpe-diagnostic/pi-observer.test.mjs",
+      "pif-diagnostic/pi-observer.test.mjs"],
     setupFiles: ["./test/setup.ts"],
   },
 });

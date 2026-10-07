@@ -1,0 +1,13 @@
+[Unit]
+Description=Pingtung identity diagnostic observer (quarantined, local-only)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/andrew/tccfd-pif-diagnostic
+Environment=PIF_DIAGNOSTIC_DATA_DIR=/home/andrew/.local/state/tccfd-pif-diagnostic
+ExecStart=/usr/bin/node /home/andrew/tccfd-pif-diagnostic/pif-diagnostic/pi-observer.mjs once
+TimeoutStartSec=45
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=256M
+CPUQuota=50%
