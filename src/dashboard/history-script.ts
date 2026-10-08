@@ -1,5 +1,8 @@
+import { HEALTH_PRESENTATION_JS } from "./health-presentation.ts";
+
 export const HISTORY_DASHBOARD_JS = `(() => {
   "use strict";
+  ${HEALTH_PRESENTATION_JS}
   const byId = (id) => document.getElementById(id); const PAGE_SIZE = 20;
   const state = { cases: [], page: 0, loading: false, sourceId: "" };
   const statusLabels = { DISPATCHED:"已出動",ARRIVED_SCENE:"已到達",TRANSPORTING:"送醫中",LEFT_HOSPITAL:"已離院",RETURNING:"返隊中",RETURNED:"已返隊",UNKNOWN:"未知" };
@@ -34,7 +37,7 @@ export const HISTORY_DASHBOARD_JS = `(() => {
     } catch (error) { state.cases = []; showError(error); }
     finally { state.loading = false; renderCases(); }
   }
-  async function loadHealth() { try { const response = await fetch("/health",{headers:{Accept:"application/json"}}); const data = await response.json(); byId("systemState").textContent = data.status === "healthy" ? "系統正常" : "系統狀態需注意"; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy"); } catch { byId("systemState").textContent = "狀態無法取得"; } }
+  async function loadHealth() { try { const response = await fetch("/health",{headers:{Accept:"application/json"}}); renderHealthHeader(await response.json()); } catch { byId("systemState").textContent = "狀態無法取得"; } }
   const today = todayTaipei(); byId("historyDate").value = today; byId("historyDate").max = today;
   byId("dateForm").addEventListener("submit",(event) => { event.preventDefault(); void loadDate(byId("historyDate").value); });
   byId("historyScope").addEventListener("change",() => { state.sourceId = byId("historyScope").value; void loadDate(byId("historyDate").value); });

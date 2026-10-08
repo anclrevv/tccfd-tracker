@@ -4,7 +4,8 @@
  * responses are synthetic. No request is sent to Cloudflare or an official feed.
  */
 import { createServer } from "node:http";
-import { DASHBOARD_HTML } from "../src/dashboard/templates.ts";
+import { DASHBOARD_HTML, SYSTEM_HEALTH_HTML } from "../src/dashboard/templates.ts";
+import { SYSTEM_HEALTH_JS } from "../src/dashboard/health-script.ts";
 import { DASHBOARD_CSS } from "../src/dashboard/styles.ts";
 import { LIVE_DASHBOARD_JS } from "../src/dashboard/live-script.ts";
 
@@ -130,6 +131,8 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === "/") { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }); response.end(page); return; }
+  if (url.pathname === "/system-health") { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }); response.end(SYSTEM_HEALTH_HTML); return; }
+  if (url.pathname === "/system-health.js") { response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); response.end(SYSTEM_HEALTH_JS); return; }
   if (url.pathname === "/dashboard.js") { response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); response.end(LIVE_DASHBOARD_JS); return; }
   if (url.pathname === "/fixture-instrument.js") { response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); response.end(instrumentation); return; }
   if (url.pathname === "/dashboard.css") { response.writeHead(200, { "content-type": "text/css; charset=utf-8" }); response.end(DASHBOARD_CSS); return; }
@@ -147,8 +150,9 @@ const server = createServer(async (request, response) => {
       top_dispatch_unit: { name: "永康分隊", count: 1 }, top_district: { name: "永康區", count: 1 } } }); return;
   }
   if (url.pathname === "/health") {
-    json(response, { status: "healthy", public_status: { healthy_sources: 2, enabled_sources: 2 }, sources: Object.fromEntries(sources.map((source) => [source.id,
-      { municipality: source.municipality, status: "healthy", lastSuccessfulFetch: new Date().toISOString(), reasons: [] }])) }); return;
+    const healthSources = Object.fromEntries(sources.map((source) => [source.id,
+      { source_id: source.id, municipality: source.municipality, lifecycle: "PUBLIC", transport: "COLLECTOR", status: "healthy", operational_status: "HEALTHY", freshness: "fresh", lastSuccessfulFetch: new Date().toISOString(), reasons: ["parser_failures_recent"], warnings: ["parser_failures_recent"], quality: { window_hours: 24, successful_observations: 100, failed_observations: 1, parser_failures: 1 } }]));
+    json(response, { status: "degraded", public_status: { healthy_sources: 2, enabled_sources: 2, reasons: ["parser_failures_recent"] }, ingestion_status: { healthy_sources: 2, enabled_sources: 2, reasons: ["parser_failures_recent"] }, collector: { enabled: true, active_sources: 2 }, sources: healthSources, ingestion_sources: healthSources }); return;
   }
   response.writeHead(404); response.end();
 });

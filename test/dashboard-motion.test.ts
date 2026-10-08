@@ -254,7 +254,7 @@ describe("dashboard filter contract", () => {
     ) as { filteredCases(): typeof cases; activeMapCases(): typeof cases; matchesFilters(item: typeof cases[number], ignoreGeography?: boolean): boolean };
     controls.set("keywordFilter", "救護");
     expect(filter.filteredCases().map((item) => item.id)).toEqual(["t", "r"]);
-    expect(filter.activeMapCases().map((item) => item.id)).toEqual(["t"]);
+    expect(filter.activeMapCases().map((item) => item.id)).toEqual(["t", "r"]);
     controls.set("keywordFilter", "");
     state.geographyFilter = "臺南市";
     expect(filter.filteredCases().map((item) => item.id)).toEqual(["t", "r"]);

@@ -1,7 +1,7 @@
-const DASHBOARD_ASSET_VERSION = "26";
-const HISTORY_ASSET_VERSION = "4";
-const ANALYTICS_ASSET_VERSION = "2";
-const SYSTEM_HEALTH_ASSET_VERSION = "1";
+const DASHBOARD_ASSET_VERSION = "27";
+const HISTORY_ASSET_VERSION = "5";
+const ANALYTICS_ASSET_VERSION = "3";
+const SYSTEM_HEALTH_ASSET_VERSION = "2";
 
 const HEAD = `<meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -75,7 +75,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
     <section class="live-workspace" aria-label="即時地圖與案件">
       <article class="map-panel" aria-labelledby="mapTitle">
-        <div class="panel-heading compact-panel-heading"><div><h2 id="mapTitle">即時地圖 · 進行中案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 已定位</span><span id="mapActivity" class="live-activity-pill"><i aria-hidden="true"></i><span>監看中</span></span></div></div>
+        <div class="panel-heading compact-panel-heading"><div><h2 id="mapTitle">即時地圖 · 列表案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 已定位</span><span id="mapActivity" class="live-activity-pill"><i aria-hidden="true"></i><span>監看中</span></span></div></div>
         <div class="map-stage"><div id="caseMap" class="case-map" role="region" aria-label="進行中案件互動地圖"></div>
           <aside id="mapEventHud" class="map-event-hud is-idle" aria-label="即時地圖動態" aria-live="polite"><div class="map-event-hud-title"><span class="live-dot" aria-hidden="true"></span><strong>地圖動態</strong></div><div id="mapEventList" class="map-event-list"></div></aside>
           <div id="mapEmpty" class="map-empty map-overlay" aria-live="polite"><span aria-hidden="true">⌖</span><strong>正在載入背景定位結果</strong><p>地址定位由背景排程預先處理。</p></div>
@@ -114,7 +114,7 @@ export const DASHBOARD_HTML = `<!doctype html>
 
     <section class="analytics-grid live-insights" aria-label="即時觀測資訊">
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">GEOGRAPHY</p><h2 id="geographyTitle">即時各縣市分布</h2></div><button id="clearGeography" class="button button-quiet" type="button" hidden>清除</button></div><div id="geographyChart" class="bar-list interactive-bars"></div></article>
-      <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">RECENT ACTIVITY</p><h2>本頁最近 60 分鐘</h2></div><span id="activityTotal" class="count-pill">0 次變化</span></div><div id="liveActivity" class="activity-insight"></div></article>
+      <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">RECENT ACTIVITY</p><h2>本頁最近 60 分鐘</h2><p>從開啟本頁起累積，依目前篩選顯示；不是完整歷史紀錄。</p></div><span id="activityTotal" class="count-pill">0 次變化</span></div><div id="liveActivity" class="activity-insight"></div></article>
     </section>
 
     <dialog id="caseDialog" class="case-dialog" aria-labelledby="detailTitle">
@@ -132,7 +132,8 @@ export const SYSTEM_HEALTH_HTML = "<!doctype html><html lang=\"zh-Hant-TW\"><hea
   header(false) +
   "<main><section class=\"hero analytics-hero\" aria-labelledby=\"systemHealthTitle\"><div><p class=\"section-kicker\">SYSTEM HEALTH</p><h1 id=\"systemHealthTitle\">來源與系統狀態</h1><p class=\"hero-copy\">僅顯示來源運作與資料品質彙總，不包含 Shadow 案件內容。</p></div></section>" +
   "<section class=\"stat-grid\" aria-label=\"系統狀態摘要\"><article class=\"stat-card stat-accent\"><span>目前狀態</span><strong id=\"healthOverall\">讀取中</strong><small id=\"healthSummary\">正在載入來源健康資料</small></article><article class=\"stat-card\"><span>Collector</span><strong id=\"collectorSummary\">讀取中</strong><small>簽章觀測僅顯示彙總</small></article></section>" +
-  "<section class=\"chart-panel source-health-panel\" aria-labelledby=\"sourceHealthTitle\"><div class=\"panel-heading\"><div><p class=\"section-kicker\">SOURCE STATUS</p><h2 id=\"sourceHealthTitle\">Ingestion 來源</h2></div></div><ul id=\"sourceHealthList\" class=\"source-health-list\" aria-live=\"polite\"><li class=\"empty-copy\">正在讀取來源狀態…</li></ul></section></main>" +
+  "<p id=\"healthExplanation\" class=\"health-explanation\" role=\"status\">正在確認目前同步狀態與品質警示。</p>" +
+  "<section class=\"chart-panel source-health-panel\" aria-labelledby=\"sourceHealthTitle\"><div class=\"panel-heading\"><div><p class=\"section-kicker\">SOURCE STATUS</p><h2 id=\"sourceHealthTitle\">各縣市來源與警示原因</h2></div></div><ul id=\"sourceHealthList\" class=\"source-health-list\" aria-live=\"polite\"><li class=\"empty-copy\">正在讀取來源狀態…</li></ul></section></main>" +
   FOOTER +
   "</body></html>";
 

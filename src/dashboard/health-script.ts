@@ -1,12 +1,33 @@
-export const SYSTEM_HEALTH_JS = [
-  "(() => {",
-  "  'use strict';",
-  "  const byId = (id) => document.getElementById(id);",
-  "  const relative = (value) => { if (!value) return '尚無成功觀測'; const seconds=Math.max(0,Math.floor((Date.now()-new Date(value).getTime())/1000)); if(seconds<60)return '剛剛'; if(seconds<3600)return Math.floor(seconds/60)+' 分鐘前'; return Math.floor(seconds/3600)+' 小時前'; };",
-  "  const labels={HEALTHY:'健康',DEGRADED:'需留意',STALE:'資料逾時',FAILING:'持續失敗',SHADOW_IMMATURE:'Shadow 證據不足',SHADOW_OBSERVING:'Shadow 觀察中',PUBLIC_CANDIDATE:'可評估公開',PUBLIC_BLOCKED:'暫不公開'};",
-  "  const badge=(value)=>{const node=document.createElement('span');node.className='health-badge health-'+String(value||'UNKNOWN').toLowerCase();node.textContent=labels[value]||value||'未知';return node;};",
-  "  const row=(source)=>{const node=document.createElement('li');node.className='source-health-row';const title=document.createElement('strong');title.textContent=source.municipality||source.source_id;const meta=document.createElement('small');meta.textContent=source.lifecycle+' · '+source.transport+' · '+relative(source.lastSuccessfulFetch);const info=document.createElement('div');info.append(title,meta);const state=document.createElement('div');state.className='health-state';state.append(badge(source.operational_status),badge(source.freshness));const evidence=document.createElement('div');evidence.className='health-evidence';const quality=document.createElement('span');const q=source.quality||{};quality.textContent='最近 '+(q.window_hours||24)+'h：'+(q.successful_observations||0)+' 成功／'+(q.failed_observations||0)+' 失敗 · 最新 '+(source.casesSeen??0)+' 列';const warning=document.createElement('small');warning.className='health-warning';const warnings=[...(source.warnings||[]),...((source.readiness&&source.readiness.reasons)||[])];warning.textContent=warnings.length?warnings.join(' · '):'無異常警示';evidence.append(quality,warning);node.append(info,state,evidence);return node;};",
-  "  async function load(){const response=await fetch('/health',{cache:'no-store',headers:{Accept:'application/json'}});const health=await response.json();byId('healthOverall').textContent=health.status==='healthy'?'系統健康':'需留意';byId('healthSummary').textContent='公開 '+health.public_status.healthy_sources+'/'+health.public_status.enabled_sources+' · Ingestion '+health.ingestion_status.healthy_sources+'/'+health.ingestion_status.enabled_sources;byId('collectorSummary').textContent=health.collector.enabled?'Collector 啟用 · '+health.collector.active_sources+' 個來源':'Collector 未啟用';const list=byId('sourceHealthList');list.replaceChildren();Object.values(health.ingestion_sources||{}).sort((left,right)=>String(left.municipality).localeCompare(String(right.municipality),'zh-Hant')).forEach((source)=>list.append(row(source)));}",
-  "  load().catch(()=>{byId('healthOverall').textContent='暫時無法讀取';byId('healthSummary').textContent='請稍後重新整理';});",
-  "})()",
-].join("\n");
+import { HEALTH_PRESENTATION_JS } from "./health-presentation.ts";
+
+export const SYSTEM_HEALTH_JS = `(() => {
+  'use strict';
+  ${HEALTH_PRESENTATION_JS}
+  const byId=(id)=>document.getElementById(id);
+  const time=(value)=>value ? new Date(value).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})+'（臺灣時間）' : '未提供';
+  const labels={HEALTHY:'同步正常',DEGRADED:'同步需注意',STALE:'資料逾時',FAILING:'持續失敗',fresh:'資料新鮮',delayed:'資料延遲',stale:'資料逾時',unknown:'尚無成功資料'};
+  function text(tag,value,className){const node=document.createElement(tag);node.textContent=value;if(className)node.className=className;return node;}
+  function row(source){
+    const node=text('li','','source-health-row');
+    const info=text('div','');info.append(text('strong',source.municipality||source.source_id),text('small',(source.lifecycle==='PUBLIC'?'公開來源':'未公開・觀察中')+' · '+(source.transport==='COLLECTOR'?'收集器同步':'直接同步')),text('small','最後成功：'+time(source.lastSuccessfulFetch)));
+    const state=text('div','','health-state');[source.operational_status,source.freshness].forEach(value=>state.append(text('span',labels[value]||'狀態待確認','health-badge health-'+String(value).toLowerCase())));
+    const evidence=text('div','','health-evidence');const q=source.quality||{};
+    evidence.append(text('span','最近 '+(q.window_hours||24)+' 小時：'+(q.successful_observations||0)+' 成功／'+(q.failed_observations||0)+' 失敗'));
+    if(q.last_failure_at)evidence.append(text('small','最後一次同步失敗：'+time(q.last_failure_at)+'（非個別警示時間）'));
+    const warnings=source.warnings||[];
+    warnings.forEach(code=>{const view=qualityWarningView(code,source);const warning=text('div','','health-warning');warning.append(text('strong',view.title),text('p',view.detail));const details=document.createElement('details');details.append(text('summary','技術代碼與時間限制'),text('small',code+'；API 未提供這項警示的首次／最後發生時間，無法據此推定目前是否持續。'));warning.append(details);evidence.append(warning);});
+    if(!warnings.length)evidence.append(text('small','沒有觸發品質警示'));
+    if(source.readiness){const details=document.createElement('details');details.append(text('summary','尚未公開的觀察條件（不是正式來源故障）'),text('small',(source.readiness.reasons||[]).join(' · ')||'仍須人工覆核，不會自動公開'));evidence.append(details);}
+    node.append(info,state,evidence);return node;
+  }
+  async function load(){
+    const response=await fetch('/health',{cache:'no-store',headers:{Accept:'application/json'}});const health=await response.json();
+    if(!health.public_status||!health.ingestion_status)throw new Error('Invalid health response');
+    const view=renderHealthHeader(health);byId('healthOverall').textContent=view.title;
+    byId('healthSummary').textContent='公開來源 '+health.public_status.healthy_sources+'/'+health.public_status.enabled_sources+' 正常 · 全部接收來源 '+health.ingestion_status.healthy_sources+'/'+health.ingestion_status.enabled_sources+' 正常';
+    byId('healthExplanation').textContent=view.explanation;
+    byId('collectorSummary').textContent=health.collector.enabled?'運作中 · '+health.collector.active_sources+' 個來源':'未啟用';
+    const list=byId('sourceHealthList');list.replaceChildren();Object.values(health.ingestion_sources||{}).sort((a,b)=>String(a.municipality).localeCompare(String(b.municipality),'zh-Hant')).forEach(source=>list.append(row(source)));
+  }
+  load().catch(()=>{byId('healthOverall').textContent='暫時無法讀取';byId('healthSummary').textContent='請稍後重新整理';byId('systemState').textContent='系統狀態無法取得';});
+})()`;

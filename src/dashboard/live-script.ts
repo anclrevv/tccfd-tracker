@@ -1,5 +1,8 @@
+import { HEALTH_PRESENTATION_JS } from "./health-presentation.ts";
+
 export const LIVE_DASHBOARD_JS = `(() => {
   "use strict";
+  ${HEALTH_PRESENTATION_JS}
   const byId = (id) => document.getElementById(id);
   const POLL_INTERVAL_MS = 60000;
   const COUNTDOWN_TICK_MS = 1000;
@@ -134,7 +137,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     return [item.case_class,item.case_type,item.district,item.location,item.raw_status,item.municipality].concat(item.dispatch_units || []).filter(Boolean).join(" ").toLocaleLowerCase("zh-TW").includes(filter.keyword);
   }
   function filteredCases() { return state.cases.filter((item) => matchesFilters(item)); }
-  function activeMapCases() { return filteredCases().filter((item) => item.listing_state === "ACTIVE" && item.normalized_status !== "RETURNED"); }
+  function activeMapCases() { return filteredCases().filter((item) => item.listing_state === "ACTIVE"); }
   async function loadAllActiveCases(sourceId) {
     const cases = []; let cursor = null;
     for (let page = 0; page < MAX_API_PAGES; page += 1) {
@@ -357,7 +360,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     if (!wanted.size) { setMapMessage(mappable.length ? "等待背景定位" : "目前沒有符合條件的進行中案件",mappable.length ? "背景排程會持續處理地址；案件資料仍可在列表查看。" : "調整篩選條件即可重新顯示案件。"); }
     else { byId("mapEmpty").hidden = true; state.map.invalidateSize(); }
     if (fromRefresh && state.mapMotion && !state.mapMotion.scopeBaselineFromCases && !state.mapMotion.userView && !state.mapMotion.focusId && Date.now() >= state.mapMotion.userActiveUntil) {
-      const scopeBounds = state.cases.filter((item) => item.listing_state === "ACTIVE" && item.normalized_status !== "RETURNED").map(safeCoordinates).filter(Boolean).map((coordinates) => [coordinates.latitude,coordinates.longitude]);
+      const scopeBounds = state.cases.filter((item) => item.listing_state === "ACTIVE").map(safeCoordinates).filter(Boolean).map((coordinates) => [coordinates.latitude,coordinates.longitude]);
       if (scopeBounds.length) state.mapMotion.establishScopeBaseline(scopeBounds,mapConfigForScope());
     }
     if (positionEvents.length) recordActivity(positionEvents,new Map(),new Map(state.cases.map((item) => [item.id,item]))); applyMarkerEmphasis();
@@ -406,17 +409,16 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
   function updateMetric(id,value) { const target = byId(id); const next = String(value); if (target.textContent === next) return; const animate = state.metricInitialized && !reducedMotion.matches; target.textContent = next; if (animate) { target.classList.remove("metric-updated"); requestAnimationFrame(() => target.classList.add("metric-updated")); setTimeout(() => target.classList.remove("metric-updated"),300); } }
   function applySummary(data) {
-    updateMetric("todayTotal",data.today_total); updateMetric("currentDispatch",data.current_dispatch); const nationwide = !state.scopeSourceId; byId("todayLabel").textContent = nationwide ? "今日公開案件" : "今日案件"; byId("topUnitLabel").textContent = nationwide ? "目前有資料縣市" : "出勤最多分隊"; byId("topDistrictLabel").textContent = nationwide ? "案件最多縣市" : "案件最多行政區";
-    if (nationwide) { const jurisdictions = Object.entries(data.by_jurisdiction || {}).sort((a,b) => Number(b[1]) - Number(a[1])); updateMetric("topUnit",jurisdictions.length); byId("topUnitCount").textContent = "今日有公開案件"; updateMetric("topDistrict",jurisdictions.length ? jurisdictions[0][0] : "—"); byId("topDistrictCount").textContent = jurisdictions.length ? jurisdictions[0][1] + " 件" : "今日尚無資料"; }
+    updateMetric("todayTotal",data.today_total); if (state.initialized) updateMetric("currentDispatch",state.cases.length); const nationwide = !state.scopeSourceId; byId("todayLabel").textContent = nationwide ? "今日公開案件" : "今日案件"; byId("topUnitLabel").textContent = nationwide ? "目前有資料縣市" : "出勤最多分隊"; byId("topDistrictLabel").textContent = nationwide ? "今日案件最多縣市" : "今日案件最多行政區";
+    if (nationwide) { const jurisdictions = Object.entries(data.by_jurisdiction || {}).sort((a,b) => Number(b[1]) - Number(a[1])); updateMetric("topUnit",jurisdictions.length); byId("topUnitCount").textContent = "今日有公開案件"; const leader = jurisdictions.length ? scopeSources().find((source) => source.jurisdiction === jurisdictions[0][0]) : null; updateMetric("topDistrict",leader ? leader.municipality : jurisdictions.length ? jurisdictions[0][0] : "—"); byId("topDistrictCount").textContent = jurisdictions.length ? jurisdictions[0][1] + " 件" : "今日尚無資料"; }
     else { updateMetric("topUnit",data.top_dispatch_unit ? data.top_dispatch_unit.name : "—"); byId("topUnitCount").textContent = data.top_dispatch_unit ? data.top_dispatch_unit.count + " 次派遣" : "今日尚無資料"; updateMetric("topDistrict",data.top_district ? data.top_district.name : "—"); byId("topDistrictCount").textContent = data.top_district ? data.top_district.count + " 件" : "今日尚無資料"; }
     state.metricInitialized = true;
   }
   function applyHealth(data) {
     const copy = {no_recent_successful_crawl:"資料逾時",latest_crawl_failed:"最新資料抓取失敗",crawler_run_stalled:"後台同步中斷",crawl_in_progress:"資料更新中",telegram_failed_outbox:"通知傳送失敗",telegram_pending_backlog:"通知佇列壅塞"};
-    const sources = data.sources || {}; const healthSources = Object.values(sources); const degraded = healthSources.filter((source) => source.status !== "healthy"); const summary = data.public_status || {};
-    const healthy = Number.isFinite(summary.healthy_sources) ? summary.healthy_sources : healthSources.length - degraded.length; const total = Number.isFinite(summary.enabled_sources) ? summary.enabled_sources : healthSources.length;
-    const stateLink = byId("systemState"); stateLink.textContent = healthy + " / " + total + " 公開來源正常"; stateLink.classList.toggle("is-degraded",data.status !== "healthy");
-    const degradedNames = degraded.map((source) => { const reasons = Array.isArray(source.reasons) ? source.reasons : []; return source.municipality + " · " + (copy[reasons[0]] || "資料需留意"); }); stateLink.title = degradedNames.length ? degradedNames.join("；") : "查看完整系統狀態";
+    const sources = data.sources || {}; const healthSources = Object.values(sources); const degraded = healthSources.filter((source) => source.status !== "healthy");
+    renderHealthHeader(data); const stateLink = byId("systemState");
+    const degradedNames = degraded.map((source) => { const reasons = Array.isArray(source.reasons) ? source.reasons : []; return source.municipality + " · " + (copy[reasons[0]] || "資料需留意"); }); if (degradedNames.length) stateLink.title = degradedNames.join("；");
     const scopedHealth = state.scopeSourceId ? sources[state.scopeSourceId] : null; const lastSuccessfulFetch = (scopedHealth && scopedHealth.lastSuccessfulFetch) || (data.source && data.source.lastSuccessfulFetch) || healthSources.map((source) => source.lastSuccessfulFetch).filter(Boolean).sort().at(-1); const text = lastSuccessfulFetch ? "資料同步 " + timeFormatter.format(new Date(lastSuccessfulFetch)) : "尚無成功同步"; byId("headerLastUpdated").textContent = text; byId("operationsLastUpdated").textContent = text; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy");
   }
   function applyCases(next,silent) {

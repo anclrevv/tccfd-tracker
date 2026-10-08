@@ -1,5 +1,8 @@
+import { HEALTH_PRESENTATION_JS } from "./health-presentation.ts";
+
 export const ANALYTICS_DASHBOARD_JS = `(() => {
   "use strict";
+  ${HEALTH_PRESENTATION_JS}
   const byId = (id) => document.getElementById(id);
   const statusLabels = { DISPATCHED:"已出動",ARRIVED_SCENE:"已到達",TRANSPORTING:"送醫中",LEFT_HOSPITAL:"已離院",RETURNING:"返隊中",RETURNED:"已返隊",UNKNOWN:"未知狀態" };
   const eventLabels = { CASE_CREATED:"首次觀察",STATUS_CHANGED:"狀態更新",UNITS_CHANGED:"派遣更新",LOCATION_CHANGED:"地點更新",CASE_NOT_LISTED:"離開即時列表",CASE_REAPPEARED:"重新出現",IDENTITY_AMBIGUITY:"識別待確認" };
@@ -56,7 +59,7 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
     catch (error) { showError(error); }
     finally { state.loading = false; button.disabled = false; }
   }
-  async function loadHealth() { try { const response = await fetch("/health",{ cache:"no-store",headers:{Accept:"application/json"} }); const data = await response.json(); byId("systemState").textContent = data.status === "healthy" ? "系統正常" : "系統狀態需注意"; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy"); } catch { byId("systemState").textContent = "狀態無法取得"; } }
+  async function loadHealth() { try { const response = await fetch("/health",{ cache:"no-store",headers:{Accept:"application/json"} }); renderHealthHeader(await response.json()); } catch { byId("systemState").textContent = "狀態無法取得"; } }
   byId("analyticsForm").addEventListener("submit",(event) => { event.preventDefault(); void loadAnalytics(); });
   byId("analyticsDays").addEventListener("change",() => { void loadAnalytics(); });
   byId("analyticsScope").addEventListener("change",() => { state.sourceId = byId("analyticsScope").value; void loadAnalytics(); });
