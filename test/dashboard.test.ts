@@ -105,6 +105,7 @@ describe("Dashboard", () => {
     expect(js).toContain('no_recent_successful_crawl:"資料逾時"');
     expect(js).toContain('data.public_status || {}');
     expect(js).toContain('renderHealthHeader(data)');
+    expect(js).toContain('(source.jurisdiction_code || source.jurisdiction) === jurisdictions[0][0]');
     expect(js).toContain("function detectCaseChanges");
     expect(js).toContain('"CASE_REAPPEARED" : "CASE_CREATED"');
     expect(js).toContain('type:"CASE_NOT_LISTED"');
