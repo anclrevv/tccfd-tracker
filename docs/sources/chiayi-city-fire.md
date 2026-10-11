@@ -17,3 +17,13 @@
 Collector Shadow 已累積 7,105 observations，全部 completed、0 failed；168 次 non-empty、6,937 次官方合法 empty，8 個 distinct source keys、duplicate 0。雖已觀察 3 次 status changes 與 2 次 NOT_LISTED，`max_rows` 仍只有 1，沒有兩件案件同時存在的自然資料可驗證 synthetic identity 在並存情境下是否可區分。
 
 當日 official fragment 是合法 header-only empty contract，Shadow 同步為 0 active rows；transport、parser、failure-not-empty 與 isolation 均正常。已看見的 raw status 包含 `已派遣`、`任務完成` 與空字串，後兩者仍保留 `UNKNOWN`。結論維持 **Shadow / `insufficient_simultaneous_case_evidence`**，不以 observation 次數代替 lifecycle diversity。
+
+## 2026-10-11 identity forensics
+
+新的唯讀 lifecycle replay 改變了 blocker 分類。7,120 次 completed observations 中仍只有 8 個 stored source keys、168 次 non-empty、6,952 次 verified valid-empty、`max_rows=1`，但 8 個 key 內有 3 組明確的 sequential type correction pattern：
+
+- 2026-10-05 08:43:51 UTC：同受理秒、同「嘉義市」地點、同後湖分隊、同 `已派遣`，案別由一般住宅變汽機車。
+- 2026-10-07 23:22:46 UTC：同受理秒、民權路、同四個分隊、同 `任務完成`，一般住宅變誤(謊)報。
+- 2026-10-11 00:14:13 UTC：同受理秒、北港路、德安分隊、同 `任務完成`，雜草變誤(謊)報。
+
+三組都是舊 key 最後出現後約 85 秒由新 key 接續、沒有 lifecycle overlap；每組各產生新 `CASE_CREATED` 與舊 key `CASE_NOT_LISTED`。這是自然資料對「案別會修正」的直接證據，現行 synthetic key 含案別，故結論由單純 `insufficient_simultaneous_case_evidence` 升為 **`IDENTITY_CHURN_CONFIRMED`**。官方 landing page／fragment JS 仍只揭露現行 GET endpoint、60 秒 refresh 與五個 display fields；focused official-domain recheck 沒有找到 stable row ID、detail endpoint 或可替代 live evidence 的官方歷史逐案 contract。維持 Collector Shadow，不進 Public。

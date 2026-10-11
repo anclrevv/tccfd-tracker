@@ -26,3 +26,14 @@ Production health 顯示 6,769 次 Collector observations，其中 6,578 complet
 新的 ambiguity 稽核不能全部歸類為「合法並存案件」：2026-10-09 02:14 UTC 的同分鐘「緊急救護／車禍」中，一筆候選先以後寮二路／龍岡分隊出現，約六分鐘後另一 source key 以後興路二段／同一龍岡分隊出現，前一筆隨後離開列表；同時間另有華勛分隊案件並存。這可能是合法多案，也可能是官方地點修正造成 identity churn；production 不保存 raw body，現有證據無法安全裁決。加上官方 `處理中`、`已完成`、`已受理` 仍全部保留為 `UNKNOWN`，Public gate 不成立。
 
 結論：**Shadow / not Public ready**。阻擋原因為 real valid-empty contract 未觀察、location-in-key mutation evidence 未裁決、status mapping contract 未證實，以及近期 parser/schema fail-closed 仍在品質視窗內。
+
+## 2026-10-11 identity forensics
+
+唯讀 D1 replay 已把上一節的「可能地點修正」提升為可重現的 identity churn 結論：
+
+- 21 組記錄具有相同受理時間、案類、道路與派遣分隊，但案別在前一 key 最後出現後約 85 秒由另一 key 接續；常見模式是火災分類改為 `誤(謊)報`。每組都產生新 key 的 `CASE_CREATED` 與舊 key 的 `CASE_NOT_LISTED`。
+- 另有 1 組相同受理時間、案類／案別、派遣分隊與狀態，只把地點由後寮二路改成後興路二段，同樣在約 85 秒後由新 key 接續；它也產生一組 `CASE_CREATED`／`CASE_NOT_LISTED`，但因沒有 raw HTML 與 official ID，仍分類為 `SOURCE_DATA_AMBIGUOUS`，不把相似直接當同案。
+- 代表案例在 2026-10-09 01:48 UTC（Asia/Taipei 09:48）先以「火災／雜草、龍潭區高原路、高平分隊」出現，依序由 `已受理` 變 `處理中`；02:16:07 UTC（10:16:07）同一受理時間、地點與分隊改成「誤(謊)報／已完成」，舊 key 隨後於 02:18:57 UTC 被標為離表。
+- 不能用「從 key 移除案別」直接修復：歷史資料有 1 組相同受理時間、案類、地點、分隊但不同案別**同時存在**的反例，會被此簡化 key 合併。派遣分隊亦屬 mutable field，不能拿來補足 identity。
+
+因此結論為 **`TAO_IDENTITY_CHURN_CONFIRMED` + `VALID_EMPTY_MISSING` + `STATUS_MAPPING_INCOMPLETE`**。21 組 confirmed type corrections 對 Shadow 至少造成 21 個多出的 `CASE_CREATED` 與 21 個 continuity 被切斷後的 `CASE_NOT_LISTED`；地點候選可能再各多 1 個，但證據不足，不列為 confirmed。production D1 未回寫或刪除。新增 fixture 只保存公開、低精度道路級欄位，測試刻意證明現行 synthetic algorithm 會把官方案別修正切成不同 key；在取得 official ID 或能以更強證據排除 false merge 的保守 alias/revision model 前，不改正式 identity、不升 Public。
