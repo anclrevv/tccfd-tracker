@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { generateCaseIdentity } from "../src/crawler/identity";
 import { normalizeObservation } from "../src/crawler/normalize";
+import type { CaseObservation } from "../src/crawler/types";
 import { sourceDefinition } from "../src/sources/registry";
 import { taoyuanAdapter, isVerifiedTaoyuanEmpty, parseTaoyuanHtml } from "../src/sources/adapters/taoyuan";
 import { chiayiCityAdapter, parseChiayiCityHtml, parseChiayiCountyHtml } from "../src/sources/adapters/chiayi";
@@ -9,14 +10,28 @@ import taoUnknown from "./fixtures/sources/taoyuan/unknown-status.html?raw";
 import taoEmpty from "./fixtures/sources/taoyuan/valid-empty.html?raw";
 import taoInvalid from "./fixtures/sources/taoyuan/schema-mismatch.html?raw";
 import taoSameTime from "./fixtures/sources/taoyuan/same-time-distinct-location.html?raw";
+import taoTypeTransitionRaw from "./fixtures/sources/taoyuan/identity-case-type-transition.json?raw";
 import cityEmpty from "./fixtures/sources/chiayi-city/valid-empty.html?raw";
 import cityNormal from "./fixtures/sources/chiayi-city/normal.html?raw";
 import cityInvalid from "./fixtures/sources/chiayi-city/schema-mismatch.html?raw";
+import cityTypeTransitionRaw from "./fixtures/sources/chiayi-city/identity-case-type-transition.json?raw";
 import countyNormal from "./fixtures/sources/chiayi-county/normal.html?raw";
 import countyUnknown from "./fixtures/sources/chiayi-county/unknown-status.html?raw";
 import countyInvalid from "./fixtures/sources/chiayi-county/schema-mismatch.html?raw";
 
 afterEach(() => vi.unstubAllGlobals());
+
+interface IdentityTransitionFixture {
+  provenance: string;
+  before: CaseObservation;
+  after: CaseObservation;
+}
+
+function identityTransitionFixture(raw: string): IdentityTransitionFixture {
+  const fixture = JSON.parse(raw) as IdentityTransitionFixture;
+  expect(fixture.provenance).toContain("not raw upstream HTML");
+  return fixture;
+}
 
 describe("Taoyuan verified table contract", () => {
   const source = sourceDefinition("taoyuan-fire");
@@ -46,6 +61,20 @@ describe("Taoyuan verified table contract", () => {
     expect(rows[0]!.locationNormalized).not.toBe(rows[1]!.locationNormalized);
     expect(await generateCaseIdentity(rows[0]!, source.id)).not.toEqual(
       await generateCaseIdentity(rows[1]!, source.id),
+    );
+  });
+
+  it("documents that a natural official case-type correction splits the current synthetic identity", async () => {
+    const { before, after } = identityTransitionFixture(taoTypeTransitionRaw);
+    expect(after).toMatchObject({
+      acceptedAt: before.acceptedAt,
+      caseClass: before.caseClass,
+      locationNormalized: before.locationNormalized,
+      dispatchUnits: before.dispatchUnits,
+    });
+    expect(after.caseType).not.toBe(before.caseType);
+    expect(await generateCaseIdentity(after, source.id)).not.toEqual(
+      await generateCaseIdentity(before, source.id),
     );
   });
 
@@ -86,6 +115,22 @@ describe("Chiayi city and county five-column contracts", () => {
     const changed = normalizeObservation({ ...raw, rawStatus: "任務完成", dispatchUnitsRaw: "其他分隊" }, county);
     expect(await generateCaseIdentity(original, county.id)).toEqual(await generateCaseIdentity(changed, county.id));
     expect(await generateCaseIdentity(original, county.id)).not.toEqual(await generateCaseIdentity(original, city.id));
+  });
+
+  it("documents the observed Chiayi City case-type correction as identity churn evidence", async () => {
+    const source = sourceDefinition("chiayi-city-fire");
+    const { before, after } = identityTransitionFixture(cityTypeTransitionRaw);
+    expect(after).toMatchObject({
+      acceptedAt: before.acceptedAt,
+      caseClass: before.caseClass,
+      locationNormalized: before.locationNormalized,
+      dispatchUnits: before.dispatchUnits,
+      rawStatus: before.rawStatus,
+    });
+    expect(after.caseType).not.toBe(before.caseType);
+    expect(await generateCaseIdentity(after, source.id)).not.toEqual(
+      await generateCaseIdentity(before, source.id),
+    );
   });
 
   it("fails closed on schema drift and unverified 嘉義縣 pagination", () => {

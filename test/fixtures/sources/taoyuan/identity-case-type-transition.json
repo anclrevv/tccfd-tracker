@@ -1,0 +1,27 @@
+{
+  "provenance": "Sanitized normalized public fields from a production D1 lifecycle replay; not raw upstream HTML.",
+  "before": {
+    "acceptedAt": "2026-10-09T01:48:00.000Z",
+    "caseClass": "火災",
+    "caseType": "雜草(含廢棄物、墓地)",
+    "district": "龍潭區",
+    "locationRaw": "桃園市龍潭區高原路",
+    "locationNormalized": "桃園市龍潭區高原路",
+    "dispatchUnits": ["高平分隊"],
+    "rawStatus": "處理中",
+    "normalizedStatus": "UNKNOWN",
+    "sourceCaseId": null
+  },
+  "after": {
+    "acceptedAt": "2026-10-09T01:48:00.000Z",
+    "caseClass": "火災",
+    "caseType": "誤(謊)報",
+    "district": "龍潭區",
+    "locationRaw": "桃園市龍潭區高原路",
+    "locationNormalized": "桃園市龍潭區高原路",
+    "dispatchUnits": ["高平分隊"],
+    "rawStatus": "已完成",
+    "normalizedStatus": "UNKNOWN",
+    "sourceCaseId": null
+  }
+}

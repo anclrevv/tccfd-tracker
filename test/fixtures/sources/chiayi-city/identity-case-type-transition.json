@@ -1,0 +1,27 @@
+{
+  "provenance": "Sanitized normalized public fields from a production D1 lifecycle replay; not raw upstream HTML.",
+  "before": {
+    "acceptedAt": "2026-10-11T00:14:13.000Z",
+    "caseClass": "火災",
+    "caseType": "雜草(含廢棄物、墓地)",
+    "district": "西區",
+    "locationRaw": "嘉義市西區北港路",
+    "locationNormalized": "嘉義市西區北港路",
+    "dispatchUnits": ["德安分隊"],
+    "rawStatus": "任務完成",
+    "normalizedStatus": "UNKNOWN",
+    "sourceCaseId": null
+  },
+  "after": {
+    "acceptedAt": "2026-10-11T00:14:13.000Z",
+    "caseClass": "火災",
+    "caseType": "誤(謊)報",
+    "district": "西區",
+    "locationRaw": "嘉義市西區北港路",
+    "locationNormalized": "嘉義市西區北港路",
+    "dispatchUnits": ["德安分隊"],
+    "rawStatus": "任務完成",
+    "normalizedStatus": "UNKNOWN",
+    "sourceCaseId": null
+  }
+}
