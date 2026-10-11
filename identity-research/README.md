@@ -22,4 +22,6 @@ Captures are research evidence, not case events. They must never be used to crea
 merge, reconcile, publish or notify about a production case. A capture failure is
 isolated from the caller and returns `FAILED`; it must not change source ingestion.
 
-Run the standalone safety tests with `pnpm identity:capture-test`.
+Run the standalone safety tests with `pnpm identity:capture-test`. The file uses
+the `node-test` suffix so the Worker Vitest pool does not accidentally collect a
+filesystem-only Node test.
