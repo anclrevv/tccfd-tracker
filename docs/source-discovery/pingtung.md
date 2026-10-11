@@ -19,3 +19,9 @@ Live GET 為 HTTP 200、39,764 bytes；解析到 10 rows、固定五欄，頁面
 再次讀取官方 `/News119` live HTML（約 39 KB）後，案件列仍是純五個 `td`：案類、發生地點、派遣分隊、執行狀況、受理時間。未發現 row `id`、案件 `data-*`、hidden input、onclick parameter、detail URL、XHR contract 或帶秒數的隱藏 timestamp；頁面只載入 Bootstrap。
 
 既有同分鐘／同案類／同地點 collision fixture 因此仍是決定性反例。未出現新的官方 entropy，維持 **`PIF_IDENTITY_BLOCKED`**；只在官方改版新增 stable field、detail endpoint 或高精度 timestamp 時重開。
+
+## 2026-10-11 focused recheck
+
+Live GET 仍為 HTTP 200、40,010 bytes、10 rows、固定五欄。案件 `<tr>` 仍沒有 row id、`data-*`、hidden input、onclick parameter、detail link 或 second-level timestamp；頁面未載入 source-specific XHR script，只有通用 Bootstrap。當下已有同分鐘同案類的多案，但地點／分隊不同；這再次說明 row index 與 minute-only key 不可用，卻沒有提供能解除既有 C4 collision fixture的新 entropy。
+
+Pi observer 本機 report 本輪因 SSH public-key authentication unavailable 無法唯讀取得；repository-side report 沒有 Pi state，不能宣稱 0 observation 是 observer 真實狀態。PIF 維持 **Diagnostic / `IDENTITY_BLOCKED`**，不建立 adapter、不進 Shadow。

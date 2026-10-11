@@ -1,6 +1,6 @@
 # 公開來源與涵蓋狀態
 
-最後驗證：2026-10-05。此清單描述「公開逐案資料能否安全接入」，不是各縣市消防服務完整度。`enabled` 是 registry adapter 能力；實際部署另由 `INGEST_SOURCE_IDS`（抓取／shadow）、`COLLECTOR_SOURCE_IDS`（Collector ownership）與 `PUBLIC_SOURCE_IDS`（公開）控制。
+最後驗證：2026-10-11。此清單描述「公開逐案資料能否安全接入」，不是各縣市消防服務完整度。`enabled` 是 registry adapter 能力；實際部署另由 `INGEST_SOURCE_IDS`（抓取／shadow）、`COLLECTOR_SOURCE_IDS`（Collector ownership）與 `PUBLIC_SOURCE_IDS`（公開）控制。
 
 目前 production 有 12 個 PUBLIC；CYI、TAO 為 Collector Shadow。既有七個 DTS 與 CYQ、TTT 已逐來源切換 Collector 並完成 public quality gate；表中的 lifecycle 是本次 production 實況，不應從「D1 有 rows」反推目前 transport 或 visibility。
 
@@ -30,3 +30,11 @@
 | `lienchiang-fire` | 連江縣 | unavailable | 否／否／否 | none；`NO_PUBLIC_REALTIME_SOURCE_FOUND` | — | 否 | Disabled |
 
 `limited` 表示公開欄位、案件種類或位置精度有限，不表示來源失效。任何來源只有在 live probe、最小 fixtures、Parser Guard、identity、狀態 mapping 與 local D1 測試完成後才可加入 `INGEST_SOURCE_IDS`；要升級 public 還需完成 shadow observation 與 promotion gate。
+
+## 2026-10-11 nationwide readiness audit
+
+- Production runtime 仍為 12 個 Public、CYI／TAO 兩個 Collector Shadow；TPE／PIF diagnostic 沒有進 ingestion、cases 或 Public API。六項 runtime source／Collector／Telegram 設定與 repository production config 一致。
+- CYI 已有 7,105 次成功 observation、8 個 distinct cases，但 `max_rows=1`，仍沒有多案同時存在的自然 identity 證據；維持 Shadow。
+- TAO 已有 6,769 次 observation（6,578 completed），701 個 distinct cases、最多 15 案，但 `valid_empty=0`；另有近期 schema/parser fail-closed 與需覆核的同分鐘 identity ambiguity。維持 Shadow。
+- TPE 當日匿名 API 仍只有既有 12-field union，沒有 official stable ID；PIF HTML 仍只有五個 visible cells，沒有 hidden ID、detail parameter 或 second-level timestamp。兩者維持 Diagnostic／Identity blocked。
+- NWT menu 仍只公開 `rescue` vehicle/task GeoJSON；PEN 官方頁仍只連 plaintext HTTP DTS；HSQ、HUA、KIN、LIE focused recheck 未發現新的官方逐案 live feed。

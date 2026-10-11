@@ -6,3 +6,7 @@
 - 該官方 feed 僅提供明文 HTTP IP endpoint。既有 Collector 強制 HTTPS，不為單一來源關閉 TLS／origin integrity；在官方提供 HTTPS 或可驗證的安全 transport 前不得 ingestion。
 - adapter／parser：none。
 - availability／coverage／enabled：`TRANSPORT_BLOCKED`；逐案 feed 已發現但 transport 不符合 production 安全要求；disabled。
+
+## 2026-10-11 focused recheck
+
+HTTPS 官方首頁仍在多處明確連向同一個 `http://210.241.42.144:8080/DTS/caselist/html`；沒有 HTTPS mirror、官方 reverse proxy 或 HTTPS API 線索。transport policy 不變，不以 Pi 可讀 plaintext HTTP 作為繞過，因此維持 **`TRANSPORT_BLOCKED`**。

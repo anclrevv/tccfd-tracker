@@ -6,3 +6,5 @@
 - 新竹縣政府公開回覆說明，基於內政部消防署資安規範，目前不建置對外即時案件查詢；重大災害以官方網站、社群與 LINE 發布。這些公告不是逐案 live feed，不能作替代來源。
 - adapter／parser：none。
 - availability／coverage／enabled：`NO_PUBLIC_REALTIME_SOURCE_FOUND`；不宣稱逐案涵蓋；disabled。
+
+2026-10-11 focused recheck 仍以縣府公開回覆為最明確 contract：基於 119 指揮派遣資安規範，暫不建置對外即時案件查詢；沒有新匿名逐案 feed。下次只在官方政策／入口變更時重查。

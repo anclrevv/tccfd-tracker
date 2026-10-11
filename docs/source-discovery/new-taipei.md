@@ -23,3 +23,9 @@
 - live API 此輪回傳 5 個 `AmbulanceBack` features。官方 bundle 將其明確渲染為「救護車」與「起點 前往 終點」；`FireV2` 則渲染為「出勤消防車」。因此 Point 是 vehicle／任務 operational view，不能推論為 incident location。
 - feature 與 `caseList` 仍未提供受理時間、案類、案件狀態、文字案件地點或跨輪可驗證的 incident ID。**textual case feed track = unavailable；GeoJSON track = semantic blocked。**
 - 未來只在官方 menu 新增文字案件 endpoint、feature schema 出現可驗證 incident fields，或官方說明澄清 geometry/featureId 語意時重開研究；在此之前不實作 adapter。
+
+## 2026-10-11 focused recheck
+
+官方 `menu/newsInfo` 仍只有一個 `layerName=rescue` 項目，仍指向 `v3/api/map/dynamic/layer/rescue`，沒有 textual incident/list endpoint。當次 GeoJSON 有 3 features（1 `AmbulanceBack`、2 `FireV2`）；properties 雖新增／出現 `dataSource,distance,layerName,title`，`caseList` 仍只有 `path,startPoint,startPointInfo,startPointKey`，沒有受理時間、案類、案件狀態、文字案件位置或 official incident ID。
+
+結論維持 **`NWT_SEMANTIC_BLOCKED`**：新增 metadata 沒有改變 vehicle/task 圖層的語意，不能把 Point 或 featureId 當案件與 identity。

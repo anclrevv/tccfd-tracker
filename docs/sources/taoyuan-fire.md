@@ -18,3 +18,11 @@
 Production `/health` 於 07:36 UTC 顯示 Collector Shadow 累積 2,780 observations：2,601 `COMPLETED`、179 `FAILED`，全部成功觀測皆非空；`valid_empty=0`。目前 301 個 distinct source keys、最多同時 15 案、duplicate source keys 0；已觀察到 14 次狀態、7 次派遣、8 次地點更新、98 次離開列表及 2 次重新出現。最近 24 小時成功率 97.31%（977/1004），27 次 parser/schema fail-closed，沒有 reconciliation failure。所有 TAO status 目前仍為 `UNKNOWN`；這是未猜測官方「處理中／已完成」生命週期的既定映射，不可用來掩飾 Public gate。
 
 唯讀稽核 production `IDENTITY_AMBIGUITY` 共 18 筆 event，組成 9 對同分鐘、同案類／案別的案件；每對的地點、派遣單位、source key 均不同。這與前次兩筆相同，反映粗粒度 ambiguity detector 的提示，而不是觀察到的 key collision 或誤合併。歷史 raw HTML 不保存，不能把這項分類升格為官方 stable ID 證明。**Public gate 仍未通過**：官方真實、有效的 0-row snapshot 尚未出現；後續自然 identity lifecycle 仍需持續審查。不得用人工空頁或 mock fixture 代替 real-empty evidence。
+
+## 2026-10-11 Public readiness recheck
+
+Production health 顯示 6,769 次 Collector observations，其中 6,578 completed、191 failed、6,578 non-empty、`valid_empty=0`；701 個 distinct source keys、最多同時 15 案、duplicate source keys 0。最近 24 小時為 1,007/1,011 成功，4 次 parser/schema failure 均 fail closed，沒有 reconciliation failure。當日官方頁 8 rows 與 Shadow D1 的時間、案類／案別、地點、分隊、raw status 逐筆一致。
+
+新的 ambiguity 稽核不能全部歸類為「合法並存案件」：2026-10-09 02:14 UTC 的同分鐘「緊急救護／車禍」中，一筆候選先以後寮二路／龍岡分隊出現，約六分鐘後另一 source key 以後興路二段／同一龍岡分隊出現，前一筆隨後離開列表；同時間另有華勛分隊案件並存。這可能是合法多案，也可能是官方地點修正造成 identity churn；production 不保存 raw body，現有證據無法安全裁決。加上官方 `處理中`、`已完成`、`已受理` 仍全部保留為 `UNKNOWN`，Public gate 不成立。
+
+結論：**Shadow / not Public ready**。阻擋原因為 real valid-empty contract 未觀察、location-in-key mutation evidence 未裁決、status mapping contract 未證實，以及近期 parser/schema fail-closed 仍在品質視窗內。

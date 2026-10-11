@@ -38,3 +38,9 @@
 | `inTime + dpKdid + csKindName + csCodeName + csPlaceFuzzy` | PASS（一次 status update） | 13 snapshots 未見重複 | status／row index 已排除；location update 未驗證 | **not accepted** |
 
 結論維持 **`TPE_IDENTITY_BLOCKED`**：有秒級時間與一個 promising composite，但沒有官方 stable ID，也沒有足夠長期 update／reappearance／location-change 與 collision evidence 來安全採用它。不得實作 speculative adapter、不得進 staging 或 production Shadow。
+
+## 2026-10-11 focused recheck
+
+匿名 POST 再次 HTTP 200，回 `total=rows.length=18`；top-level 仍只有 `total,rows`，row key union 仍是既有 12 欄，沒有新增 `id/caseId/seq/taskId/eventId/dispatchNo`。單次 snapshot 沒有 same-second group 或 C4 collision，但這不構成唯一性證明。
+
+隔離 Cloudflare diagnostic D1 仍只有先前 102 次 `HTTP_FAILURE_530`，沒有有效 row evidence；active Pi observer 的本機報告本輪因 SSH public-key authentication unavailable 無法唯讀取得，未以舊摘要或 Cloudflare failure records代替。TPE 因此維持 **Diagnostic / `IDENTITY_BLOCKED`**；下一次只在取得 Pi 長期報告、官方新增 stable ID/detail endpoint，或觀察到 composite collision/schema change時重開 adapter decision。
