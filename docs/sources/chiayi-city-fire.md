@@ -27,3 +27,7 @@ Collector Shadow 已累積 7,105 observations，全部 completed、0 failed；16
 - 2026-10-11 00:14:13 UTC：同受理秒、北港路、德安分隊、同 `任務完成`，雜草變誤(謊)報。
 
 三組都是舊 key 最後出現後約 85 秒由新 key 接續、沒有 lifecycle overlap；每組各產生新 `CASE_CREATED` 與舊 key `CASE_NOT_LISTED`。這是自然資料對「案別會修正」的直接證據，現行 synthetic key 含案別，故結論由單純 `insufficient_simultaneous_case_evidence` 升為 **`IDENTITY_CHURN_CONFIRMED`**。官方 landing page／fragment JS 仍只揭露現行 GET endpoint、60 秒 refresh 與五個 display fields；focused official-domain recheck 沒有找到 stable row ID、detail endpoint 或可替代 live evidence 的官方歷史逐案 contract。維持 Collector Shadow，不進 Public。
+
+## 2026-10-12 evidence classification correction
+
+三組 source-key change 與前後 case records 是 confirmed observed fact；但沒有 raw upstream 相鄰 snapshots、official ID 或 simultaneous-case evidence 可排除合法不同案件。共用 analyzer 因此把三組 logical relationship 保守列為 `POSSIBLE_REVISION`，不是自動 merge 的 `CONFIRMED_REVISION`。離線 confirmed-only replay 維持原本六個 records，不回寫 Production；CYI 繼續 Shadow。

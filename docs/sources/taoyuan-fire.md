@@ -37,3 +37,7 @@ Production health 顯示 6,769 次 Collector observations，其中 6,578 complet
 - 不能用「從 key 移除案別」直接修復：歷史資料有 1 組相同受理時間、案類、地點、分隊但不同案別**同時存在**的反例，會被此簡化 key 合併。派遣分隊亦屬 mutable field，不能拿來補足 identity。
 
 因此結論為 **`TAO_IDENTITY_CHURN_CONFIRMED` + `VALID_EMPTY_MISSING` + `STATUS_MAPPING_INCOMPLETE`**。21 組 confirmed type corrections 對 Shadow 至少造成 21 個多出的 `CASE_CREATED` 與 21 個 continuity 被切斷後的 `CASE_NOT_LISTED`；地點候選可能再各多 1 個，但證據不足，不列為 confirmed。production D1 未回寫或刪除。新增 fixture 只保存公開、低精度道路級欄位，測試刻意證明現行 synthetic algorithm 會把官方案別修正切成不同 key；在取得 official ID 或能以更強證據排除 false merge 的保守 alias/revision model 前，不改正式 identity、不升 Public。
+
+## 2026-10-12 evidence classification correction
+
+共用離線 analyzer 將「觀察到的 key churn」與「已證明為同一 logical incident」分開。21 組 key switch 是 confirmed observed fact，但因 raw upstream 相鄰 snapshots／official ID 已不可得，logical relationship 均只能列為 `POSSIBLE_REVISION`，不是 `CONFIRMED_REVISION`；其潛在影響為 21 組 extra `CASE_CREATED`／continuity-breaking `CASE_NOT_LISTED` candidates，confirmed count 仍為 0。`後寮二路 → 後興路二段` 同樣維持 source-data ambiguous。已確認 overlap 的不同案別反例證明 `DROP_CASE_TYPE` 會 false merge，正式 key 與 Production rows 均未修改。

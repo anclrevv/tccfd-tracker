@@ -1,0 +1,173 @@
+# Conservative identity revision research
+
+Checked: 2026-10-12. This document describes an offline research system. It does
+not change production source keys, reconciliation, cases, events or lifecycle.
+
+## Problem
+
+TAO and CYI have no verified official incident identifier. Their current source
+keys include fields such as case type or location which the official listing may
+revise. A revision can therefore appear as a new key followed by the old key
+leaving the listing. Removing mutable fields is not safe either: TAO contains a
+decisive counterexample in which two incidents with the same accepted time,
+class, location and dispatch units, but different types, overlap in time.
+
+The research model separates three concepts:
+
+1. an observed row in a particular snapshot;
+2. the existing production source key;
+3. an evidence-backed relationship which may or may not represent one logical
+   incident.
+
+A relationship never mutates production data. Similarity can nominate a pair,
+but cannot merge it.
+
+## Architecture
+
+`src/research/identity/` is an offline TypeScript module with no imports from the
+production ingestion or reconciliation entry points.
+
+- `model.ts` defines source-scoped observations, snapshots, relationship evidence,
+  impact reports and replay results.
+- `analyzer.ts` validates complete successful snapshots, evaluates every 1→1,
+  1→N, N→1 and N→N candidate edge, and emits auditable classifications.
+- `replay.ts` deterministically compares the current grouping, a confirmed-only
+  relationship strategy and an intentionally unsafe no-type strategy.
+- `identity-research/capture.mjs` is a separate bounded evidence store for future
+  anomaly captures. It is not wired to production.
+
+## Classification rules
+
+| Classification | Required evidence | Production implication |
+| --- | --- | --- |
+| `CONFIRMED_REVISION` | Same verified official ID, or separately curated decisive evidence that excludes a legal concurrent incident | Candidate for a later source-specific staging design; no action now |
+| `POSSIBLE_REVISION` | Plausible one-to-one continuity, but no decisive identifier/raw continuity | Keep observations separate |
+| `CONFIRMED_DISTINCT_CASES` | Different official IDs or a verified overlap/negative control | Must never merge |
+| `AMBIGUOUS` | Competing candidates or evidence supports more than one legal explanation | Quarantine relationship; keep separate |
+| `INSUFFICIENT_EVIDENCE` | Too little immutable evidence | Keep separate |
+
+Failed, incomplete, cross-source or scope-mismatched snapshots produce no
+relationships. They are never interpreted as empty snapshots.
+
+## Evidence inventory and impact
+
+The sanitized fixtures under `test/fixtures/research/` were recovered from a
+read-only D1 query log. Upstream HTML and complete source-key strings were not
+retained and are explicitly not reconstructed.
+
+| Source | Observed key switches | Possible revisions | Confirmed logical revisions | Other ambiguity |
+| --- | ---: | ---: | ---: | --- |
+| TAO | 21 | 21 | 0 | 1 location change candidate |
+| CYI | 3 | 3 | 0 | No simultaneous-case evidence; max natural concurrency remained 1 |
+
+Observed fact: each of the 24 pairs consists of two different stored case records,
+with the second first seen about one polling interval after the first was last
+seen. Research inference: they are strong revision candidates. They are not
+confirmed duplicate logical incidents because the decisive upstream continuity
+evidence is unavailable.
+
+Current grouping therefore retains two logical records for every pair. The
+confirmed-only replay does the same. The unsafe `DROP_CASE_TYPE` replay reduces
+candidate splits, but it also merges the known TAO overlapping negative control;
+that is a confirmed false merge and rejects this strategy.
+
+The TAO `後寮二路 → 後興路二段` pair remains `POSSIBLE_REVISION` with a
+`SOURCE_DATA_AMBIGUOUS` research conclusion: it may be a location correction or
+a distinct incident. It must not be merged.
+
+## Negative controls
+
+Tests preserve:
+
+- same-time/same-class TAO rows at different locations and dispatched units;
+- overlapping TAO rows with the same time/class/location/units but different
+  types;
+- the existing PIF same-minute/same-class/same-location collision;
+- cross-source TAO/CYI comparisons.
+
+The analyzer either leaves these possible/ambiguous or marks a curated overlap as
+confirmed distinct. It never produces a confirmed revision from similarity alone.
+
+## Candidate approaches
+
+| Approach | Correctness | Main risk | Verdict |
+| --- | --- | --- | --- |
+| Official stable ID | Highest | ID semantics/reset scope must still be verified | Preferred when available |
+| Immutable composite | Simple | No currently observed field set excludes legal collision and revision | Not available |
+| Conservative revision relationship | Auditable and reversible | Needs decisive source-specific evidence before any merge | Recommended research direction |
+| Diagnostic-only alias | Can preserve hypotheses without changing cases | Complexity and misuse as authority | Useful only in isolated staging/research |
+| Unresolved quarantine | Avoids false merge | Retains known false splits | Current safe default |
+
+Rejected approaches include row position, dispatch units, status, a similarity
+threshold, and simply dropping case type or location. All are mutable, ambiguous,
+or have a real counterexample.
+
+## Proposed future implementation stages
+
+1. Capture bounded pre/post evidence when a key/type/location anomaly is detected.
+2. Curate decisive source-specific revision and distinct-case controls.
+3. Replay a proposed relationship policy against all controls and historical data.
+4. Run an isolated staging alias table that does not alter source keys or events.
+5. Compare created/not-listed/reappeared metrics and manually audit every merge.
+6. Only after source-specific acceptance, design a reversible migration with the
+   old identity path retained for rollback.
+
+No source is ready for that staging step today. TAO still lacks confirmed logical
+continuity, valid-empty evidence and status semantics. CYI lacks decisive
+continuity and simultaneous-case evidence. TPE/PIF still require their Pi
+long-term aggregate reports.
+
+## Bounded evidence capture
+
+The standalone capture helper accepts only seven narrow anomaly triggers. It
+stores canonical JSON atomically in a `0700` directory with `0600` files,
+deduplicates by SHA-256, rejects secret/raw-body fields, and defaults to 21 days,
+200 files and 20 MiB. Corrupt, expired and abandoned partial files are cleaned;
+cleanup errors remain visible. Capture failures return `FAILED` and cannot alter
+ingestion. It has not been deployed or connected to the production Collector.
+
+Example sanitized record:
+
+```json
+{
+  "source_id": "taoyuan-fire",
+  "trigger_type": "CASE_TYPE_MUTATION",
+  "snapshot_before_id": "before-1",
+  "snapshot_after_id": "after-1",
+  "changed_fields": ["case_type"],
+  "research_classification": "POSSIBLE_REVISION"
+}
+```
+
+## Pi observer handoff
+
+The current workstation has no SSH identity available for the Pi, so the TPE and
+PIF long-term reports were not recovered in this run. Do not infer zero evidence.
+Run this once on the Pi as the normal non-root `andrew` user:
+
+```sh
+cd /home/andrew/tccfd-tpe-diagnostic
+install -d -m 700 "$HOME/.local/state/tccfd-identity-handoff"
+umask 077
+./scripts/pi-observer-evidence-report.sh > "$HOME/.local/state/tccfd-identity-handoff/report-$(date -u +%Y%m%dT%H%M%SZ).txt"
+```
+
+The report reads aggregate observer/systemd/resource data only. It does not read
+environment files, secrets, raw incident rows or production D1, and it does not
+restart or modify any unit. Review the output locally before sharing it.
+
+## Test matrix
+
+Automated coverage includes unchanged cases, type/location/status/dispatch
+changes, row reorder, simultaneous similar cases, all candidate cardinalities,
+disappearance/reappearance, source isolation, failure/incomplete snapshots,
+historical TAO/CYI fixtures, PIF collision, deterministic replay, retention,
+limits, permissions, corruption, interrupted writes, duplicate/concurrent
+capture, capture/cleanup failure and restart-safe reporting.
+
+## Public-readiness implication
+
+TAO and CYI remain Shadow. TPE and PIF remain Diagnostic/identity blocked. A
+reduced false-split count is not sufficient for promotion; a proposal must first
+show no false merge on all negative controls and pass a separate source-specific
+staging and rollback review.
