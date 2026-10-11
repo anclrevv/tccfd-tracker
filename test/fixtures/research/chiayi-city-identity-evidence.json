@@ -1,0 +1,11 @@
+{
+  "sourceId": "chiayi-city-fire",
+  "provenance": "Sanitized canonical fields recovered from the 2026-10-11 read-only production D1 query log. Raw upstream HTML and full source_key values were not retained and are not reconstructed.",
+  "rawSnapshotAvailable": false,
+  "sourceKeysAvailable": false,
+  "typeSwitches": [
+    {"oldCaseId":"case_6366d8a1548f0b625a84e2b1a7b97d74","newCaseId":"case_2442156cb1d5f3f74595620cd718f389","acceptedAt":"2026-10-05T08:43:51.000Z","caseClass":"火災","oldType":"一般(集合)住宅","newType":"汽機車","location":"嘉義市","dispatchUnits":["後湖分隊"],"oldStatus":"已派遣","newStatus":"已派遣","oldLast":"2026-10-05T08:56:54.468Z","newFirst":"2026-10-05T08:58:19.352Z","gapSeconds":84.9},
+    {"oldCaseId":"case_32ca85adef9aa4e19dfc47e6a8f66581","newCaseId":"case_abc6bcbfb8f4a0e75492b7e1cf9c66d1","acceptedAt":"2026-10-07T23:22:46.000Z","caseClass":"火災","oldType":"一般(集合)住宅","newType":"誤(謊)報","location":"嘉義市東區民權路","dispatchUnits":["後湖分隊","湖內分隊","第一分隊","蘭潭分隊"],"oldStatus":"任務完成","newStatus":"任務完成","oldLast":"2026-10-08T01:25:35.316Z","newFirst":"2026-10-08T01:27:00.211Z","gapSeconds":84.9},
+    {"oldCaseId":"case_186a8a50fd91c3a3b7dc688ff47919d3","newCaseId":"case_5543a38e0f21751801350ff70a056029","acceptedAt":"2026-10-11T00:14:13.000Z","caseClass":"火災","oldType":"雜草(含廢棄物、墓地)","newType":"誤(謊)報","location":"嘉義市西區北港路","dispatchUnits":["德安分隊"],"oldStatus":"任務完成","newStatus":"任務完成","oldLast":"2026-10-11T01:12:27.957Z","newFirst":"2026-10-11T01:13:52.724Z","gapSeconds":84.8}
+  ]
+}
