@@ -25,3 +25,9 @@ Live GET 為 HTTP 200、39,764 bytes；解析到 10 rows、固定五欄，頁面
 Live GET 仍為 HTTP 200、40,010 bytes、10 rows、固定五欄。案件 `<tr>` 仍沒有 row id、`data-*`、hidden input、onclick parameter、detail link 或 second-level timestamp；頁面未載入 source-specific XHR script，只有通用 Bootstrap。當下已有同分鐘同案類的多案，但地點／分隊不同；這再次說明 row index 與 minute-only key 不可用，卻沒有提供能解除既有 C4 collision fixture的新 entropy。
 
 Pi observer 本機 report 本輪因 SSH public-key authentication unavailable 無法唯讀取得；repository-side report 沒有 Pi state，不能宣稱 0 observation 是 observer 真實狀態。PIF 維持 **Diagnostic / `IDENTITY_BLOCKED`**，不建立 adapter、不進 Shadow。
+
+## 2026-10-11 evidence recovery attempt
+
+Pi SSH transport 與既有 host key 可達，但目前 macOS SSH agent 沒有可用 identity，無法安全執行遠端 aggregate report；沒有建立新 key、沒有停用 host-key verification，也沒有猜 observer storage 狀態。可在 Pi checkout 執行 `scripts/pi-observer-evidence-report.sh` 取得 TPE/PIF service、report、retention store size 與 production Collector 的彙總狀態，輸出不含 secret 或 raw rows。
+
+本機隔離 fresh check 取得 2 個成功 snapshots、20 row instances、10 distinct C4；每份 snapshot 都有 C1/C2/C3 collision groups，兩輪合計各 4 組，但 C4/C5 collision 皆 0。沒有 status/dispatch/location mutation、row reorder、reappearance、schema/completeness change、hidden ID 或 second-level timestamp。短期 C4 無碰撞不能推翻既有決定性 collision fixture；結論仍為 **`NO_SAFE_IDENTITY_FOUND` / `PIF_IDENTITY_STILL_BLOCKED`**。

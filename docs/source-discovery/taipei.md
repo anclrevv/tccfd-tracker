@@ -44,3 +44,9 @@
 匿名 POST 再次 HTTP 200，回 `total=rows.length=18`；top-level 仍只有 `total,rows`，row key union 仍是既有 12 欄，沒有新增 `id/caseId/seq/taskId/eventId/dispatchNo`。單次 snapshot 沒有 same-second group 或 C4 collision，但這不構成唯一性證明。
 
 隔離 Cloudflare diagnostic D1 仍只有先前 102 次 `HTTP_FAILURE_530`，沒有有效 row evidence；active Pi observer 的本機報告本輪因 SSH public-key authentication unavailable 無法唯讀取得，未以舊摘要或 Cloudflare failure records代替。TPE 因此維持 **Diagnostic / `IDENTITY_BLOCKED`**；下一次只在取得 Pi 長期報告、官方新增 stable ID/detail endpoint，或觀察到 composite collision/schema change時重開 adapter decision。
+
+## 2026-10-11 evidence recovery attempt
+
+Pi `192.168.1.249:22` 與既有 host key 可達，但目前 macOS SSH agent 沒有可用 identity，BatchMode 無法完成 public-key authentication；因此未宣稱取得 Pi 長期報告，也未新增或覆蓋 SSH key。repository 新增 aggregate-only `scripts/pi-observer-evidence-report.sh`，可由使用者在 Pi checkout 執行；它只讀 systemd 狀態、既有 report 與 bounded store size，不讀 env、secret 或 raw rows。
+
+作為不取代長期資料的 fresh bounded check，本機隔離 observer 在 07:58–07:59 UTC 取得 2 個成功 snapshots、38 row instances、19 distinct C4；觀察到 1 次 status transition，C1–C4 collision、same-second group、location mutation、schema/completeness drift、valid-empty 與 official-ID candidate 都是 0。這只再次證明 C4 可跨一次 status update 穩定，不能證明唯一性；結論仍為 **`TPE_IDENTITY_STILL_BLOCKED`**。
