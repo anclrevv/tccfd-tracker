@@ -31,3 +31,11 @@ Pi observer 本機 report 本輪因 SSH public-key authentication unavailable �
 Pi SSH transport 與既有 host key 可達，但目前 macOS SSH agent 沒有可用 identity，無法安全執行遠端 aggregate report；沒有建立新 key、沒有停用 host-key verification，也沒有猜 observer storage 狀態。可在 Pi checkout 執行 `scripts/pi-observer-evidence-report.sh` 取得 TPE/PIF service、report、retention store size 與 production Collector 的彙總狀態，輸出不含 secret 或 raw rows。
 
 本機隔離 fresh check 取得 2 個成功 snapshots、20 row instances、10 distinct C4；每份 snapshot 都有 C1/C2/C3 collision groups，兩輪合計各 4 組，但 C4/C5 collision 皆 0。沒有 status/dispatch/location mutation、row reorder、reappearance、schema/completeness change、hidden ID 或 second-level timestamp。短期 C4 無碰撞不能推翻既有決定性 collision fixture；結論仍為 **`NO_SAFE_IDENTITY_FOUND` / `PIF_IDENTITY_STILL_BLOCKED`**。
+
+## 2026-10-12 Pi long-term evidence recovered
+
+使用 non-root Raspberry Pi Connect 終端唯讀執行既有 observer report。觀測期間為 `2026-10-07T10:56:14.930Z` 至 `2026-10-11T23:36:42.355Z`：6,520 observations、6,459 successful、59,093 row instances、622 distinct C4。C1/C2/C3 各有 1,739 組 collisions；此窗口 C4/C5 為 0，但這不能推翻 repo 既有的真實 C4 collision negative control。
+
+長期資料觀察到 169 次 status transitions、4 次 dispatch mutations、3 次 location mutations、311 次 row reorders、24 次 reappearance candidates；再次證明 status、dispatch、location 與 row position 都不能被假設為 immutable identity。沒有 hidden-ID candidate、沒有 second-level timestamp、沒有 completeness drift。
+
+另有 60 次連續的 `SCHEMA_DRIFT_ROW_3`，集中於 `2026-10-10T09:30:45.661Z` 至 `10:29:44.096Z`，之後自然恢復；observer 將它們保留為 failure，沒有當成 empty。加上 1 次 `FETCH_FAILURE`，總成功率仍高，但不改變 identity 判定。結論維持 **`NO_SAFE_IDENTITY_FOUND` / `PIF_IDENTITY_STILL_BLOCKED`**；只有官方提供 stable row/detail identifier 或可驗證更高精度 immutable entropy 才重開 adapter。

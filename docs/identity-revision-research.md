@@ -114,8 +114,9 @@ or have a real counterexample.
 
 No source is ready for that staging step today. TAO still lacks confirmed logical
 continuity, valid-empty evidence and status semantics. CYI lacks decisive
-continuity and simultaneous-case evidence. TPE/PIF still require their Pi
-long-term aggregate reports.
+continuity and simultaneous-case evidence. The TPE/PIF Pi long-term aggregate
+reports have now been recovered: TPE contains a decisive C4 collision and PIF
+contains no new stable identifier or timestamp precision.
 
 ## Bounded evidence capture
 
@@ -139,22 +140,26 @@ Example sanitized record:
 }
 ```
 
-## Pi observer handoff
+## Pi observer evidence recovery
 
-The current workstation has no SSH identity available for the Pi, so the TPE and
-PIF long-term reports were not recovered in this run. Do not infer zero evidence.
-Run this once on the Pi as the normal non-root `andrew` user:
+On 2026-10-12 the existing Raspberry Pi Connect session provided non-root,
+read-only access to both bounded observer stores. The production Collector and
+both observer timers remained active; both observer oneshot services most
+recently exited successfully. TPE used 34 MiB, PIF used 57 MiB, and neither store
+had files older than the 21-day retention boundary.
 
-```sh
-cd /home/andrew/tccfd-tpe-diagnostic
-install -d -m 700 "$HOME/.local/state/tccfd-identity-handoff"
-umask 077
-./scripts/pi-observer-evidence-report.sh > "$HOME/.local/state/tccfd-identity-handoff/report-$(date -u +%Y%m%dT%H%M%SZ).txt"
-```
+The aggregate reports are preserved as sanitized test fixtures. TPE reported
+7,206 successful observations and one C4 collision containing two rows, so the
+candidate is now `TPE_COMPOSITE_REJECTED`. PIF reported 6,459 successful
+observations, no hidden ID and no second-level timestamp; its zero C4 collisions
+in this window do not override the existing decisive collision fixture. Sixty
+PIF schema-drift failures were correctly fail-closed rather than treated as an
+empty listing.
 
-The report reads aggregate observer/systemd/resource data only. It does not read
-environment files, secrets, raw incident rows or production D1, and it does not
-restart or modify any unit. Review the output locally before sharing it.
+No raw row, location text, credential, environment file, production case or
+production D1 data was copied into Git. The terminal work did not restart or
+modify a systemd unit; it created only two aggregate handoff JSON reports in a
+mode-0700 local state directory.
 
 ## Test matrix
 

@@ -50,3 +50,11 @@
 Pi `192.168.1.249:22` 與既有 host key 可達，但目前 macOS SSH agent 沒有可用 identity，BatchMode 無法完成 public-key authentication；因此未宣稱取得 Pi 長期報告，也未新增或覆蓋 SSH key。repository 新增 aggregate-only `scripts/pi-observer-evidence-report.sh`，可由使用者在 Pi checkout 執行；它只讀 systemd 狀態、既有 report 與 bounded store size，不讀 env、secret 或 raw rows。
 
 作為不取代長期資料的 fresh bounded check，本機隔離 observer 在 07:58–07:59 UTC 取得 2 個成功 snapshots、38 row instances、19 distinct C4；觀察到 1 次 status transition，C1–C4 collision、same-second group、location mutation、schema/completeness drift、valid-empty 與 official-ID candidate 都是 0。這只再次證明 C4 可跨一次 status update 穩定，不能證明唯一性；結論仍為 **`TPE_IDENTITY_STILL_BLOCKED`**。
+
+## 2026-10-12 Pi long-term evidence recovered
+
+經使用者已開啟的 Raspberry Pi Connect 遠端終端，以 non-root 使用者唯讀執行既有 aggregate report。觀測期間為 `2026-10-06T23:29:47.311Z` 至 `2026-10-11T23:36:08.304Z`：7,207 observations、7,206 successful、126,123 row instances、2,199 distinct C4；只有 1 次 `FETCH_FAILURE`，且 completeness drift 為 0。
+
+長期 evidence 包含 125 組 same-second pairs、4,554 次 status transitions、57 個 location-mutation candidates、20 個 reappearance candidates。最關鍵的新證據是 **1 組 snapshot 內 C4 collision**：`2026-10-10T14:51:04.869Z` 同一 C4 candidate 對應 2 rows。Git 僅保存 aggregate metadata 與 candidate SHA-256，不保存模糊地點原文或 raw rows。
+
+這個反例直接否決 `inTime + dpKdid + csKindName + csCodeName + csPlaceFuzzy` 作 universal identity；同時仍無 official-ID candidate、valid-empty candidate。結論從「promising but blocked」收斂為 **`TPE_COMPOSITE_REJECTED` / `TPE_IDENTITY_REJECTED`**。TPE 繼續保持 Diagnostic、不得建立正式 adapter、不得進 Staging/Shadow；只有官方新增可驗證 stable ID 或新的公開 detail contract 才重開 identity decision。

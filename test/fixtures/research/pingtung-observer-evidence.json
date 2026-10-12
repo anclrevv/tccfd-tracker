@@ -1,0 +1,39 @@
+{
+  "sourceId": "pingtung-fire",
+  "provenance": "Aggregate-only report recovered from the isolated non-root Pi observer on 2026-10-12. No raw row, address, secret, production case, or production D1 data is included.",
+  "period": {
+    "first": "2026-10-07T10:56:14.930Z",
+    "last": "2026-10-11T23:36:42.355Z"
+  },
+  "observations": 6520,
+  "successful": 6459,
+  "failures": {
+    "SCHEMA_DRIFT_ROW_3": 60,
+    "FETCH_FAILURE": 1
+  },
+  "schemaDriftWindow": {
+    "first": "2026-10-10T09:30:45.661Z",
+    "last": "2026-10-10T10:29:44.096Z"
+  },
+  "rowInstances": 59093,
+  "distinctC4": 622,
+  "collisionGroups": {
+    "C1": 1739,
+    "C2": 1739,
+    "C3": 1739,
+    "C4": 0,
+    "C5": 0
+  },
+  "statusTransitions": 169,
+  "dispatchMutations": 4,
+  "locationMutations": 3,
+  "rowReorders": 311,
+  "disappearances": 640,
+  "reappearances": 24,
+  "schemaChanges": 0,
+  "completenessChanges": 0,
+  "emptyUnverified": 0,
+  "secondPrecisionCandidates": 0,
+  "hiddenIdCandidates": [],
+  "verdict": "PIF_IDENTITY_STILL_BLOCKED"
+}

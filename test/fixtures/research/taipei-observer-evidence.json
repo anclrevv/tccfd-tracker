@@ -1,0 +1,39 @@
+{
+  "sourceId": "taipei-fire",
+  "provenance": "Aggregate-only report recovered from the isolated non-root Pi observer on 2026-10-12. No raw row, address, secret, production case, or production D1 data is included.",
+  "period": {
+    "first": "2026-10-06T23:29:47.311Z",
+    "last": "2026-10-11T23:36:08.304Z"
+  },
+  "observations": 7207,
+  "successful": 7206,
+  "failures": {
+    "FETCH_FAILURE": 1
+  },
+  "rowInstances": 126123,
+  "distinctC4": 2199,
+  "collisionGroups": {
+    "C1": 125,
+    "C2": 54,
+    "C3": 54,
+    "C4": 1
+  },
+  "sameSecondPairs": 125,
+  "statusTransitions": 4554,
+  "locationMutations": 57,
+  "disappearances": 2204,
+  "reappearances": 20,
+  "schemaChanges": 46,
+  "completenessChanges": 0,
+  "validEmptyCandidates": 0,
+  "officialIdCandidates": [],
+  "decisiveCollision": {
+    "firstSeenAt": "2026-10-10T14:51:04.869Z",
+    "lastSeenAt": "2026-10-10T14:51:04.869Z",
+    "occurrences": 1,
+    "candidateCount": 2,
+    "rowCount": 2,
+    "candidateSha256": "3342afcb6000edfaf2e69f754844b5de2648f18e7230d08504c76a55dafe1a50"
+  },
+  "verdict": "TPE_COMPOSITE_REJECTED"
+}
