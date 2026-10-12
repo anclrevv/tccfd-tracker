@@ -170,9 +170,10 @@ indexes, timestamp shape and attribute names. It omits cell text and raw HTML
 from failure records and keeps the five-column parser guard unchanged.
 
 No raw row, location text, credential, environment file, production case or
-production D1 data was copied into Git. The terminal work did not restart or
-modify a systemd unit; it created only two aggregate handoff JSON reports in a
-mode-0700 local state directory.
+production D1 data was copied into Git. The existing TPE/PIF observer units were
+left unchanged; this sprint installed only the isolated TAO/CYI capture unit and
+timer, plus its mode-0700 local state directory. The two aggregate handoff JSON
+reports remain the only sanitized historical evidence committed to Git.
 
 ## Pi capture operations
 
