@@ -33,8 +33,11 @@ production ingestion or reconciliation entry points.
   1→N, N→1 and N→N candidate edge, and emits auditable classifications.
 - `replay.ts` deterministically compares the current grouping, a confirmed-only
   relationship strategy and an intentionally unsafe no-type strategy.
-- `identity-research/capture.mjs` is a separate bounded evidence store for future
-  anomaly captures. It is not wired to production.
+- `identity-research/capture.mjs` is the bounded evidence store. The standalone
+  `identity-research/pi-capture.ts` runner validates TAO/CYI official responses
+  and passes adjacent valid snapshots through the same analyzer and replay. It
+  has no imports from reconciliation, D1, Collector submission, cases, events,
+  outbox, or the production Worker entry point.
 
 ## Classification rules
 
@@ -125,7 +128,10 @@ stores canonical JSON atomically in a `0700` directory with `0600` files,
 deduplicates by SHA-256, rejects secret/raw-body fields, and defaults to 21 days,
 200 files and 20 MiB. Corrupt, expired and abandoned partial files are cleaned;
 cleanup errors remain visible. Capture failures return `FAILED` and cannot alter
-ingestion. It has not been deployed or connected to the production Collector.
+ingestion. Evidence records carry an explicit provenance plus before/after
+observation IDs, times, source keys, competing candidates and classification.
+The deployable bundle runs under an independent Pi user timer and is never
+connected to the production Collector.
 
 Example sanitized record:
 
@@ -156,10 +162,38 @@ in this window do not override the existing decisive collision fixture. Sixty
 PIF schema-drift failures were correctly fail-closed rather than treated as an
 empty listing.
 
+The historical PIF drift window retained only `SCHEMA_DRIFT_ROW_3`, timestamps,
+and aggregate counts. Its exact row shape cannot be reconstructed, so the root
+cause remains `PIF_SCHEMA_DRIFT_CAUSE_UNRESOLVED`. The observer now retains only
+a sanitized structural fingerprint for future failures: cell count, empty-cell
+indexes, timestamp shape and attribute names. It omits cell text and raw HTML
+from failure records and keeps the five-column parser guard unchanged.
+
 No raw row, location text, credential, environment file, production case or
 production D1 data was copied into Git. The terminal work did not restart or
 modify a systemd unit; it created only two aggregate handoff JSON reports in a
 mode-0700 local state directory.
+
+## Pi capture operations
+
+The isolated checkout is `/home/andrew/tccfd-identity-capture`; private state is
+`/home/andrew/.local/state/tccfd-identity-capture`. The systemd user service and
+timer live under `identity-research/systemd/`. The timer is staggered at minute
+03 and every five minutes thereafter with a small randomized delay. A lock file
+prevents overlap. Requests use a 20-second timeout, manual redirects and a 1 MiB
+body cap; there is no retry storm.
+
+Canary and reporting commands:
+
+```sh
+systemctl --user start tccfd-identity-capture.service
+systemctl --user status tccfd-identity-capture.service
+node /home/andrew/tccfd-identity-capture/pi-capture.bundle.mjs report
+```
+
+Rollback preserves evidence: disable and stop only the new timer, then restore
+the prior standalone bundle if needed. Do not touch `tccfd-collector.timer`, the
+TPE/PIF observer timers, production environment files, or production D1.
 
 ## Test matrix
 
