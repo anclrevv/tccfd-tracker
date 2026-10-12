@@ -215,8 +215,10 @@ export async function runCapture({ dataDir = DEFAULT_DIR, fetchImpl = fetch,
           snapshotId: current.snapshotId, captures, impact, replay };
       } catch (error) {
         const code = errorCode(error);
+        const repeatedFailure = stats.lastFailure === code;
         stats.failedSnapshots += 1; stats.lastFailure = code;
-        const capture = await captureFailure(evidenceDir, sourceId, at, state.previous[sourceId], code, error);
+        const capture = repeatedFailure ? { status: "SUPPRESSED_REPEATED_FAILURE" } :
+          await captureFailure(evidenceDir, sourceId, at, state.previous[sourceId], code, error);
         results[sourceId] = { outcome: "FAILED", errorCode: code, failureIsEmpty: false, capture };
       }
     }

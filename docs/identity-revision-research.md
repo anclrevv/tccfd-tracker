@@ -182,6 +182,10 @@ timer live under `identity-research/systemd/`. The timer is staggered at minute
 03 and every five minutes thereafter with a small randomized delay. A lock file
 prevents overlap. Requests use a 20-second timeout, manual redirects and a 1 MiB
 body cap; there is no retry storm.
+Continuous identical parser/contract failures capture only their first evidence
+record; later repetitions increment failure counters but are suppressed until a
+valid snapshot clears the condition. This prevents a persistent upstream drift
+from exhausting the 200-file cap in hours.
 
 Canary and reporting commands:
 

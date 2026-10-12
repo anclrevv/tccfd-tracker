@@ -53,3 +53,16 @@ test("transport failure is counted but never mislabeled as schema drift or empty
   assert.equal(result.results["taoyuan-fire"].capture, null);
   assert.equal((await captureReport(dataDir)).evidence.files, 0);
 });
+
+test("a continuous identical drift captures once and is suppressed until recovery", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "identity-capture-repeat-"));
+  let minute = 0;
+  const options = { dataDir, targets: ["taoyuan-fire"],
+    fetchImpl: async () => answer("<html>contract changed</html>"),
+    now: () => new Date(`2026-10-12T01:0${minute++}:00Z`) };
+  const first = await runCapture(options);
+  const second = await runCapture(options);
+  assert.equal(first.results["taoyuan-fire"].capture.status, "CAPTURED");
+  assert.equal(second.results["taoyuan-fire"].capture.status, "SUPPRESSED_REPEATED_FAILURE");
+  assert.equal((await captureReport(dataDir)).evidence.files, 1);
+});
