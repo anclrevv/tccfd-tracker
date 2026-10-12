@@ -1,6 +1,6 @@
 // Diagnostic-only comparison. None of these candidates is a case source key.
 export class DiagnosticContractError extends Error {
-  constructor(code) { super(code); this.code = code; }
+  constructor(code, safeDetails = null) { super(code); this.code = code; this.safeDetails = safeDetails; }
 }
 
 const HEADERS = ["案類", "發生地點", "派遣分隊", "執行狀況", "受理時間"];
@@ -48,7 +48,14 @@ export function parsePingtungDiagnosticHtml(html) {
     const cells = [...markup.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/giu)].map((match) => decodeText(match[1]));
     if (cells.length !== HEADERS.length || !cells[0] || !cells[1] ||
       !/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/u.test(cells[4] ?? "")) {
-      throw new DiagnosticContractError(`SCHEMA_DRIFT_ROW_${index + 1}`);
+      throw new DiagnosticContractError(`SCHEMA_DRIFT_ROW_${index + 1}`, {
+        row_index: index + 1,
+        cell_count: cells.length,
+        empty_cell_indexes: cells.map((value, cellIndex) => value ? null : cellIndex).filter((value) => value !== null),
+        timestamp_shape: cells[4] ? cells[4].replace(/\d/gu, "#") : null,
+        row_attribute_names: [...new Set(namedAttributes(markup, "tr"))],
+        cell_attribute_names: [...new Set(namedAttributes(markup, "td"))],
+      });
     }
     return { caseClass: cells[0], caseType: "", location: cells[1], dispatchUnits: cells[2],
       status: cells[3], acceptedMinute: cells[4], rowHtml: markup };

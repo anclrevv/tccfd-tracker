@@ -65,6 +65,17 @@ test("hidden identifier, seconds and schema changes are diagnostic triggers only
   assert.throws(() => parsePingtungDiagnosticHtml(html.replace("&#x6848;&#x985E;", "未知欄位")), /SCHEMA_DRIFT/);
 });
 
+test("schema row failures preserve only a sanitized structural fingerprint", async () => {
+  const html = await fixture("normal");
+  let error;
+  try { parsePingtungDiagnosticHtml(html.replace("2026/10/01 19:08", "unexpected timestamp")); }
+  catch (caught) { error = caught; }
+  assert.equal(error.code, "SCHEMA_DRIFT_ROW_1");
+  assert.deepEqual(error.safeDetails, { row_index: 1, cell_count: 5, empty_cell_indexes: [],
+    timestamp_shape: "unexpected timestamp", row_attribute_names: [], cell_attribute_names: [] });
+  assert.equal(JSON.stringify(error.safeDetails).includes("中正路"), false);
+});
+
 test("Pi observer stores only diagnostic snapshots; failures and unverified empty never become disappearances", async () => {
   await withStore(async (dataDir) => {
     const html = await fixture("normal");

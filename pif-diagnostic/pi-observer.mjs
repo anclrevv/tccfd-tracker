@@ -137,7 +137,8 @@ export async function observe({ dataDir = DATA_DIR, fetchImpl = fetch, now = () 
   } catch (error) {
     const code = classifyError(error);
     record = { slot, fetched_at: at, outcome: "FAILED", error_code: code,
-      http_status: Number(/^HTTP_FAILURE_(\d{3})$/u.exec(code)?.[1] ?? 0) || null, signals: [] };
+      http_status: Number(/^HTTP_FAILURE_(\d{3})$/u.exec(code)?.[1] ?? 0) || null,
+      schema_anomaly: error?.safeDetails ?? null, signals: [] };
   }
   await appendFile(resolve(dataDir, logName(dayOf(at))), `${JSON.stringify(record)}\n`, { mode: 0o600 });
   if (snapshot) updateState(state, record, snapshot, retentionDays);

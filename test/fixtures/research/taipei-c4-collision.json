@@ -1,0 +1,12 @@
+{
+  "sourceId": "taipei-fire",
+  "provenance": "SANITIZED_REAL_EVIDENCE",
+  "observedAt": "2026-10-10T14:51:04.869Z",
+  "candidateSha256": "3342afcb6000edfaf2e69f754844b5de2648f18e7230d08504c76a55dafe1a50",
+  "candidateCount": 2,
+  "rows": [
+    { "evidenceRow": "redacted-row-a", "candidate": "same-redacted-c4" },
+    { "evidenceRow": "redacted-row-b", "candidate": "same-redacted-c4" }
+  ],
+  "conclusion": "Two distinct official rows occupied the same snapshot and produced one C4 candidate. Raw public location fields remain only in the private Pi store."
+}
