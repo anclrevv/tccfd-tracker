@@ -24,6 +24,12 @@ export const IDENTITY_EVIDENCE_TRIGGERS = Object.freeze([
 const DEFAULT_RETENTION_MS = 21 * 24 * 60 * 60 * 1_000;
 const DEFAULT_MAX_FILES = 200;
 const DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
+const PROVENANCE = new Set([
+  "REAL_OFFICIAL_OBSERVATION",
+  "SANITIZED_REAL_EVIDENCE",
+  "SYNTHETIC_TEST_FIXTURE",
+  "RECONSTRUCTED_CANONICAL_EVIDENCE",
+]);
 const FILE_PATTERN = /^evidence-[0-9TZ.-]+-[a-f0-9]{16}\.json$/;
 const FORBIDDEN_KEYS = /^(authorization|cookie|credential|password|secret|token|rawHtml|rawBody|body)$/i;
 const queues = new Map();
@@ -77,14 +83,18 @@ function validateRecord(record) {
   if (!Number.isFinite(Date.parse(record.captured_at))) {
     throw new Error("captured_at must be an ISO timestamp");
   }
+  if (!PROVENANCE.has(record.provenance)) {
+    throw new Error(`unsupported evidence provenance: ${record.provenance ?? "missing"}`);
+  }
   assertSafeValue(record);
 }
 
 function normalizedRecord(record) {
   validateRecord(record);
   const withoutHash = canonicalize({
-    version: 1,
+    version: 2,
     source_id: record.source_id,
+    provenance: record.provenance,
     captured_at: record.captured_at,
     trigger_type: record.trigger_type,
     snapshot_before_id: record.snapshot_before_id,
@@ -95,6 +105,13 @@ function normalizedRecord(record) {
     candidate_count: record.candidate_count ?? null,
     changed_fields: record.changed_fields ?? [],
     research_classification: record.research_classification ?? "UNCLASSIFIED",
+    before_observation_id: record.before_observation_id ?? null,
+    after_observation_id: record.after_observation_id ?? null,
+    before_time: record.before_time ?? null,
+    after_time: record.after_time ?? null,
+    old_source_key: record.old_source_key ?? null,
+    new_source_key: record.new_source_key ?? null,
+    competing_candidates: record.competing_candidates ?? [],
     evidence: record.evidence ?? null,
   });
   const evidenceHash = createHash("sha256")

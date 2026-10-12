@@ -1,0 +1,20 @@
+[Unit]
+Description=TCCFD isolated TAO/CYI identity evidence capture
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/andrew/tccfd-identity-capture
+Environment=IDENTITY_CAPTURE_DATA_DIR=/home/andrew/.local/state/tccfd-identity-capture
+ExecStart=/usr/bin/node /home/andrew/tccfd-identity-capture/pi-capture.bundle.mjs once
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/andrew/.local/state/tccfd-identity-capture
+TimeoutStartSec=90
+
+[Install]
+WantedBy=default.target

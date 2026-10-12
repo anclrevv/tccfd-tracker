@@ -12,6 +12,7 @@ import {
 function record(overrides = {}) {
   return {
     source_id: "taoyuan-fire",
+    provenance: "SYNTHETIC_TEST_FIXTURE",
     captured_at: "2026-10-12T01:02:03.000Z",
     trigger_type: "CASE_TYPE_MUTATION",
     snapshot_before_id: "before-1",
@@ -42,6 +43,8 @@ test("captures bounded evidence with private permissions", async () => {
   const saved = JSON.parse(await readFile(join(directory, result.file), "utf8"));
   assert.equal(saved.evidence_hash, result.evidenceHash);
   assert.equal(saved.evidence.before, "其他");
+  assert.equal(saved.provenance, "SYNTHETIC_TEST_FIXTURE");
+  assert.equal(saved.version, 2);
 });
 
 test("deduplicates identical evidence and serializes concurrent captures", async () => {
@@ -58,6 +61,14 @@ test("rejects secrets and raw response bodies without leaving a partial file", a
   assert.equal(result.status, "FAILED");
   assert.match(result.error, /unsafe diagnostic field/);
   assert.deepEqual(await readdir(directory).catch(() => []), []);
+});
+
+test("rejects missing or unknown provenance", async () => {
+  const directory = await temporaryDirectory("provenance");
+  const missing = { ...record() };
+  delete missing.provenance;
+  assert.equal((await captureIdentityEvidence(directory, missing)).status, "FAILED");
+  assert.equal((await captureIdentityEvidence(directory, record({ provenance: "ASSUMED" }))).status, "FAILED");
 });
 
 test("removes expired, corrupt and partial evidence", async () => {

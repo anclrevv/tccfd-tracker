@@ -22,13 +22,15 @@
     "pif:diagnostic-report": "node pif-diagnostic/pi-observer.mjs report",
     "pif:diagnostic-test": "node --test pif-diagnostic/pi-observer.test.mjs",
     "identity:capture-test": "node --test identity-research/capture.node-test.mjs",
+    "identity:capture-build": "node scripts/build-identity-capture.mjs",
+    "identity:capture-runner-test": "pnpm identity:capture-build && node --test identity-research/pi-capture.node-test.mjs",
     "collector": "node collector/src/index.ts",
     "collector:doctor": "node collector/src/doctor.ts",
     "collector:staging:dry-run": "node scripts/check-collector-staging-config.mjs wrangler.collector-staging.example.jsonc --allow-placeholder && wrangler deploy --config wrangler.collector-staging.example.jsonc --dry-run",
     "collector:staging:smoke": "node scripts/staging-collector-smoke.mjs",
     "db:migrate:local": "wrangler d1 migrations apply tcfd-tracker-local --local",
     "db:query:local": "wrangler d1 execute tcfd-tracker-local --local --command \"SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name\"",
-    "check": "pnpm typecheck && pnpm test && pnpm tpe:pi-test && pnpm pif:diagnostic-test && pnpm identity:capture-test && wrangler deploy --dry-run",
+    "check": "pnpm typecheck && pnpm test && pnpm tpe:pi-test && pnpm pif:diagnostic-test && pnpm identity:capture-test && pnpm identity:capture-runner-test && wrangler deploy --dry-run",
     "deploy:check": "node scripts/check-production-config.mjs && wrangler deploy --config wrangler.production.jsonc --dry-run"
   },
   "devDependencies": {
