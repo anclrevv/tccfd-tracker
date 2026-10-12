@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { collectorSource } from "./config.ts";
+import { fetchTaoyuanSnapshot } from "../../src/sources/adapters/taoyuan-contract.ts";
 
 const MAX_REDIRECTS = 3;
 
@@ -17,6 +18,12 @@ export interface FetchedSource {
 
 export async function fetchCollectorSource(sourceId: string, fetcher: typeof fetch = fetch): Promise<FetchedSource> {
   const source = collectorSource(sourceId);
+  if (sourceId === "taoyuan-fire") {
+    const result = await fetchTaoyuanSnapshot(source, fetcher);
+    return { sourceId, fetchedAt: result.fetchedAt, httpStatus: result.httpStatus,
+      contentType: result.contentType, finalUrl: result.finalUrl, body: result.body,
+      bodySha256: result.bodySha256, bodyBytes: result.bodyBytes, durationMs: result.durationMs };
+  }
   const approved = new URL(source.fetchUrl);
   const started = Date.now();
   let current = approved;

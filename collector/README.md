@@ -15,6 +15,8 @@ pnpm exec tsc -p collector/tsconfig.json --noEmit
 
 dry-run 不需要 secret，不送 Worker；只輸出來源 ID、HTTP status、耗時、同源 final URL、content type、body bytes 與 SHA-256，不輸出 HTML。doctor 只輸出 Node/NTP、來源 DNS/TLS、staging ingest reachability 與 secret 是否存在，不輸出密鑰。URL 只能從既有 source registry 與七個 DTS allowlist 取得；跨 origin redirect、非 HTTPS、非 2xx、非 HTML、body 過大或 timeout 都失敗，不會送空 snapshot。
 
+桃園來源是唯一需要 Collector 組合多頁的特殊 contract。Collector 只跟隨官方 HTML 中經精確驗證的同 host、同 path `next` link，對每頁套用共用的純 parser guard，最後送出一份 `application/vnd.tccfd.taoyuan-snapshot+json` snapshot。頁面缺漏、循環、跨頁重複、巡頁期間首頁改變或任何 fetch/schema failure，整份 observation 都失敗，不會提交部分頁面或空 snapshot。Worker 仍以同一 HMAC protocol 接收一次 authoritative observation。
+
 ## 未來真機準備（本輪不執行）
 
 `collector/.env.example` 只含欄位名與非正式 placeholder。未來以可信任渠道產生至少 32 bytes random secret（例如 `openssl rand -hex 32`），Pi 只保存 `COLLECTOR_ID`、`COLLECTOR_SECRET` 與 endpoint；Worker 端以 secret binding `COLLECTOR_CREDENTIALS` 保存 JSON：

@@ -3,6 +3,9 @@ import { collectorSource, readCollectorConfig } from "../collector/src/config.ts
 import { fetchCollectorSource } from "../collector/src/fetch-source.ts";
 import { runStaggered } from "../collector/src/scheduler.ts";
 import { clockSkewState } from "../collector/src/doctor-checks.ts";
+import taoPage1 from "./fixtures/sources/taoyuan/multipage-page1.html?raw";
+import taoPage2 from "./fixtures/sources/taoyuan/multipage-page2.html?raw";
+import { TAOYUAN_BUNDLE_MEDIA_TYPE } from "../src/sources/adapters/taoyuan.ts";
 
 describe("Pi collector bounded source fetch", () => {
   it("accepts only allowlisted registry collector sources", () => {
@@ -37,6 +40,21 @@ describe("Pi collector bounded source fetch", () => {
     await expect(fetchCollectorSource("chiayi-city-fire", fetcher as typeof fetch)).resolves.toMatchObject({
       sourceId: "chiayi-city-fire", contentType: "text/plain; charset=utf-8",
     });
+  });
+  it("fetches every declared Taoyuan page into one guarded collector snapshot", async () => {
+    const last = taoPage2
+      .replace(/<li class="page-item"><a title="第3頁"[\s\S]*?<\/li>/u, "")
+      .replace('<li class="page-item"><a title="下一頁" href="http://www.tyfd.gov.tw/cht/index.php?act=caselist&amp;page=3">»</a></li>',
+        '<li class="page-item"><a title="下一頁" href="#">»</a></li>');
+    const fetcher = vi.fn(async (input: string | URL | Request) => new Response(
+      String(input).includes("page=2") ? last : taoPage1,
+      { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } },
+    ));
+    const result = await fetchCollectorSource("taoyuan-fire", fetcher as typeof fetch);
+    expect(result.contentType).toBe(TAOYUAN_BUNDLE_MEDIA_TYPE);
+    expect(JSON.parse(result.body)).toMatchObject({ format: "tccfd-taoyuan-multipage-v1",
+      listing_complete: true, pages: [{ page: 1 }, { page: 2 }] });
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
   it("staggered cycle limits concurrency and isolates failures", async () => {
     let active = 0;

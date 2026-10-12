@@ -1,17 +1,23 @@
 # taoyuan-fire（桃園市）
 
 - 官方網址：`https://www.tyfd.gov.tw/cht/index.php?act=caselist`
-- 最後驗證：2026-10-05；HTTP 200，server-rendered custom div 列表；production Collector Shadow 持續運作。
-- adapter／parser：`taoyuan-html`／`taoyuan-table-classic@0.1.0`；已以最小 fixture 與 opt-in live probe 驗證。
+- 最後驗證：2026-10-12；HTTP 200，server-rendered custom div 列表；production Collector Shadow 持續運作。
+- adapter／parser：`taoyuan-html`／`taoyuan-table-multipage@0.2.0`；已以去識別化的 1、2、3 頁 fixture、Collector bundle integration 與 opt-in live probe 驗證。
 - 欄位：發生時間、案類、案別、發生地點、派遣分隊、案件狀態；官方頁面也曾觀察到可選的第七欄 `更新時間`。兩種已觀察 header variant 都有精確 guard，更新時間不進 identity。
 - 已觀察狀態：`處理中`、`已完成`；目前均保留 `UNKNOWN`，不猜測 lifecycle。
-- pagination：live HTML 有共用 pager 外框，但只顯示第 1 頁，所有連結皆為 inert `#`，官方 scripts 沒有案件 pager handler。adapter 精確允許此單頁形狀；若出現第 2 頁或實際 page URL 便 fail closed。
+- pagination：官方使用 server-rendered full-page `GET /cht/index.php?act=caselist&page=N`，不是 XHR 或 POST。每頁容量為 15 筆；總頁數隨當下案件數變動。程式只跟隨目前 HTML 內實際出現的官方 `next` link，不自行猜頁碼；官方 pager 雖輸出 `http://` URL，Collector 僅允許相同官方 host/path/query 並升級為 HTTPS。每頁都重新驗證 schema、active page 與前後頁關係；頁碼缺漏、循環、跨頁重複、未知參數、任何頁失敗，或巡頁後首頁 fingerprint 改變，均使整份 snapshot fail closed。未知零列仍不能 reconciliation。
 - 空清單：尚未取得官方 contract；zero-row 必須 fail-closed，不能 reconciliation。
 - 官方 ID：未見；synthetic identity 使用 source namespace + 發生時間 + 案類／案別 + 地點，不含狀態或分隊。
 - 座標：未確認。
 - production Shadow：2026-10-05 本輪檢查時有 462 observations，其中 455 `COMPLETED`、7 次 `ParserStructureError`；failure 均 fail closed。最近成功 snapshot 為 13 rows；outbox 0。
 - identity quality：兩個 `IDENTITY_AMBIGUITY` event（2026-10-04 23:00 UTC）已完成根因稽核。兩筆都是同一分鐘的「緊急救護／車禍」，但分別位於中壢區中園路與洽溪路／民權路四段、派遣分隊亦不同；該輪由 7 rows 正常變為 8 rows，後續快照維持 8 rows。現有 source-namespaced synthetic key 含地點，因此兩筆 key 不同、沒有 duplicate 或重複寫入。警示來自 shared ambiguity detector 的較粗 `time + class + type` 對照，不代表 parser 漂移或將兩案合併。歷史 raw HTML 不保留於 production，故只能以 canonical event snapshot 與 observation metadata 交叉驗證；對應 regression fixture 已加入。
 - availability／coverage／enabled：limited；火災、EMS 與災害搶救；staging 與 production Collector Shadow 完成。Public 仍受真實 empty contract未證實、沒有官方 stable ID 與需要更長期的自然 identity evidence 阻擋，維持 Shadow。
+
+## 2026-10-12 multi-page contract recovery
+
+官方列表在案件超過單頁容量時會產生真實分頁。舊 parser 的單頁 guard 因而正確拋出 `ParserStructureError`，沒有把第一頁誤標為完整清單，也沒有在失敗期間產生 `CASE_NOT_LISTED`；代價是多頁期間整份 Shadow observation 都未寫入，因此第一頁更新及第二頁案件均未被 Shadow 觀察。
+
+修正後 Collector 先依官方 next link 抓完所有頁面，再提交單一 vendor snapshot；Worker 對每頁套用相同 parser guard，確認頁碼連續、final page 沒有 next、跨頁沒有重複案件，才將 `listingComplete=true`。多頁巡覽另要求所有頁具有一致的官方最後更新時間，並重抓第一頁核對 row/next/update fingerprint，以保守偵測巡頁時的資料移動。限制為 10 頁、1 MiB、來源 30 秒 timeout，任何不完整狀態都不 reconcile。正式 HMAC、nonce、idempotency、source ownership 與 Shadow isolation 不變。
 
 ## 2026-10-07 Public readiness recheck
 

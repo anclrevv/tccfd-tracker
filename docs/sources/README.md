@@ -9,7 +9,7 @@
 | `taipei-fire` | 臺北市 | available | 是／是／未知 | API contract已定位；`IDENTITY_BLOCKED` | — | 否 | Disabled |
 | `new-taipei-fire` | 新北市 | unverified | 未知／未知／未知 | 官方僅公開 vehicle／task GeoJSON，沒有 textual incident feed；`SEMANTIC_BLOCKED` | — | 否 | Disabled |
 | `keelung-fire` | 基隆市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Collector / Public |
-| `taoyuan-fire` | 桃園市 | limited | 是／是／未知 | Collector Shadow；已確認案別修正會造成 synthetic key churn，另有地點修正候選，空清單仍 fail-closed | `taoyuan-table-classic@0.1.0` | 是 | Shadow / `IDENTITY_CHURN_CONFIRMED` |
+| `taoyuan-fire` | 桃園市 | limited | 是／是／未知 | Collector Shadow；支援官方完整多頁 GET contract；已確認案別修正會造成 synthetic key churn，另有地點修正候選，空清單仍 fail-closed | `taoyuan-table-multipage@0.2.0` | 是 | Shadow / `IDENTITY_CHURN_CONFIRMED` |
 | `hsinchu-city-fire` | 新竹市 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Collector / Public |
 | `hsinchu-county-fire` | 新竹縣 | unavailable | 否／否／否 | 「即時災情」為數日到數週間隔的手動公告，不是 live case feed；`NO_PUBLIC_REALTIME_SOURCE_FOUND` | — | 否 | Disabled |
 | `miaoli-fire` | 苗栗縣 | limited | 是／是／未知 | `dts` | `dts@1.0.0` | 是 | Collector / Public |

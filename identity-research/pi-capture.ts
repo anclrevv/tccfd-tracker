@@ -10,7 +10,7 @@ import { generateCaseIdentity } from "../src/crawler/identity.ts";
 import { normalizeObservation } from "../src/crawler/normalize.ts";
 import { sourceDefinition } from "../src/sources/registry.ts";
 import { parseChiayiCityHtml } from "../src/sources/adapters/chiayi.ts";
-import { parseTaoyuanHtml } from "../src/sources/adapters/taoyuan.ts";
+import { fetchTaoyuanSnapshot, parseTaoyuanSnapshotBody } from "../src/sources/adapters/taoyuan.ts";
 // @ts-expect-error The bounded store is deliberately executable plain JS and has independent node:test coverage.
 import { captureIdentityEvidence, cleanupIdentityEvidence, summarizeIdentityEvidence } from "./capture.mjs";
 
@@ -78,6 +78,12 @@ function contentTypeAllowed(sourceId: Target, contentType: string): boolean {
 
 async function fetchSnapshot(sourceId: Target, at: string, fetchImpl: FetchLike): Promise<ResearchSnapshot> {
   const source = sourceDefinition(sourceId);
+  if (sourceId === "taoyuan-fire") {
+    const fetched = await fetchTaoyuanSnapshot(source, fetchImpl);
+    const parsed = parseTaoyuanSnapshotBody(fetched.body, source);
+    if (parsed.observations.length === 0) throw new Error("UNEXPECTED_EMPTY");
+    return researchSnapshot(sourceId, at, fetched.body, fetched.contentType, parsed, source);
+  }
   const url = sourceId === "chiayi-city-fire" ? source.fetchUrl : source.sourceUrl;
   const response = await fetchImpl(url, { method: "GET", redirect: "manual",
     signal: AbortSignal.timeout(20_000), headers: { Accept: sourceId === "chiayi-city-fire"
@@ -89,11 +95,16 @@ async function fetchSnapshot(sourceId: Target, at: string, fetchImpl: FetchLike)
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_BYTES) throw new Error("BODY_LIMIT");
   const body = await boundedBody(response);
-  const parsed = sourceId === "taoyuan-fire" ? parseTaoyuanHtml(body.text) : parseChiayiCityHtml(body.text);
-  if (sourceId === "taoyuan-fire" && parsed.observations.length === 0) throw new Error("UNEXPECTED_EMPTY");
-  const schemaFingerprint = hash(JSON.stringify({ headers: parsed.headers, pageCount: 1,
+  const parsed = parseChiayiCityHtml(body.text);
+  return researchSnapshot(sourceId, at, body.text, contentType, { ...parsed, pageCount: 1 }, source);
+}
+
+async function researchSnapshot(sourceId: Target, at: string, raw: string, contentType: string,
+  parsed: { observations: import("../src/crawler/types.ts").RawCaseObservation[]; headers: string[]; pageCount: number },
+  source: ReturnType<typeof sourceDefinition>): Promise<ResearchSnapshot> {
+  const schemaFingerprint = hash(JSON.stringify({ headers: parsed.headers, pageCount: parsed.pageCount,
     contentType: contentType.split(";", 1)[0]?.trim().toLowerCase() }));
-  const snapshotId = `${sourceId}:${at}:${hash(body.text).slice(0, 16)}`;
+  const snapshotId = `${sourceId}:${at}:${hash(raw).slice(0, 16)}`;
   const rows: ResearchObservation[] = [];
   for (let index = 0; index < parsed.observations.length; index += 1) {
     const normalized = normalizeObservation(parsed.observations[index]!, source);
@@ -148,6 +159,9 @@ async function captureRelationship(evidenceDir: string, before: ResearchSnapshot
 function errorCode(error: unknown): string {
   if (error instanceof Error && error.name === "TimeoutError") return "TIMEOUT";
   const message = error instanceof Error ? error.message : "UNKNOWN";
+  if (/Taoyuan zero-row listing has no verified official empty contract/iu.test(message)) return "UNEXPECTED_EMPTY";
+  const http = /(?:HTTP_FAILURE_|HTTP )(\d{3})/u.exec(message);
+  if (http) return `HTTP_FAILURE_${http[1]}`;
   if (/pagination/iu.test(message)) return "PAGINATION_DRIFT";
   if (/^(?:UNEXPECTED_EMPTY|HTTP_FAILURE_\d{3}|REDIRECT_CHANGE|CONTENT_TYPE_DRIFT|BODY_LIMIT|EMPTY_BODY)$/u.test(message)) return message;
   if (/fetch/iu.test(message) || error instanceof TypeError) return "FETCH_FAILURE";

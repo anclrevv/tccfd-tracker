@@ -10,6 +10,9 @@ import {
 } from "../src/collector/protocol";
 import normal from "./fixtures/sources/dts-numbered-normal.html?raw";
 import chiayiCityEmpty from "./fixtures/sources/chiayi-city/valid-empty.html?raw";
+import taoPage1 from "./fixtures/sources/taoyuan/multipage-page1.html?raw";
+import taoPage2Raw from "./fixtures/sources/taoyuan/multipage-page2.html?raw";
+import { TAOYUAN_BUNDLE_FORMAT, TAOYUAN_BUNDLE_MEDIA_TYPE } from "../src/sources/adapters/taoyuan";
 
 const SECRET = "e5".repeat(32);
 const BASE = "https://local.example";
@@ -50,6 +53,43 @@ async function observation(html = normal, fetchedAt = new Date().toISOString()) 
 }
 
 describe("collector authenticated local D1 integration", () => {
+  it("ingests one complete Taoyuan multipage snapshot while preserving Shadow and failure safety", async () => {
+    const configured = {
+      ...collectorEnv(), COLLECTOR_SOURCE_IDS: "taoyuan-fire",
+      INGEST_SOURCE_IDS: "taichung-fire,taoyuan-fire", PUBLIC_SOURCE_IDS: "taichung-fire",
+      COLLECTOR_CREDENTIALS: JSON.stringify({
+        "pi5-test": { secret: SECRET, allowed_sources: ["taoyuan-fire"] },
+      }),
+    } as unknown as Env;
+    const taoPage2 = taoPage2Raw
+      .replace(/<li class="page-item"><a title="第3頁"[\s\S]*?<\/li>/u, "")
+      .replace('<li class="page-item"><a title="下一頁" href="http://www.tyfd.gov.tw/cht/index.php?act=caselist&amp;page=3">»</a></li>',
+        '<li class="page-item"><a title="下一頁" href="#">»</a></li>');
+    const body = JSON.stringify({ format: TAOYUAN_BUNDLE_FORMAT, source_id: "taoyuan-fire",
+      listing_complete: true, source_last_modified_raw: "2026-10-12 19:20:00",
+      pages: [
+        { page: 1, url: "https://www.tyfd.gov.tw/cht/index.php?act=caselist", html: taoPage1 },
+        { page: 2, url: "https://www.tyfd.gov.tw/cht/index.php?act=caselist&page=2", html: taoPage2 },
+      ] });
+    const payload = { protocol_version: 1, collector_id: "pi5-test", source_id: "taoyuan-fire",
+      fetched_at: new Date().toISOString(), http_status: 200, content_type: TAOYUAN_BUNDLE_MEDIA_TYPE,
+      body_encoding: "utf-8", body, body_sha256: await sha256Hex(new TextEncoder().encode(body)),
+      final_url: "https://www.tyfd.gov.tw/cht/index.php?act=caselist", fetch_duration_ms: 220 };
+    const accepted = await worker.fetch(await signedRequest(payload), configured);
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({ row_count: 2, new_cases: 2 });
+    expect(await env.DB.prepare("SELECT page_count,source_page_count,listing_complete,row_count FROM crawler_runs WHERE source_id='taoyuan-fire' ORDER BY id DESC LIMIT 1").first())
+      .toMatchObject({ page_count: 2, source_page_count: 2, listing_complete: 1, row_count: 2 });
+    expect((await worker.fetch(new Request(BASE + "/api/v1/cases?source_id=taoyuan-fire"), configured)).status).toBe(404);
+
+    const partial = JSON.stringify({ ...JSON.parse(body), pages: [JSON.parse(body).pages[0]] });
+    const rejected = { ...payload, fetched_at: new Date(Date.now() + 1000).toISOString(), body: partial,
+      body_sha256: await sha256Hex(new TextEncoder().encode(partial)) };
+    expect((await worker.fetch(await signedRequest(rejected), configured)).status).toBe(422);
+    expect(await env.DB.prepare("SELECT MAX(missing_streak) AS n FROM cases WHERE source_id='taoyuan-fire'").first())
+      .toMatchObject({ n: 0 });
+  });
+
   it("defaults closed and prevents unsigned public access", async () => {
     const request = await signedRequest(await observation());
     expect((await worker.fetch(request, env)).status).toBe(404);

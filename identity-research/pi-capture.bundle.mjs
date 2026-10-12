@@ -338,7 +338,7 @@ var SEEDS = [
   { id: "taipei-fire", code: "TPE", municipality: "\u81FA\u5317\u5E02", displayName: "\u81FA\u5317\u5E02119\u5373\u6642\u6848\u4EF6\u8CC7\u8A0A", attribution: "\u81FA\u5317\u5E02\u653F\u5E9C\u6D88\u9632\u5C40\u300C119\u5373\u6642\u6848\u4EF6\u8CC7\u8A0A\u7DB2\u300D", url: "https://service119.tfd.gov.tw/service119/accCase", adapterId: "taipei-json", availability: "available", center: [25.0375, 121.5637], zoom: 12, bounds: [121.42, 24.95, 121.68, 25.22], notes: "\u516C\u958B\u9801\u9762\u4F7F\u7528 POST citizenCase/caseList\uFF1Badapter fixture \u5C1A\u672A\u5B8C\u6210\u3002" },
   { id: "new-taipei-fire", code: "NWT", municipality: "\u65B0\u5317\u5E02", displayName: "\u65B0\u5317\u5E02\u6D88\u9632\u6551\u8B77\u8CC7\u8A0A", attribution: "\u65B0\u5317\u5E02\u653F\u5E9C\u6D88\u9632\u5C40\u516C\u958B\u6551\u63F4\u8CC7\u8A0A", url: "https://e.ntpc.gov.tw/news-info/rescue", adapterId: "new-taipei-map", availability: "unverified", coverage: UNKNOWN, center: [25.0169, 121.4628], bounds: [121.25, 24.65, 122.03, 25.33], notes: "JavaScript \u5730\u5716\u61C9\u7528\u4E14\u8F09\u5165 reCAPTCHA\uFF1B\u5C1A\u672A\u9A57\u8B49\u7A69\u5B9A\u516C\u958B\u6848\u4EF6 API\u3002" },
   { id: "keelung-fire", code: "KEL", municipality: "\u57FA\u9686\u5E02", displayName: "\u57FA\u9686\u5E02119\u5373\u6642\u6848\u4EF6\u8CC7\u8A0A", attribution: "\u57FA\u9686\u5E02\u6D88\u9632\u5C40\u300C119\u5373\u6642\u6848\u4EF6\u8CC7\u8A0A\u7DB2\u300D", url: "https://klc-dt.klfd.klcg.gov.tw/DTS/caselist/html", adapterId: "dts", collectorEligible: true, enabled: true, availability: "limited", center: [25.1276, 121.7392], zoom: 12, bounds: [121.6, 25.03, 121.9, 25.22], offset: 2, timeoutMs: 3e4, notes: "DIRECT \u8F2A\u8A62\u6709\u9593\u6B47\u6210\u529F\u8207\u5931\u6557\uFF1B\u672A\u4F86\u53EF\u7531 operator \u660E\u78BA\u5207\u63DB\u81F3 Collector\u3002" },
-  { id: "taoyuan-fire", code: "TAO", municipality: "\u6843\u5712\u5E02", displayName: "\u6843\u5712\u5E02\u6D88\u9632\u5C40\u5373\u6642\u707D\u60C5", attribution: "\u6843\u5712\u5E02\u653F\u5E9C\u6D88\u9632\u5C40\u300C\u5373\u6642\u707D\u60C5\u300D", url: "https://www.tyfd.gov.tw/cht/index.php?act=caselist", adapterId: "taoyuan-html", enabled: true, collectorEligible: true, availability: "limited", coverage: { fire: true, ems: true, rescue: true }, center: [24.9937, 121.301], bounds: [120.95, 24.55, 121.52, 25.16], notes: "Server-rendered six-column listing with an inert one-page pager; Collector staging completed with stable six-row idempotent observations. Official empty contract remains unverified, so zero rows fail closed and production starts as Shadow." },
+  { id: "taoyuan-fire", code: "TAO", municipality: "\u6843\u5712\u5E02", displayName: "\u6843\u5712\u5E02\u6D88\u9632\u5C40\u5373\u6642\u707D\u60C5", attribution: "\u6843\u5712\u5E02\u653F\u5E9C\u6D88\u9632\u5C40\u300C\u5373\u6642\u707D\u60C5\u300D", url: "https://www.tyfd.gov.tw/cht/index.php?act=caselist", allowedContentTypes: ["text/html", "application/xhtml+xml", "application/vnd.tccfd.taoyuan-snapshot+json"], adapterId: "taoyuan-html", enabled: true, collectorEligible: true, availability: "limited", coverage: { fire: true, ems: true, rescue: true }, center: [24.9937, 121.301], bounds: [120.95, 24.55, 121.52, 25.16], maxPages: 10, timeoutMs: 3e4, notes: "Server-rendered six-column listing using verified GET ?act=caselist&page=N pagination. Collector must submit one validated complete multi-page bundle; unknown empty remains fail-closed and production remains Shadow." },
   { id: "hsinchu-city-fire", code: "HSZ", municipality: "\u65B0\u7AF9\u5E02", displayName: "\u65B0\u7AF9\u5E02119\u5373\u6642\u6848\u4EF6", attribution: "\u65B0\u7AF9\u5E02\u6D88\u9632\u5C40119\u5373\u6642\u6848\u4EF6", url: "https://119.hcfd.gov.tw/DTS/caselist/html", adapterId: "dts", collectorEligible: true, enabled: true, availability: "limited", center: [24.8138, 120.9675], zoom: 12, bounds: [120.82, 24.68, 121.07, 24.89], offset: 1, timeoutMs: 3e4, notes: "DTS feed \u7121\u6848\u5225\u6B04\uFF1BDIRECT \u8F2A\u8A62\u7DAD\u6301\u73FE\u6CC1\uFF0CCollector \u53EF\u65BC\u672A\u4F86\u660E\u78BA\u5207\u63DB\u3002" },
   { id: "hsinchu-county-fire", code: "HSQ", municipality: "\u65B0\u7AF9\u7E23", displayName: "\u65B0\u7AF9\u7E23\u6D88\u9632\u516C\u958B\u8CC7\u8A0A", attribution: "\u65B0\u7AF9\u7E23\u653F\u5E9C\u6D88\u9632\u5C40", url: "https://fire.hsinchu.gov.tw/", adapterId: "none", availability: "unavailable", coverage: NONE, center: [24.7033, 121.1252], bounds: [120.9, 24.4, 121.48, 24.97], geocoding: false, notes: "\u672A\u78BA\u8A8D\u6709\u516C\u958B\u9010\u6848\u5373\u6642 feed\u3002" },
   { id: "miaoli-fire", code: "MIA", municipality: "\u82D7\u6817\u7E23", displayName: "\u82D7\u6817\u7E23119\u5373\u6642\u6848\u4EF6", attribution: "\u82D7\u6817\u7E23\u653F\u5E9C\u6D88\u9632\u5C40119\u5373\u6642\u6848\u4EF6", url: "https://119mlfire.mlfd.gov.tw/DTS/caselist/html", adapterId: "dts", collectorEligible: true, enabled: true, availability: "limited", center: [24.5602, 120.8214], bounds: [120.57, 24.27, 121.31, 24.78], offset: 2, timeoutMs: 3e4, notes: "DTS feed \u7121\u6848\u5225\u6B04\uFF1BDIRECT \u8F2A\u8A62\u7DAD\u6301\u73FE\u6CC1\uFF0CCollector \u53EF\u65BC\u672A\u4F86\u660E\u78BA\u5207\u63DB\u3002" },
@@ -554,10 +554,30 @@ function parseChiayiCityHtml(html) {
   return parseTable(html, true);
 }
 
-// src/sources/adapters/taoyuan.ts
+// src/sources/adapters/taoyuan-contract.ts
+var ParserStructureError2 = class extends Error {
+  name = "ParserStructureError";
+};
+var SourceFetchError = class extends Error {
+  name = "SourceFetchError";
+  httpStatus;
+  kind;
+  constructor(message, httpStatus = null, kind = "NETWORK") {
+    super(message);
+    this.httpStatus = httpStatus;
+    this.kind = kind;
+  }
+};
+function normalizeWhitespace2(value) {
+  return value.normalize("NFKC").replace(/[\s\u00a0\u3000]+/gu, " ").trim();
+}
+var TAOYUAN_BUNDLE_MEDIA_TYPE = "application/vnd.tccfd.taoyuan-snapshot+json";
+var TAOYUAN_BUNDLE_FORMAT = "tccfd-taoyuan-multipage-v1";
 var TAOYUAN_HEADERS = ["\u767C\u751F\u6642\u9593", "\u6848\u985E", "\u6848\u5225", "\u767C\u751F\u5730\u9EDE", "\u6D3E\u9063\u5206\u968A", "\u6848\u4EF6\u72C0\u614B"];
 var TAOYUAN_HEADERS_WITH_UPDATE = [...TAOYUAN_HEADERS, "\u66F4\u65B0\u6642\u9593"];
 var EMPTY_MARKERS = ["\u76EE\u524D\u7121\u6848\u4EF6\u8CC7\u6599", "\u76EE\u524D\u7121\u8CC7\u6599", "\u67E5\u7121\u8CC7\u6599"];
+var MAX_REDIRECTS = 3;
+var USER_AGENT = "TCFD-Collector/0.1 (public safety open data)";
 function classList(openingTag) {
   const raw = /\bclass\s*=\s*["']([^"']*)["']/iu.exec(openingTag)?.[1] ?? "";
   return raw.split(/\s+/u).filter(Boolean);
@@ -567,11 +587,11 @@ function balancedDiv(html, start) {
   tags.lastIndex = start;
   let depth = 0;
   for (let match = tags.exec(html); match; match = tags.exec(html)) {
-    if (match.index === start && match[0].startsWith("</")) throw new ParserStructureError("Expected an opening div");
+    if (match.index === start && match[0].startsWith("</")) throw new ParserStructureError2("Expected an opening div");
     depth += match[0].startsWith("</") ? -1 : 1;
     if (depth === 0) return html.slice(start, tags.lastIndex);
   }
-  throw new ParserStructureError("Unclosed Taoyuan div");
+  throw new ParserStructureError2("Unclosed Taoyuan div");
 }
 function divsWithClasses(html, required) {
   const result = [];
@@ -592,47 +612,107 @@ function decodeEntities2(value) {
   });
 }
 function text2(value) {
-  return normalizeWhitespace(decodeEntities2(value.replace(/<[^>]*>/gu, " ")));
+  return normalizeWhitespace2(decodeEntities2(value.replace(/<[^>]*>/gu, " ")));
 }
 function cellValue(cell) {
   return text2(cell.replace(/<span\b[^>]*\bclass\s*=\s*["'][^"']*\btitle\b[^"']*["'][^>]*>[\s\S]*?<\/span>/giu, ""));
 }
 function firstDate(cell) {
-  return /<date\b[^>]*>([\s\S]*?)<\/date>/iu.exec(cell)?.[1] ? text2(/<date\b[^>]*>([\s\S]*?)<\/date>/iu.exec(cell)[1]) : null;
+  const match = /<date\b[^>]*>([\s\S]*?)<\/date>/iu.exec(cell);
+  return match?.[1] ? text2(match[1]) : null;
 }
-function verifyObservedSinglePagePagination(document) {
-  const pagination = divsWithClasses(document, ["pagination-area"]);
-  if (pagination.length !== 1) {
-    throw new ParserStructureError(`Taoyuan expected one pagination container; found ${pagination.length}`);
-  }
-  const pageNumbers = [...pagination[0].matchAll(/\btitle\s*=\s*["']第(\d+)頁["']/giu)].map((match) => Number.parseInt(match[1], 10));
-  const hrefs = [...pagination[0].matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"']*)["'][^>]*>/giu)].map((match) => match[1].trim());
-  if (pageNumbers.length !== 1 || pageNumbers[0] !== 1 || hrefs.some((href) => href !== "#")) {
-    throw new ParserStructureError("Taoyuan pagination exposes more than the observed inert single-page listing");
-  }
+function isVerifiedTaoyuanEmpty(_html) {
+  return false;
 }
-function parseTaoyuanHtml(html) {
+function canonicalPageUrl(candidate, sourceUrl) {
+  const source = new URL(sourceUrl);
+  const parsed = new URL(decodeEntities2(candidate), source);
+  if (!(/* @__PURE__ */ new Set(["http:", "https:"])).has(parsed.protocol) || parsed.host !== source.host || parsed.pathname !== source.pathname) {
+    throw new ParserStructureError2("Taoyuan pagination left the verified official endpoint");
+  }
+  const keys = [...parsed.searchParams.keys()].sort();
+  if (keys.join(",") !== "act,page" || parsed.searchParams.get("act") !== "caselist") {
+    throw new ParserStructureError2("Taoyuan pagination contains unknown parameters");
+  }
+  const rawPage = parsed.searchParams.get("page") ?? "";
+  if (!/^[1-9]\d*$/u.test(rawPage)) throw new ParserStructureError2("Taoyuan pagination page is invalid");
+  parsed.protocol = "https:";
+  parsed.hash = "";
+  parsed.search = `?act=caselist&page=${rawPage}`;
+  return { url: parsed.href, page: Number.parseInt(rawPage, 10) };
+}
+function anchorAttributes(anchor) {
+  return {
+    title: /\btitle\s*=\s*["']([^"']*)["']/iu.exec(anchor)?.[1]?.trim() ?? "",
+    href: /\bhref\s*=\s*["']([^"']*)["']/iu.exec(anchor)?.[1]?.trim() ?? ""
+  };
+}
+function parsePagination(document, expectedPage, sourceUrl) {
+  const containers = divsWithClasses(document, ["pagination-area"]);
+  if (containers.length !== 1) {
+    throw new ParserStructureError2(`Taoyuan expected one pagination container; found ${containers.length}`);
+  }
+  const pagination = containers[0];
+  const activeItems = [...pagination.matchAll(/<li\b[^>]*\bclass\s*=\s*["'][^"']*\bactive\b[^"']*["'][^>]*>([\s\S]*?)<\/li>/giu)];
+  if (activeItems.length !== 1) throw new ParserStructureError2("Taoyuan pagination must expose one active page");
+  const activeTitle = /\btitle\s*=\s*["']第(\d+)頁["']/iu.exec(activeItems[0][1] ?? "");
+  const pageNumber = activeTitle ? Number.parseInt(activeTitle[1], 10) : 0;
+  if (pageNumber !== expectedPage) {
+    throw new ParserStructureError2(`Taoyuan pagination expected active page ${expectedPage}; found ${pageNumber || "none"}`);
+  }
+  const anchors = [...pagination.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/giu)].map((match) => anchorAttributes(match[0]));
+  if (!anchors.length || anchors.some((anchor) => !anchor.title || !anchor.href)) {
+    throw new ParserStructureError2("Taoyuan pagination contains an unlabelled link");
+  }
+  const paginationUrls = [];
+  let nextUrl = null;
+  for (const anchor of anchors) {
+    const numberMatch = /^第(\d+)頁$/u.exec(anchor.title);
+    const navigation = anchor.title === "\u4E0A\u4E00\u9801" || anchor.title === "\u4E0B\u4E00\u9801";
+    if (!numberMatch && !navigation) throw new ParserStructureError2(`Taoyuan pagination has unknown control: ${anchor.title}`);
+    if (anchor.href === "#") {
+      if (numberMatch && Number.parseInt(numberMatch[1], 10) !== expectedPage) {
+        throw new ParserStructureError2("Taoyuan non-current page uses an inert link");
+      }
+      continue;
+    }
+    const safe = canonicalPageUrl(anchor.href, sourceUrl);
+    paginationUrls.push(safe.url);
+    if (numberMatch && safe.page !== Number.parseInt(numberMatch[1], 10)) {
+      throw new ParserStructureError2("Taoyuan pagination label and URL disagree");
+    }
+    if (anchor.title === "\u4E0A\u4E00\u9801" && safe.page !== expectedPage - 1) {
+      throw new ParserStructureError2("Taoyuan previous-page ordering changed");
+    }
+    if (anchor.title === "\u4E0B\u4E00\u9801") {
+      if (safe.page !== expectedPage + 1 || nextUrl) {
+        throw new ParserStructureError2("Taoyuan next-page ordering changed or loops");
+      }
+      nextUrl = safe.url;
+    }
+  }
+  return { pageNumber, nextUrl, paginationUrls: [...new Set(paginationUrls)] };
+}
+function parseTaoyuanPageHtml(html, expectedPage = 1, sourceUrl = "https://www.tyfd.gov.tw/cht/index.php?act=caselist") {
   const document = html.replace(/<!--[\s\S]*?-->/gu, "");
-  verifyObservedSinglePagePagination(document);
+  const pagination = parsePagination(document, expectedPage, sourceUrl);
   const tables = divsWithClasses(document, ["table-content", "table-classic", "has-state"]);
-  if (tables.length !== 1) throw new ParserStructureError(`Taoyuan expected one live table container; found ${tables.length}`);
+  if (tables.length !== 1) throw new ParserStructureError2(`Taoyuan expected one live table container; found ${tables.length}`);
   const rows = divsWithClasses(tables[0], ["tr"]);
-  if (rows.length < 1) throw new ParserStructureError("Taoyuan table has no header row");
+  if (rows.length < 1) throw new ParserStructureError2("Taoyuan table has no header row");
   const headers = divsWithClasses(rows[0], ["th"]).map(text2);
   const knownHeaderVariant = [TAOYUAN_HEADERS, TAOYUAN_HEADERS_WITH_UPDATE].some((variant) => headers.length === variant.length && headers.every((header, index) => header === variant[index]));
-  if (!knownHeaderVariant) {
-    throw new ParserStructureError(`Unexpected Taoyuan headers: ${JSON.stringify(headers)}`);
-  }
+  if (!knownHeaderVariant) throw new ParserStructureError2(`Unexpected Taoyuan headers: ${JSON.stringify(headers)}`);
   const dataRows = rows.slice(1);
   const validEmpty = dataRows.length === 0 && EMPTY_MARKERS.some((marker) => text2(tables[0]).includes(marker));
-  if (!dataRows.length && !validEmpty) throw new ParserStructureError("Taoyuan zero rows without a recognized empty marker");
+  if (!dataRows.length && !validEmpty) throw new ParserStructureError2("Taoyuan zero rows without a recognized empty marker");
   const observations = validEmpty ? [] : dataRows.map((row, index) => {
     const cells = divsWithClasses(row, ["td"]);
-    if (cells.length !== headers.length) throw new ParserStructureError(`Taoyuan row ${index + 1} has ${cells.length} cells`);
+    if (cells.length !== headers.length) throw new ParserStructureError2(`Taoyuan row ${index + 1} has ${cells.length} cells`);
     const acceptedAtMinute = firstDate(cells[0]);
     const [, caseClassRaw, caseTypeRaw, locationRaw, dispatchUnitsRaw, rawStatus] = cells.map(cellValue);
     if (!acceptedAtMinute || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u.test(acceptedAtMinute) || !caseClassRaw || !locationRaw) {
-      throw new ParserStructureError(`Taoyuan row ${index + 1} lacks identity fields`);
+      throw new ParserStructureError2(`Taoyuan row ${index + 1} lacks identity fields`);
     }
     return {
       acceptedAtRaw: `${acceptedAtMinute}:00`,
@@ -644,7 +724,206 @@ function parseTaoyuanHtml(html) {
       sourceCaseId: null
     };
   });
-  return { observations, headers, validEmpty };
+  const update = /最後更新日期[：:]\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})/u.exec(text2(document))?.[1] ?? null;
+  return { ...pagination, observations, headers, validEmpty, sourceLastModifiedRaw: update };
+}
+function observationKey(row) {
+  return JSON.stringify([row.acceptedAtRaw, row.caseClassRaw, row.caseTypeRaw, row.locationRaw]);
+}
+function combinePages(pages, source) {
+  if (!pages.length || pages.length > source.crawl.maxPages) throw new ParserStructureError2("Taoyuan snapshot page count is outside bounds");
+  const parsed = pages.map((page, index) => {
+    if (page.page !== index + 1 || typeof page.url !== "string" || typeof page.html !== "string") {
+      throw new ParserStructureError2("Taoyuan snapshot pages are missing or out of order");
+    }
+    if (index === 0) {
+      const first = new URL(page.url);
+      const sourceUrl = new URL(source.fetchUrl);
+      if (first.protocol !== "https:" || first.origin !== sourceUrl.origin || first.pathname !== sourceUrl.pathname || first.searchParams.get("act") !== "caselist" || [...first.searchParams.keys()].some((key) => !["act", "page"].includes(key)) || first.searchParams.has("page") && first.searchParams.get("page") !== "1") {
+        throw new ParserStructureError2("Taoyuan first page URL is invalid");
+      }
+    } else if (page.url !== canonicalPageUrl(page.url, source.fetchUrl).url) {
+      throw new ParserStructureError2("Taoyuan page URL is not canonical");
+    }
+    return parseTaoyuanPageHtml(page.html, index + 1, source.fetchUrl);
+  });
+  for (let index = 0; index < parsed.length; index += 1) {
+    const expectedNext = index + 1 < parsed.length ? canonicalPageUrl(pages[index + 1].url, source.fetchUrl).url : null;
+    if (parsed[index].nextUrl !== expectedNext) throw new ParserStructureError2("Taoyuan snapshot does not terminate at the declared last page");
+  }
+  const updates = new Set(parsed.map((page) => page.sourceLastModifiedRaw));
+  if (pages.length > 1 && (updates.size !== 1 || updates.has(null))) {
+    throw new ParserStructureError2("Taoyuan pages were not captured from one official update");
+  }
+  const seen = /* @__PURE__ */ new Map();
+  for (let pageIndex = 0; pageIndex < parsed.length; pageIndex += 1) {
+    for (const row of parsed[pageIndex].observations) {
+      const key = observationKey(row);
+      const earlier = seen.get(key);
+      if (earlier !== void 0 && earlier !== pageIndex) throw new ParserStructureError2("Taoyuan duplicate incident spans multiple pages");
+      seen.set(key, pageIndex);
+    }
+  }
+  const observations = parsed.flatMap((page) => page.observations);
+  const validEmpty = parsed.length === 1 && parsed[0].validEmpty;
+  if (!observations.length && !validEmpty) throw new ParserStructureError2("Taoyuan snapshot has no verified rows");
+  return {
+    observations,
+    headers: parsed[0].headers,
+    paginationUrls: [...new Set(parsed.flatMap((page) => page.paginationUrls))],
+    pageCount: parsed.length,
+    sourceLastModifiedRaw: parsed[0].sourceLastModifiedRaw,
+    validEmpty
+  };
+}
+function isBundle(value) {
+  if (!value || typeof value !== "object") return false;
+  const item = value;
+  return item.format === TAOYUAN_BUNDLE_FORMAT && item.source_id === "taoyuan-fire" && item.listing_complete === true && Array.isArray(item.pages);
+}
+function parseTaoyuanSnapshotBody(body, source) {
+  if (!body.trimStart().startsWith("{")) {
+    const page = parseTaoyuanPageHtml(body, 1, source.fetchUrl);
+    if (page.nextUrl) throw new ParserStructureError2("Taoyuan multi-page listing requires a complete validated snapshot bundle");
+    if (page.validEmpty && !isVerifiedTaoyuanEmpty(body)) throw new ParserStructureError2("Taoyuan zero-row listing has no verified official empty contract");
+    return {
+      observations: page.observations,
+      headers: page.headers,
+      paginationUrls: page.paginationUrls,
+      pageCount: 1,
+      sourceLastModifiedRaw: page.sourceLastModifiedRaw,
+      validEmpty: page.validEmpty
+    };
+  }
+  let value;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    throw new ParserStructureError2("Invalid Taoyuan snapshot bundle JSON");
+  }
+  if (!isBundle(value)) throw new ParserStructureError2("Invalid Taoyuan snapshot bundle contract");
+  const parsed = combinePages(value.pages, source);
+  if (value.source_last_modified_raw !== parsed.sourceLastModifiedRaw) {
+    throw new ParserStructureError2("Taoyuan snapshot update metadata does not match its pages");
+  }
+  if (parsed.validEmpty && !isVerifiedTaoyuanEmpty(value.pages[0].html)) {
+    throw new ParserStructureError2("Taoyuan zero-row listing has no verified official empty contract");
+  }
+  return parsed;
+}
+async function readResponse(response, remainingBytes) {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > remainingBytes) throw new SourceFetchError("Taoyuan snapshot exceeds size limit", response.status, "SIZE");
+  if (!response.body) throw new SourceFetchError("Taoyuan response has no body", response.status);
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of response.body) {
+    bytes += chunk.byteLength;
+    if (bytes > remainingBytes) throw new SourceFetchError("Taoyuan snapshot exceeds size limit", response.status, "SIZE");
+    chunks.push(chunk);
+  }
+  const data = new Uint8Array(bytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    data.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { html: new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(data), bytes };
+}
+async function fetchOfficialPage(url, source, signal, remainingBytes, fetcher) {
+  const approved = new URL(source.fetchUrl);
+  let current = new URL(url);
+  if (current.protocol !== "https:" || current.origin !== approved.origin) throw new SourceFetchError("Taoyuan page left approved origin", null, "REDIRECT");
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
+    const response = await fetcher(current, {
+      method: "GET",
+      redirect: "manual",
+      signal,
+      headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": USER_AGENT }
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      if (!location || redirects === MAX_REDIRECTS) throw new SourceFetchError("Taoyuan redirect limit", response.status, "REDIRECT");
+      const next = new URL(location, current);
+      if (next.protocol !== "https:" || next.origin !== approved.origin) throw new SourceFetchError("Taoyuan redirect left approved origin", response.status, "REDIRECT");
+      await response.body?.cancel();
+      current = next;
+      continue;
+    }
+    if (!response.ok) throw new SourceFetchError(`Taoyuan page returned HTTP ${response.status}`, response.status, "HTTP");
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (!["text/html", "application/xhtml+xml"].some((allowed) => contentType.includes(allowed))) {
+      throw new SourceFetchError(`Unexpected Taoyuan content type: ${contentType || "missing"}`, response.status, "CONTENT_TYPE");
+    }
+    return { ...await readResponse(response, remainingBytes), response, finalUrl: current.href };
+  }
+  throw new SourceFetchError("Taoyuan redirect limit", null, "REDIRECT");
+}
+function pageFingerprint(page) {
+  return JSON.stringify({
+    observations: page.observations,
+    nextUrl: page.nextUrl,
+    sourceLastModifiedRaw: page.sourceLastModifiedRaw
+  });
+}
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function fetchTaoyuanSnapshot(source, fetcher = fetch) {
+  const started = Date.now();
+  const signal = AbortSignal.timeout(source.crawl.timeoutMs);
+  const pages = [];
+  let nextUrl = source.fetchUrl;
+  let totalBytes = 0;
+  let firstResponse = null;
+  const visited = /* @__PURE__ */ new Set();
+  while (nextUrl) {
+    if (pages.length >= source.crawl.maxPages) throw new SourceFetchError("Taoyuan page limit exceeded", null, "PAGINATION");
+    if (visited.has(nextUrl)) throw new SourceFetchError("Taoyuan pagination loop", null, "PAGINATION");
+    visited.add(nextUrl);
+    const fetched = await fetchOfficialPage(nextUrl, source, signal, source.crawl.maxResponseBytes - totalBytes, fetcher);
+    firstResponse ??= fetched.response;
+    totalBytes += fetched.bytes;
+    const pageNumber = pages.length + 1;
+    const parsed = parseTaoyuanPageHtml(fetched.html, pageNumber, source.fetchUrl);
+    pages.push({ page: pageNumber, url: pageNumber === 1 ? source.fetchUrl : nextUrl, html: fetched.html });
+    nextUrl = parsed.nextUrl;
+  }
+  if (pages.length > 1) {
+    const check = await fetchOfficialPage(source.fetchUrl, source, signal, source.crawl.maxResponseBytes - totalBytes, fetcher);
+    totalBytes += check.bytes;
+    const before = parseTaoyuanPageHtml(pages[0].html, 1, source.fetchUrl);
+    const after = parseTaoyuanPageHtml(check.html, 1, source.fetchUrl);
+    if (pageFingerprint(before) !== pageFingerprint(after)) {
+      throw new SourceFetchError("Taoyuan listing changed during pagination", firstResponse?.status ?? null, "PAGINATION");
+    }
+  }
+  const preliminary = combinePages(pages, source);
+  if (preliminary.validEmpty && !isVerifiedTaoyuanEmpty(pages[0].html)) {
+    throw new ParserStructureError2("Taoyuan zero-row listing has no verified official empty contract");
+  }
+  const bundle = {
+    format: TAOYUAN_BUNDLE_FORMAT,
+    source_id: "taoyuan-fire",
+    listing_complete: true,
+    source_last_modified_raw: preliminary.sourceLastModifiedRaw,
+    pages
+  };
+  const body = JSON.stringify(bundle);
+  const bodyBytes = new TextEncoder().encode(body).byteLength;
+  if (bodyBytes > source.crawl.maxResponseBytes) throw new SourceFetchError("Taoyuan bundle exceeds size limit", firstResponse?.status ?? null, "SIZE");
+  return {
+    body,
+    bodyBytes,
+    bodySha256: await sha256Hex(body),
+    fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    finalUrl: source.fetchUrl,
+    httpStatus: firstResponse?.status ?? 0,
+    contentType: TAOYUAN_BUNDLE_MEDIA_TYPE,
+    durationMs: Date.now() - started,
+    parsed: preliminary
+  };
 }
 
 // identity-research/capture.mjs
@@ -946,6 +1225,12 @@ function contentTypeAllowed(sourceId, contentType) {
 }
 async function fetchSnapshot(sourceId, at, fetchImpl) {
   const source = sourceDefinition(sourceId);
+  if (sourceId === "taoyuan-fire") {
+    const fetched = await fetchTaoyuanSnapshot(source, fetchImpl);
+    const parsed2 = parseTaoyuanSnapshotBody(fetched.body, source);
+    if (parsed2.observations.length === 0) throw new Error("UNEXPECTED_EMPTY");
+    return researchSnapshot(sourceId, at, fetched.body, fetched.contentType, parsed2, source);
+  }
   const url = sourceId === "chiayi-city-fire" ? source.fetchUrl : source.sourceUrl;
   const response = await fetchImpl(url, {
     method: "GET",
@@ -960,14 +1245,16 @@ async function fetchSnapshot(sourceId, at, fetchImpl) {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_BYTES) throw new Error("BODY_LIMIT");
   const body = await boundedBody(response);
-  const parsed = sourceId === "taoyuan-fire" ? parseTaoyuanHtml(body.text) : parseChiayiCityHtml(body.text);
-  if (sourceId === "taoyuan-fire" && parsed.observations.length === 0) throw new Error("UNEXPECTED_EMPTY");
+  const parsed = parseChiayiCityHtml(body.text);
+  return researchSnapshot(sourceId, at, body.text, contentType, { ...parsed, pageCount: 1 }, source);
+}
+async function researchSnapshot(sourceId, at, raw, contentType, parsed, source) {
   const schemaFingerprint = hash(JSON.stringify({
     headers: parsed.headers,
-    pageCount: 1,
+    pageCount: parsed.pageCount,
     contentType: contentType.split(";", 1)[0]?.trim().toLowerCase()
   }));
-  const snapshotId = `${sourceId}:${at}:${hash(body.text).slice(0, 16)}`;
+  const snapshotId = `${sourceId}:${at}:${hash(raw).slice(0, 16)}`;
   const rows = [];
   for (let index = 0; index < parsed.observations.length; index += 1) {
     const normalized = normalizeObservation(parsed.observations[index], source);
@@ -1063,6 +1350,9 @@ async function captureRelationship(evidenceDir, before, after, relationship, tri
 function errorCode(error) {
   if (error instanceof Error && error.name === "TimeoutError") return "TIMEOUT";
   const message = error instanceof Error ? error.message : "UNKNOWN";
+  if (/Taoyuan zero-row listing has no verified official empty contract/iu.test(message)) return "UNEXPECTED_EMPTY";
+  const http = /(?:HTTP_FAILURE_|HTTP )(\d{3})/u.exec(message);
+  if (http) return `HTTP_FAILURE_${http[1]}`;
   if (/pagination/iu.test(message)) return "PAGINATION_DRIFT";
   if (/^(?:UNEXPECTED_EMPTY|HTTP_FAILURE_\d{3}|REDIRECT_CHANGE|CONTENT_TYPE_DRIFT|BODY_LIMIT|EMPTY_BODY)$/u.test(message)) return message;
   if (/fetch/iu.test(message) || error instanceof TypeError) return "FETCH_FAILURE";

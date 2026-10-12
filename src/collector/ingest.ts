@@ -196,10 +196,10 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
         after: (result) => [
           env.DB.prepare(`UPDATE collector_observations SET status = 'COMPLETED', row_count = ?, completed_at = ?
             WHERE observation_key = ? AND owner_token = ?`).bind(observations.length, new Date().toISOString(), key, lease.ownerToken),
-          env.DB.prepare(`UPDATE crawler_runs SET finished_at = ?, success = 1, http_status = ?, page_count = 1,
-            source_page_count = 1, listing_complete = 1, row_count = ?, ems_count = ?, new_cases = ?, updated_cases = ?,
+          env.DB.prepare(`UPDATE crawler_runs SET finished_at = ?, success = 1, http_status = ?, page_count = ?,
+            source_page_count = ?, listing_complete = 1, row_count = ?, ems_count = ?, new_cases = ?, updated_cases = ?,
             outcome = 'COMPLETED', duration_ms = ? WHERE id = ? AND outcome = 'RUNNING'`).bind(
-            new Date().toISOString(), payload.http_status, observations.length,
+            new Date().toISOString(), payload.http_status, parsed.pageCount, parsed.pageCount, observations.length,
             observations.filter((caseObservation) => caseObservation.caseClass === "緊急救護").length,
             result.newCases, result.updatedCases, Date.now() - now, runId,
           ),

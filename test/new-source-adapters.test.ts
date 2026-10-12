@@ -3,7 +3,9 @@ import { generateCaseIdentity } from "../src/crawler/identity";
 import { normalizeObservation } from "../src/crawler/normalize";
 import type { CaseObservation } from "../src/crawler/types";
 import { sourceDefinition } from "../src/sources/registry";
-import { taoyuanAdapter, isVerifiedTaoyuanEmpty, parseTaoyuanHtml } from "../src/sources/adapters/taoyuan";
+import { fetchTaoyuanSnapshot, taoyuanAdapter, isVerifiedTaoyuanEmpty, parseTaoyuanHtml,
+  parseTaoyuanPageHtml, parseTaoyuanSnapshotBody, TAOYUAN_BUNDLE_FORMAT,
+  TAOYUAN_BUNDLE_MEDIA_TYPE } from "../src/sources/adapters/taoyuan";
 import { chiayiCityAdapter, parseChiayiCityHtml, parseChiayiCountyHtml } from "../src/sources/adapters/chiayi";
 import taoNormal from "./fixtures/sources/taoyuan/normal.html?raw";
 import taoUnknown from "./fixtures/sources/taoyuan/unknown-status.html?raw";
@@ -11,6 +13,9 @@ import taoEmpty from "./fixtures/sources/taoyuan/valid-empty.html?raw";
 import taoInvalid from "./fixtures/sources/taoyuan/schema-mismatch.html?raw";
 import taoSameTime from "./fixtures/sources/taoyuan/same-time-distinct-location.html?raw";
 import taoTypeTransitionRaw from "./fixtures/sources/taoyuan/identity-case-type-transition.json?raw";
+import taoPage1 from "./fixtures/sources/taoyuan/multipage-page1.html?raw";
+import taoPage2 from "./fixtures/sources/taoyuan/multipage-page2.html?raw";
+import taoPage3 from "./fixtures/sources/taoyuan/multipage-page3.html?raw";
 import cityEmpty from "./fixtures/sources/chiayi-city/valid-empty.html?raw";
 import cityNormal from "./fixtures/sources/chiayi-city/normal.html?raw";
 import cityInvalid from "./fixtures/sources/chiayi-city/schema-mismatch.html?raw";
@@ -35,6 +40,18 @@ function identityTransitionFixture(raw: string): IdentityTransitionFixture {
 
 describe("Taoyuan verified table contract", () => {
   const source = sourceDefinition("taoyuan-fire");
+  const bundle = (pages: string[]) => JSON.stringify({
+    format: TAOYUAN_BUNDLE_FORMAT, source_id: "taoyuan-fire", listing_complete: true,
+    source_last_modified_raw: "2026-10-12 19:20:00",
+    pages: pages.map((html, index) => ({ page: index + 1,
+      url: index === 0 ? source.fetchUrl : `${source.fetchUrl}&page=${index + 1}`, html })),
+  });
+  const htmlResponse = (body: string, status = 200) => new Response(body, { status,
+    headers: { "content-type": "text/html; charset=utf-8" } });
+  const finalPage2 = taoPage2
+    .replace(/<li class="page-item"><a title="第3頁"[\s\S]*?<\/li>/u, "")
+    .replace('<li class="page-item"><a title="下一頁" href="http://www.tyfd.gov.tw/cht/index.php?act=caselist&amp;page=3">»</a></li>',
+      '<li class="page-item"><a title="下一頁" href="#">»</a></li>');
 
   it("parses the six source fields and retains unrecognized status truth", () => {
     const raw = parseTaoyuanHtml(taoNormal).observations[0]!;
@@ -80,13 +97,72 @@ describe("Taoyuan verified table contract", () => {
 
   it("fails closed for schema drift, pagination, and the unverified empty contract", async () => {
     expect(() => parseTaoyuanHtml(taoInvalid)).toThrow();
-    expect(() => parseTaoyuanHtml(taoNormal.replace('title="第1頁" href="#">1',
-      'title="第2頁" href="?page=2">2'))).toThrow("pagination exposes more");
+    expect(() => parseTaoyuanHtml(taoPage1)).toThrow("complete validated snapshot bundle");
     expect(parseTaoyuanHtml(taoEmpty)).toMatchObject({ observations: [], validEmpty: true });
     expect(isVerifiedTaoyuanEmpty(taoEmpty)).toBe(false);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(taoEmpty, { status: 200, headers: { "content-type": "text/html" } })));
     await expect(taoyuanAdapter.fetch(source)).rejects.toThrow("no verified official empty contract");
     expect(() => taoyuanAdapter.parse!(taoEmpty, source)).toThrow("no verified official empty contract");
+  });
+
+  it("validates and combines complete two-page and three-page bundles", () => {
+    const page1 = parseTaoyuanPageHtml(taoPage1, 1, source.fetchUrl);
+    expect(page1).toMatchObject({ pageNumber: 1,
+      nextUrl: "https://www.tyfd.gov.tw/cht/index.php?act=caselist&page=2" });
+    expect(parseTaoyuanSnapshotBody(bundle([taoPage1, finalPage2]), source)).toMatchObject({
+      pageCount: 2, observations: [{ locationRaw: "桃園市桃園區甲路" }, { locationRaw: "桃園市中壢區乙路" }],
+    });
+    expect(parseTaoyuanSnapshotBody(bundle([taoPage1, taoPage2, taoPage3]), source)).toMatchObject({
+      pageCount: 3, observations: [{ locationRaw: "桃園市桃園區甲路" },
+        { locationRaw: "桃園市中壢區乙路" }, { locationRaw: "桃園市平鎮區丙路" }],
+    });
+  });
+
+  it("fails closed for cross-page duplicates, missing pages, unknown links, loops, and ordering drift", () => {
+    expect(() => parseTaoyuanSnapshotBody(bundle([taoPage1,
+      finalPage2.replace("桃園市中壢區乙路", "桃園市桃園區甲路").replace("2026-10-12 18:55", "2026-10-12 19:17")
+        .replace("乙分隊", "甲分隊")]), source))
+      .toThrow("duplicate incident spans");
+    expect(() => parseTaoyuanSnapshotBody(bundle([taoPage1, taoPage3]), source)).toThrow();
+    expect(() => parseTaoyuanPageHtml(taoPage1.replace("act=caselist&amp;page=2", "act=caselist&amp;page=2&amp;filter=x"),
+      1, source.fetchUrl)).toThrow("unknown parameters");
+    expect(() => parseTaoyuanPageHtml(taoPage1.replace(/page=2/g, "page=1"), 1, source.fetchUrl))
+      .toThrow(/label and URL disagree|ordering changed or loops/u);
+    expect(() => parseTaoyuanPageHtml(taoPage2.replace('title="下一頁" href="http://www.tyfd.gov.tw/cht/index.php?act=caselist&amp;page=3"',
+      'title="下一頁" href="http://www.tyfd.gov.tw/cht/index.php?act=caselist&amp;page=1"'), 2, source.fetchUrl))
+      .toThrow("ordering changed or loops");
+  });
+
+  it("requires every page and a stable first page during a bounded collector fetch", async () => {
+    const ok = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      return htmlResponse(url.includes("page=2") ? finalPage2 : taoPage1);
+    });
+    const fetched = await fetchTaoyuanSnapshot(source, ok as typeof fetch);
+    expect(ok).toHaveBeenCalledTimes(3);
+    expect(fetched).toMatchObject({ contentType: TAOYUAN_BUNDLE_MEDIA_TYPE,
+      parsed: { pageCount: 2, observations: expect.any(Array) } });
+    expect(parseTaoyuanSnapshotBody(fetched.body, source).observations).toHaveLength(2);
+
+    const secondFails = vi.fn(async (input: string | URL | Request) =>
+      String(input).includes("page=2") ? htmlResponse("upstream failure", 503) : htmlResponse(taoPage1));
+    await expect(fetchTaoyuanSnapshot(source, secondFails as typeof fetch)).rejects.toThrow("HTTP 503");
+
+    const thirdMissing = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("page=3")) return htmlResponse(taoPage2);
+      return htmlResponse(url.includes("page=2") ? taoPage2 : taoPage1);
+    });
+    await expect(fetchTaoyuanSnapshot(source, thirdMissing as typeof fetch)).rejects.toThrow("active page 3");
+
+    let firstCalls = 0;
+    const changesDuringFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("page=2")) return htmlResponse(finalPage2);
+      firstCalls += 1;
+      return htmlResponse(firstCalls === 1 ? taoPage1 : taoPage1.replace("處理中", "已完成"));
+    });
+    await expect(fetchTaoyuanSnapshot(source, changesDuringFetch as typeof fetch)).rejects.toThrow("changed during pagination");
   });
 });
 
