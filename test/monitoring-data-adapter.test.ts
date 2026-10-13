@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { env } from "cloudflare:test";
+import { getConfig } from "../src/config";
+import { readMonitoringData } from "../src/monitoring/data-adapter";
+import { sourceDefinition } from "../src/sources/registry";
+
+describe("monitoring data adapter", () => {
+  beforeEach(async () => {
+    await env.DB.exec("DELETE FROM crawler_runs; DELETE FROM collector_observations; DELETE FROM collector_status;");
+  });
+
+  it("returns a bounded read-only projection with no observations", async () => {
+    const config = getConfig(env);
+    const now = new Date("2026-10-13T00:00:00.000Z");
+    const projection = await readMonitoringData(env.DB, config, { now, historyWindowMinutes: 120 });
+    expect(projection.generatedAt).toBe(now.toISOString());
+    expect(projection.historyWindowMinutes).toBe(120);
+    expect(projection.sources).toHaveLength(1);
+    expect(projection.sources[0]).toMatchObject({
+      sourceId: "taichung-fire",
+      lifecycle: "PUBLIC",
+      transport: "DIRECT",
+      latestAttemptAt: null,
+      latestSuccessfulObservationAt: null,
+      latestFailedObservationAt: null,
+      consecutiveFailures: 0,
+      failureCounts: { parser: 0, schema: 0, reconciliation: 0, total: 0 },
+      collector: { configured: false },
+    });
+  });
+
+  it("uses the actual bounded direct scheduler rotation to derive effective cadence", async () => {
+    const base = getConfig(env);
+    const sources = ["keelung-fire", "miaoli-fire", "yunlin-fire"].map((id) => ({
+      ...sourceDefinition(id),
+      transport: "DIRECT" as const,
+      crawl: { ...sourceDefinition(id).crawl, intervalMinutes: 5, offsetMinutes: 0 },
+    }));
+    const config = {
+      ...base,
+      sources,
+      ingestSources: sources,
+      ingestSourceIds: sources.map((source) => source.id),
+      publicSources: [],
+      publicSourceIds: [],
+      maxSourcesPerInvocation: 1,
+      collectorEnabled: false,
+      collectorSourceIds: [],
+    };
+    const projection = await readMonitoringData(env.DB, config, {
+      now: new Date("2026-10-13T00:00:00.000Z"),
+      schedulerHorizonMinutes: 24 * 60,
+    });
+    const cadences = projection.sources.map((source) => source.cadence);
+    expect(cadences.every((cadence) => cadence.effectiveCadenceMinutes >= 5)).toBe(true);
+    expect(new Set(cadences.map((cadence) => cadence.evidence))).toEqual(new Set(["SCHEDULER_SIMULATION"]));
+    expect(cadences.some((cadence) => cadence.effectiveCadenceMinutes > 5)).toBe(true);
+    expect(cadences.every((cadence) => cadence.schedulerMaxSourcesPerInvocation === 1)).toBe(true);
+  });
+
+  it("projects collector cadence, latest failure, bounded error counts, and ingestion metadata", async () => {
+    const base = getConfig(env);
+    const source = sourceDefinition("tainan-fire");
+    const config = {
+      ...base,
+      sources: [source],
+      ingestSources: [source],
+      ingestSourceIds: [source.id],
+      publicSources: [],
+      publicSourceIds: [],
+      collectorEnabled: true,
+      collectorSourceIds: [source.id],
+    };
+    const now = new Date("2026-10-13T00:10:00.000Z");
+    const success = "2026-10-13T00:00:00.000Z";
+    const failed = "2026-10-13T00:05:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO crawler_runs
+        (source_id,adapter_id,started_at,finished_at,success,row_count,parser_version,created_at,outcome)
+        VALUES (?,?,?,?,1,4,?,?, 'COMPLETED')`)
+        .bind(source.id, source.adapterId, success, success, "dts@1.0.0", success),
+      env.DB.prepare(`INSERT INTO crawler_runs
+        (source_id,adapter_id,started_at,finished_at,success,error_type,error_message,parser_version,created_at,outcome)
+        VALUES (?,?,?,?,0,'ParserStructureError','parser changed',?,?, 'FAILED')`)
+        .bind(source.id, source.adapterId, failed, failed, "dts@1.0.0", failed),
+      env.DB.prepare(`INSERT INTO collector_observations
+        (observation_key,collector_id,source_id,fetched_at,received_at,body_sha256,body_bytes,parser_version,status,owner_token,row_count,completed_at)
+        VALUES ('obs-1','pi5',?,?,?,'hash',10,?,'COMPLETED','owner',4,?)`)
+        .bind(source.id, success, success, "dts@1.0.0", success),
+      env.DB.prepare(`INSERT INTO collector_status
+        (collector_id,source_id,last_seen_at,last_kind,last_fetch_error)
+        VALUES ('pi5',?,'2026-10-13T00:09:00.000Z','HEARTBEAT',NULL)`)
+        .bind(source.id),
+    ]);
+    const projection = await readMonitoringData(env.DB, config, {
+      now,
+      collectorCadenceMinutes: { [source.id]: 5 },
+    });
+    expect(projection.sources[0]).toMatchObject({
+      sourceId: source.id,
+      transport: "COLLECTOR",
+      latestAttemptAt: failed,
+      latestSuccessfulObservationAt: success,
+      latestFailedObservationAt: failed,
+      consecutiveFailures: 1,
+      failureCounts: { parser: 1, schema: 0, reconciliation: 0, total: 1 },
+      collector: {
+        configured: true,
+        collectorId: "pi5",
+        lastKind: "HEARTBEAT",
+        latestStatus: "COMPLETED",
+        completedObservations: 1,
+        failedObservations: 0,
+        averageIngestionDelayMs: 0,
+      },
+    });
+    expect(projection.sources[0]!.cadence).toMatchObject({
+      effectiveCadenceMinutes: 5,
+      collectorCadenceMinutes: 5,
+      evidence: "COLLECTOR_OVERRIDE",
+    });
+  });
+
+  it("does not return records outside the bounded history window", async () => {
+    const base = getConfig(env);
+    const source = sourceDefinition("taichung-fire");
+    const old = "2026-10-11T00:00:00.000Z";
+    await env.DB.prepare(`INSERT INTO crawler_runs
+      (source_id,adapter_id,started_at,finished_at,success,row_count,parser_version,created_at,outcome)
+      VALUES (?,?,?,?,1,9,?,?, 'COMPLETED')`)
+      .bind(source.id, source.adapterId, old, old, "taichung-list@1.3.0", old).run();
+    const projection = await readMonitoringData(env.DB, base, {
+      now: new Date("2026-10-13T00:00:00.000Z"),
+      historyWindowMinutes: 60,
+    });
+    expect(projection.sources[0]).toMatchObject({
+      latestSuccessfulObservationAt: null,
+      latestAttemptAt: null,
+      metadata: { latestRowCount: null },
+    });
+  });
+});
