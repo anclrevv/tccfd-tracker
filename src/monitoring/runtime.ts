@@ -7,6 +7,7 @@
  * collector submission, reconciliation, cases, or notification delivery.
  */
 import type { AppConfig } from "../config";
+import { acquireCrawlerLease, releaseCrawlerLease } from "../crawler/lease";
 import { evaluateOperationalAlertPolicy, type AlertPolicyState } from "./alert-policy";
 import {
   listMonitoringAlertStates,
@@ -19,12 +20,16 @@ import {
   type TaoyuanCanaryReport,
   type TaoyuanCrawlerMetadata,
 } from "./taoyuan-multipage-canary";
-import { persistTaoyuanCanary } from "./taoyuan-canary-store";
+import { persistTaoyuanCanary, pruneTaoyuanCanaryEvidence } from "./taoyuan-canary-store";
 import { evaluateSourceHealth, type SourceHealthResult } from "./source-health";
 
 const TAOYUAN_SOURCE_ID = "taoyuan-fire";
 const TAOYUAN_RUN_LIMIT = 100;
 const MONITORING_RUN_RETENTION_DAYS = 30;
+// A separate named lease on the existing lease table prevents overlapping
+// monitoring evaluations without interacting with any source-specific crawl.
+export const MONITORING_LEASE_SOURCE_ID = "monitoring-runtime";
+export const MONITORING_LEASE_SECONDS = 110;
 
 interface RunRow {
   id: number;
@@ -42,7 +47,7 @@ interface RunRow {
   listing_complete: number | null;
 }
 export interface MonitoringExecution {
-  status: "COMPLETED" | "FAILED";
+  status: "COMPLETED" | "FAILED" | "SKIPPED";
   startedAt: string;
   finishedAt: string;
   sourceCount: number;
@@ -73,6 +78,13 @@ function currentTaoyuanStatus(run: TaoyuanCrawlerMetadata | undefined):
   }
   if (pages >= 2 && sourcePages >= 2) return "CURRENT_MULTIPAGE_HEALTHY";
   return pages === 1 && sourcePages === 1 ? "CURRENT_SINGLE_PAGE_HEALTHY" : "CURRENT_UNKNOWN";
+}
+
+function latestTerminalTaoyuanRun(rows: readonly RunRow[]): RunRow | undefined {
+  return rows.find((row) => {
+    const outcome = String(row.outcome ?? "").toUpperCase();
+    return outcome === "COMPLETED" || outcome === "FAILED";
+  });
 }
 
 async function taoyuanRuns(db: D1Database): Promise<RunRow[]> {
@@ -180,8 +192,18 @@ export async function runScheduledMonitoring(
   now = new Date(),
 ): Promise<MonitoringExecution> {
   const startedAt = iso(now);
-  const runId = await startRun(db, startedAt);
+  const lease = await acquireCrawlerLease(
+    db, now, MONITORING_LEASE_SECONDS, crypto.randomUUID(), MONITORING_LEASE_SOURCE_ID,
+  );
+  if (!lease) {
+    return {
+      status: "SKIPPED", startedAt, finishedAt: new Date().toISOString(),
+      sourceCount: 0, activeAlertCount: 0, recoveredAlertCount: 0, taoyuanCanary: null,
+    };
+  }
+  let runId: number | null = null;
   try {
+    runId = await startRun(db, startedAt);
     const [projection, prior, taoRuns] = await Promise.all([
       readMonitoringData(db, config, { now }),
       listMonitoringAlertStates(db, { state: "ACTIVE", limit: 200 }),
@@ -190,14 +212,18 @@ export async function runScheduledMonitoring(
     const sourceHealth = healthResults(projection, startedAt);
     let taoyuanCanary: TaoyuanCanaryReport | null = null;
     if (config.ingestSourceIds.includes(TAOYUAN_SOURCE_ID)) {
-      const latest = taoRuns[0];
+      const latest = latestTerminalTaoyuanRun(taoRuns);
       const canaryRuns = asCanaryRuns(taoRuns);
+      const latestTerminalCanaryRun = canaryRuns.find((run) => {
+        const outcome = String(run.outcome ?? "").toUpperCase();
+        return outcome === "COMPLETED" || outcome === "FAILED";
+      });
       taoyuanCanary = evaluateTaoyuanMultipageCanary({ runs: canaryRuns });
       await persistTaoyuanCanary(db, {
         report: taoyuanCanary,
         observed_at: startedAt,
         current: {
-          status: currentTaoyuanStatus(canaryRuns[0]),
+          status: currentTaoyuanStatus(latestTerminalCanaryRun),
           observed_at: latest?.finished_at ?? latest?.started_at ?? startedAt,
           run_id: latest?.id ?? null,
           parser_version: latest?.parser_version ?? null,
@@ -219,6 +245,7 @@ export async function runScheduledMonitoring(
     await Promise.all([
       pruneMonitoringAlertState(db, now),
       pruneRuns(db, now),
+      pruneTaoyuanCanaryEvidence(db, now),
     ]);
     const execution: MonitoringExecution = {
       status: "COMPLETED",
@@ -238,8 +265,12 @@ export async function runScheduledMonitoring(
       sourceCount: 0, activeAlertCount: 0, recoveredAlertCount: 0, taoyuanCanary: null,
       errorType: details.type,
     };
-    try { await finishRun(db, runId, execution, details); } catch { /* isolated best effort */ }
+    if (runId !== null) {
+      try { await finishRun(db, runId, execution, details); } catch { /* isolated best effort */ }
+    }
     throw error;
+  } finally {
+    await releaseCrawlerLease(db, lease).catch(() => false);
   }
 }
 /** Never allow a monitor fault to reject or interrupt the scheduled crawler. */

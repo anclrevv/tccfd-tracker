@@ -139,4 +139,38 @@ describe("monitoring data adapter", () => {
       metadata: { latestRowCount: null },
     });
   });
+
+  it("caps crawler and collector metadata per source before projecting health", async () => {
+    const base = getConfig(env);
+    const source = sourceDefinition("tainan-fire");
+    const config = {
+      ...base, sources: [source], ingestSources: [source], ingestSourceIds: [source.id],
+      publicSources: [], publicSourceIds: [], collectorEnabled: true, collectorSourceIds: [source.id],
+    };
+    const times = ["2026-10-13T00:01:00.000Z", "2026-10-13T00:02:00.000Z", "2026-10-13T00:03:00.000Z"];
+    for (const [index, at] of times.entries()) {
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO crawler_runs
+          (source_id,adapter_id,started_at,finished_at,success,error_type,parser_version,created_at,outcome)
+          VALUES (?,?,?,?,?,?,?,?,'FAILED')`)
+          .bind(source.id, source.adapterId, at, at, 0, `Failure${index}`, "dts@1", at),
+        env.DB.prepare(`INSERT INTO collector_observations
+          (observation_key,collector_id,source_id,fetched_at,received_at,body_sha256,body_bytes,parser_version,status,owner_token,completed_at)
+          VALUES (?,?,?,?,?,'hash',10,'dts@1','COMPLETED',?,?)`)
+          .bind(`bounded-${index}`, "pi5", source.id, at, at, `owner-${index}`, at),
+      ]);
+    }
+
+    const projection = await readMonitoringData(env.DB, config, {
+      now: new Date("2026-10-13T00:10:00.000Z"),
+      maxRunsPerSource: 2,
+      maxCollectorObservationsPerSource: 2,
+    });
+
+    expect(projection.sources[0]).toMatchObject({
+      consecutiveFailures: 2,
+      failureCounts: { total: 2 },
+      collector: { completedObservations: 2 },
+    });
+  });
 });

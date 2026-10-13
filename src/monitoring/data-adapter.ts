@@ -13,6 +13,10 @@ export interface MonitoringDataAdapterOptions {
   schedulerHorizonMinutes?: number;
   sourceIds?: readonly string[];
   collectorCadenceMinutes?: number | Readonly<Record<string, number>>;
+  /** Hard per-source cap for crawler metadata used by a live evaluation. */
+  maxRunsPerSource?: number;
+  /** Hard per-source cap for collector observations used by a live evaluation. */
+  maxCollectorObservationsPerSource?: number;
 }
 
 export interface EffectiveCadence {
@@ -83,10 +87,23 @@ const DEFAULT_HISTORY_WINDOW_MINUTES = 24 * 60;
 const DEFAULT_SCHEDULER_HORIZON_MINUTES = 6 * 60;
 const MAX_HISTORY_WINDOW_MINUTES = 30 * 24 * 60;
 const MAX_SCHEDULER_HORIZON_MINUTES = 7 * 24 * 60;
+// Live monitoring needs the newest evidence, not an unbounded historical
+// replay. At a five-minute collector cadence this still spans 15 hours.
+const DEFAULT_MAX_RUNS_PER_SOURCE = 180;
+const DEFAULT_MAX_COLLECTOR_OBSERVATIONS_PER_SOURCE = 180;
+const MAX_ROWS_PER_SOURCE = 1_000;
 
 function validateMinutes(value: number, label: string, maximum: number): number {
   if (!Number.isFinite(value) || value <= 0 || value > maximum) throw new Error(`${label} must be between 0 and ${maximum} minutes`);
   return value;
+}
+
+function boundedRowsPerSource(value: number | undefined, fallback: number, label: string): number {
+  const resolved = value ?? fallback;
+  if (!Number.isFinite(resolved) || !Number.isInteger(resolved) || resolved < 1 || resolved > MAX_ROWS_PER_SOURCE) {
+    throw new Error(`${label} must be an integer between 1 and ${MAX_ROWS_PER_SOURCE}`);
+  }
+  return resolved;
 }
 
 function integer(value: unknown): number {
@@ -294,12 +311,29 @@ export async function readMonitoringData(
   if (!ids.length) return { generatedAt: now.toISOString(), historyWindowMinutes, sources: [] };
   const list = inClause(ids.length);
   const since = new Date(now.getTime() - historyWindowMinutes * 60_000).toISOString();
+  const maxRunsPerSource = boundedRowsPerSource(options.maxRunsPerSource, DEFAULT_MAX_RUNS_PER_SOURCE, "maxRunsPerSource");
+  const maxCollectorObservationsPerSource = boundedRowsPerSource(
+    options.maxCollectorObservationsPerSource,
+    DEFAULT_MAX_COLLECTOR_OBSERVATIONS_PER_SOURCE,
+    "maxCollectorObservationsPerSource",
+  );
   const [runResult, observationResult, statusResult] = await Promise.all([
     db.prepare(`SELECT id,source_id,started_at,finished_at,success,outcome,error_type,error_message,
       row_count,page_count,source_page_count,listing_complete,source_last_modified_at,parser_version
-      FROM crawler_runs WHERE source_id IN (${list}) AND started_at >= ? ORDER BY source_id,id DESC`).bind(...ids.map((source) => source.id), since).all<DbRow>(),
+      FROM (
+        SELECT id,source_id,started_at,finished_at,success,outcome,error_type,error_message,
+          row_count,page_count,source_page_count,listing_complete,source_last_modified_at,parser_version,
+          ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY id DESC) AS source_row_number
+        FROM crawler_runs WHERE source_id IN (${list}) AND started_at >= ?
+      ) WHERE source_row_number <= ? ORDER BY source_id,id DESC`)
+      .bind(...ids.map((source) => source.id), since, maxRunsPerSource).all<DbRow>(),
     db.prepare(`SELECT source_id,status,fetched_at,received_at,completed_at,error_type
-      FROM collector_observations WHERE source_id IN (${list}) AND fetched_at >= ? ORDER BY source_id,fetched_at DESC`).bind(...ids.map((source) => source.id), since).all<DbRow>(),
+      FROM (
+        SELECT source_id,status,fetched_at,received_at,completed_at,error_type,
+          ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY fetched_at DESC) AS source_row_number
+        FROM collector_observations WHERE source_id IN (${list}) AND fetched_at >= ?
+      ) WHERE source_row_number <= ? ORDER BY source_id,fetched_at DESC`)
+      .bind(...ids.map((source) => source.id), since, maxCollectorObservationsPerSource).all<DbRow>(),
     db.prepare(`SELECT collector_id,source_id,last_seen_at,last_kind,last_fetch_error
       FROM collector_status WHERE source_id IN (${list}) ORDER BY source_id,last_seen_at DESC`).bind(...ids.map((source) => source.id)).all<DbRow>(),
   ]);

@@ -3,7 +3,7 @@
 --
 -- Rollback assessment: all monitoring tables are additive and have no dependencies from
 -- production ingestion. A rollback should first stop the monitoring writer,
--- export these two tables if their history is needed, then drop only the
+-- export all five monitoring tables if their history is needed, then drop only the
 -- monitoring_* tables in a separately
 -- reviewed migration. Never roll this back by editing an applied migration.
 CREATE TABLE monitoring_alert_state (

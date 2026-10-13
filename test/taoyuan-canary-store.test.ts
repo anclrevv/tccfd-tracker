@@ -4,6 +4,7 @@ import { evaluateTaoyuanMultipageCanary, type TaoyuanCrawlerMetadata } from "../
 import {
   listRecentTaoyuanCanaryEvidence,
   persistTaoyuanCanary,
+  pruneTaoyuanCanaryEvidence,
   readTaoyuanCanaryState,
 } from "../src/monitoring/taoyuan-canary-store";
 
@@ -179,5 +180,23 @@ describe("Taoyuan canary persistence", () => {
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows)).not.toContain("private body");
     expect(rows[0]).toMatchObject({ report_status: "MULTIPAGE_FAIL_CLOSED", current_status: "CURRENT_FAIL_CLOSED" });
+  });
+
+  it("bounds diagnostic evidence by age and count without deleting durable confirmation", async () => {
+    for (const [id, observedAt] of [[20, "2026-09-01T00:00:00.000Z"], [21, "2026-10-12T00:00:00.000Z"], [22, "2026-10-13T00:00:00.000Z"]] as const) {
+      await persistTaoyuanCanary(env.DB, {
+        report: report({ id }),
+        observed_at: observedAt,
+        current: { status: "CURRENT_MULTIPAGE_HEALTHY", run_id: id, observed_at: observedAt, page_count: 2, source_page_count: 2, listing_complete: true },
+      });
+    }
+
+    await pruneTaoyuanCanaryEvidence(env.DB, new Date("2026-10-13T01:00:00.000Z"), 30, 1);
+
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM monitoring_taoyuan_canary_evidence").first()).toMatchObject({ count: 1 });
+    expect(await readTaoyuanCanaryState(env.DB)).toMatchObject({
+      historical_status: "CONFIRMED",
+      first_confirmed_run_id: 20,
+    });
   });
 });

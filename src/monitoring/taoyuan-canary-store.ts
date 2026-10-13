@@ -14,6 +14,13 @@ import type { TaoyuanCanaryReport } from "./taoyuan-multipage-canary";
 export const TAOYUAN_CANARY_STATE_TABLE = "monitoring_taoyuan_canary_state" as const;
 export const TAOYUAN_CANARY_EVIDENCE_TABLE = "monitoring_taoyuan_canary_evidence" as const;
 export const TAOYUAN_CANARY_SOURCE_ID = "taoyuan-fire" as const;
+/**
+ * Evidence is diagnostic metadata, not an archival crawler-run copy.  The
+ * durable state row retains the first confirmed natural multipage proof, so
+ * old per-run rows can be safely bounded without weakening that conclusion.
+ */
+export const TAOYUAN_CANARY_EVIDENCE_RETENTION_DAYS = 30;
+export const TAOYUAN_CANARY_EVIDENCE_MAX_ROWS = 10_000;
 
 export type HistoricalTaoyuanCanaryStatus = "UNCONFIRMED" | "CONFIRMED";
 export type CurrentTaoyuanMultipageHealth =
@@ -313,4 +320,36 @@ export async function listRecentTaoyuanCanaryEvidence(db: D1Database, limit = 20
     WHERE source_id=? ORDER BY observed_at DESC LIMIT ?
   `).bind(TAOYUAN_CANARY_SOURCE_ID, boundedLimit).all<Record<string, unknown>>();
   return result.results;
+}
+
+/**
+ * Bound diagnostic evidence independently of crawler retention.  It never
+ * touches the state row that records the first verified natural multipage
+ * observation, and it is intentionally scoped to Taoyuan only.
+ */
+export async function pruneTaoyuanCanaryEvidence(
+  db: D1Database,
+  now: Date,
+  retentionDays = TAOYUAN_CANARY_EVIDENCE_RETENTION_DAYS,
+  maxRows = TAOYUAN_CANARY_EVIDENCE_MAX_ROWS,
+): Promise<void> {
+  if (!Number.isFinite(now.getTime())) throw new Error("TAO evidence prune clock must be valid");
+  const boundedDays = Math.max(1, Math.min(365, Math.trunc(retentionDays)));
+  const boundedRows = Math.max(1, Math.min(100_000, Math.trunc(maxRows)));
+  const cutoff = new Date(now);
+  cutoff.setUTCDate(cutoff.getUTCDate() - boundedDays);
+
+  await db.batch([
+    db.prepare(`DELETE FROM ${TAOYUAN_CANARY_EVIDENCE_TABLE}
+      WHERE source_id=? AND observed_at < ?`)
+      .bind(TAOYUAN_CANARY_SOURCE_ID, cutoff.toISOString()),
+    db.prepare(`DELETE FROM ${TAOYUAN_CANARY_EVIDENCE_TABLE}
+      WHERE source_id=? AND id NOT IN (
+        SELECT id FROM ${TAOYUAN_CANARY_EVIDENCE_TABLE}
+        WHERE source_id=?
+        ORDER BY observed_at DESC, id DESC
+        LIMIT ?
+      )`)
+      .bind(TAOYUAN_CANARY_SOURCE_ID, TAOYUAN_CANARY_SOURCE_ID, boundedRows),
+  ]);
 }
