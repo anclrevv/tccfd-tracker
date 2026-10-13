@@ -16,6 +16,9 @@ describe("D1 migrations", () => {
       "geocode_cache", "notification_outbox", "notification_outbox_events", "notification_outbox_manual_retries",
       "collector_nonces", "collector_observations", "collector_status",
       "collector_rejection_metrics",
+      "monitoring_alert_state", "monitoring_alert_events",
+      "monitoring_taoyuan_canary_state", "monitoring_taoyuan_canary_evidence",
+      "monitoring_runs",
     ]));
     const outboxColumns = await env.DB.prepare("PRAGMA table_info(notification_outbox)")
       .all<{ name: string }>();
@@ -49,6 +52,9 @@ describe("D1 migrations", () => {
       "idx_crawler_runs_source_outcome_started", "idx_geocode_cache_source_status",
       "idx_collector_nonces_expires", "idx_collector_observations_source_received",
       "idx_collector_observations_source_order",
+      "idx_monitoring_alert_state_status", "idx_monitoring_alert_state_source",
+      "idx_monitoring_alert_events_key_time", "idx_monitoring_alert_events_recorded",
+      "idx_monitoring_tao_canary_evidence_observed", "idx_monitoring_runs_finished",
     ]));
   });
 
