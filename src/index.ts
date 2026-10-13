@@ -6,6 +6,7 @@ import { runCrawler } from "./crawler/run";
 import { routeDashboard } from "./dashboard/page";
 import { processBackgroundGeocoding } from "./geocoding/background";
 import { processNotificationOutbox } from "./telegram/outbox";
+import { runScheduledMonitoringSafely } from "./monitoring/runtime";
 import { sourceAdapter } from "./sources/adapters";
 import { scheduledSources } from "./sources/scheduler";
 
@@ -15,7 +16,7 @@ function safeLogError(error: unknown, secret?: string): string {
   return message.replace(/bot\d+:[A-Za-z0-9_-]+/gu, "bot[REDACTED]").slice(0, 1_000);
 }
 
-async function scheduledRun(env: Env, scheduledTime = new Date()): Promise<void> {
+async function scheduledRun(env: Env, scheduledTime = new Date()): Promise<ReturnType<typeof getConfig>> {
   const scheduledStartedAt = Date.now();
   const config = getConfig(env);
   let outboxError: unknown = null;
@@ -112,6 +113,7 @@ async function scheduledRun(env: Env, scheduledTime = new Date()): Promise<void>
   }
 
   if (outboxError) throw outboxError;
+  return config;
 }
 
 export default {
@@ -140,10 +142,15 @@ export default {
     }
   },
 
-  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env, ctx?: ExecutionContext): Promise<void> {
     const scheduledTime = Number.isFinite(controller.scheduledTime)
       ? new Date(controller.scheduledTime)
       : new Date();
-    await scheduledRun(env, scheduledTime);
+    const config = await scheduledRun(env, scheduledTime);
+    // Monitoring has no official fetch or ingestion side effects. Keep it
+    // after the authoritative crawl and make its fault boundary explicit.
+    const monitoring = runScheduledMonitoringSafely(env.DB, config, scheduledTime);
+    if (ctx) ctx.waitUntil(monitoring);
+    else await monitoring;
   },
 } satisfies ExportedHandler<Env>;

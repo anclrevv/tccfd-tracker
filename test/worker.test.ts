@@ -31,6 +31,8 @@ describe("Worker scheduled integration", () => {
     expect(await env.DB.prepare("SELECT outcome, success, row_count, ems_count FROM crawler_runs").first())
       .toMatchObject({ outcome: "COMPLETED", success: 1, row_count: 3, ems_count: 2 });
     expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM cases").first()).toMatchObject({ count: 3 });
+    expect(await env.DB.prepare("SELECT status, source_count FROM monitoring_runs ORDER BY id DESC LIMIT 1").first())
+      .toMatchObject({ status: "COMPLETED", source_count: 1 });
     const crawlerLog = logs.map((line) => JSON.parse(line) as Record<string, unknown>)
       .find((entry) => entry.event === "crawler_run");
     expect(crawlerLog).toMatchObject({

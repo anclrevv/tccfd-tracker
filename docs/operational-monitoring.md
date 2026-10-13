@@ -1,8 +1,30 @@
 # Operational monitoring
 
-The monitoring code in this repository is read-only and fail-isolated. It
-does not participate in polling, collector upload, case identity,
-reconciliation, or public visibility.
+The monitoring code in this repository is fail-isolated. It reads bounded
+ingestion metadata and writes only additive `monitoring_*` tables; it does
+not participate in polling, collector upload, case identity, reconciliation,
+or public visibility.
+
+## Runtime
+
+`src/monitoring/runtime.ts` runs after the existing scheduled source work. It
+does not create a second cron or an authoritative ingestion path. The runtime
+uses bounded metadata queries, persists an execution heartbeat, internal
+ACTIVE/RECOVERED alert state, and sanitized Taoyuan canary evidence. Its safe
+wrapper catches every monitoring failure, so a monitoring-table or query
+failure cannot interrupt source polling, collector HMAC submission, D1 case
+writes, reconciliation, or Telegram handling.
+
+`migrations/0011_monitoring_alert_state.sql` is additive: it creates only
+`monitoring_alert_*`, `monitoring_taoyuan_canary_*`, and `monitoring_runs`.
+Before a future production application, take and verify a D1 backup, apply the
+migration once, and roll back by stopping the monitoring writer first. Do not
+edit an applied migration; a removal would require a separate reviewed
+migration.
+
+`src/monitoring/operations.ts` provides a bounded internal projection for a
+future authenticated operations surface. No `/ops/monitoring` route is
+exposed in this change because a hidden URL is not an authorization mechanism.
 
 ## Source health
 
