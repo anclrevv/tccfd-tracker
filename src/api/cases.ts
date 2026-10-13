@@ -7,6 +7,7 @@ import { taipeiDayRange } from "./date";
 import { publicLocation } from "./location";
 import { parsePublicScope, publicSourceSql } from "./public-scope";
 import { sourceDefinition } from "../sources/registry";
+import { projectPublicEvents } from "./event-public-projection";
 
 interface CaseApiRow {
   id: string;
@@ -266,30 +267,25 @@ interface EventRow {
   old_value: string | null;
   new_value: string | null;
   observed_at: string;
-  raw_snapshot_json: string | null;
   created_at: string;
 }
 
 export async function listCaseEvents(caseId: string, db: D1Database, config: AppConfig): Promise<Response> {
   const publicFilter = publicSourceSql(config);
-  const exists = await db.prepare(`SELECT id FROM cases WHERE id = ? AND ${publicFilter.sql}`)
-    .bind(caseId, ...publicFilter.bindings).first<{ id: string }>();
+  const exists = await db.prepare(`SELECT id, district FROM cases WHERE id = ? AND ${publicFilter.sql}`)
+    .bind(caseId, ...publicFilter.bindings).first<{ id: string; district: string | null }>();
   if (!exists) return errorResponse(404, "CASE_NOT_FOUND", "Case not found");
   const result = await db.prepare(`
-    SELECT id, event_type, old_value, new_value, observed_at, raw_snapshot_json, created_at
-    FROM case_events WHERE case_id = ? ORDER BY observed_at ASC, id ASC LIMIT 500
+    SELECT id, event_type, old_value, new_value, observed_at, created_at
+    FROM case_events WHERE case_id = ? ORDER BY observed_at ASC, id ASC LIMIT 501
   `).bind(caseId).all<EventRow>();
+  const hasMore = result.results.length > 500;
+  const events = result.results.slice(0, 500);
   return jsonResponse({
-    data: result.results.map((event) => ({
-      id: event.id,
-      event_type: event.event_type,
-      old_value: event.old_value,
-      new_value: event.new_value,
-      observed_at: event.observed_at,
+    data: projectPublicEvents(events.map((event) => ({
+      ...event,
       observed_at_taipei: taipeiDisplay(event.observed_at),
-      raw_snapshot: event.raw_snapshot_json ? JSON.parse(event.raw_snapshot_json) as unknown : null,
-      created_at: event.created_at,
-    })),
-    meta: API_ATTRIBUTION,
+    })), config, exists.district ?? null),
+    meta: { ...API_ATTRIBUTION, event_history_limit: 500, has_more: hasMore },
   }, 200, "public, max-age=10");
 }

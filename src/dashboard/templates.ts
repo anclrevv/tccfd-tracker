@@ -117,7 +117,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">RECENT ACTIVITY</p><h2>本頁最近 60 分鐘</h2><p>從開啟本頁起累積，依目前篩選顯示；不是完整歷史紀錄。</p></div><span id="activityTotal" class="count-pill">0 次變化</span></div><div id="liveActivity" class="activity-insight"></div></article>
     </section>
 
-    <dialog id="caseDialog" class="case-dialog" aria-labelledby="detailTitle">
+    <dialog id="caseDialog" class="case-dialog" aria-labelledby="detailTitle" aria-describedby="detailContent">
       <div class="dialog-header"><div><p class="section-kicker">CASE DETAILS</p><h2 id="detailTitle">案件詳情</h2></div><button id="closeDialog" class="dialog-close" type="button" aria-label="關閉案件詳情">×</button></div>
       <div id="detailContent" class="detail-content" aria-live="polite"><p class="empty-copy">正在讀取案件詳情…</p></div>
     </dialog>

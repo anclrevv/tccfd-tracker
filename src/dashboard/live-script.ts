@@ -402,9 +402,116 @@ export const LIVE_DASHBOARD_JS = `(() => {
   function renderFilteredView() { if (state.selectedId && !filteredCases().some((item) => item.id === state.selectedId) && state.mapMotion) state.mapMotion.clearFocus(true); renderFeed([]); syncMarkers([],false); renderGeography(); renderActivity(); }
 
   function addDetailField(parent,label,value) { const row = document.createElement("div"); const name = document.createElement("span"); const content = document.createElement("strong"); name.textContent = label; content.textContent = value || "—"; row.append(name,content); parent.append(row); }
+  function parseEventValue(value) {
+    if (value && typeof value === "object") return value;
+    if (typeof value !== "string" || !value.trim()) return null;
+    try { return JSON.parse(value); } catch (_) { return value; }
+  }
+  function eventObject(value) {
+    const parsed = parseEventValue(value); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  }
+  function eventString(value) { return typeof value === "string" && value.trim() ? value.trim() : ""; }
+  function eventArray(value) {
+    const parsed = parseEventValue(value);
+    if (typeof parsed === "string") {
+      const text = parsed.trim(); if (!text || text === "資料無法判讀") return null;
+      return text.split("、").map((item) => item.trim()).filter(Boolean);
+    }
+    if (!Array.isArray(parsed)) return null;
+    const values = parsed.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim());
+    return values.length === parsed.length ? values : null;
+  }
+  function statusDisplay(value) {
+    const parsed = eventObject(value) || (typeof value === "object" && value !== null ? value : null);
+    if (parsed) {
+      const normalized = eventString(parsed.normalized || parsed.normalized_status || parsed.code);
+      const raw = eventString(parsed.raw || parsed.raw_status || parsed.label || parsed.name);
+      if (raw) return raw;
+      if (normalized && statusMeta[normalized]) return statusMeta[normalized][0];
+      return "";
+    }
+    const text = eventString(value); if (!text || /[<>]/u.test(text)) return "";
+    const projected = /^(.+?)（[A-Z][A-Z_]*）$/u.exec(text); if (projected) return projected[1];
+    return statusMeta[text] ? statusMeta[text][0] : text;
+  }
+  function eventText(parent,tag,className,value) { const node = document.createElement(tag); node.className = className; node.textContent = value; parent.append(node); return node; }
+  function eventChange(parent,label,value) { if (!value) return; const row = document.createElement("div"); row.className = "timeline-change"; eventText(row,"span","timeline-change-label",label); eventText(row,"strong","timeline-change-value",value); parent.append(row); }
+  function semanticEventDisplay(event) {
+    const display = event && event.display && typeof event.display === "object" && !Array.isArray(event.display) ? event.display : null;
+    if (!display) return null;
+    const title = eventString(display.title || display.label || display.heading);
+    const detail = eventString(display.detail || display.summary || display.description);
+    const oldText = eventString(display.old || display.previous || display.before || display.from || display.old_value);
+    const newText = eventString(display.new || display.next || display.after || display.to || display.new_value);
+    const added = eventArray(display.added || display.additions);
+    const removed = eventArray(display.removed || display.removals);
+    const reordered = display.reordered === true || display.order_changed === true;
+    return { title,detail,oldText,newText,added,removed,reordered };
+  }
+  function timelineEventPresentation(event) {
+    const type = eventString(event && (event.event_type || event.type));
+    const semantic = semanticEventDisplay(event);
+    let title = semantic && semantic.title;
+    let detail = semantic && semantic.detail;
+    const changes = [];
+    if (type === "STATUS_CHANGED") {
+      title = title || "狀態更新";
+      const oldStatus = semantic && semantic.oldText || statusDisplay(event.old_value);
+      const newStatus = semantic && semantic.newText || statusDisplay(event.new_value);
+      if (!detail && oldStatus && newStatus) detail = oldStatus + " → " + newStatus;
+      if (!detail && (oldStatus || newStatus)) detail = (oldStatus || "未提供") + " → " + (newStatus || "未提供");
+      if (!detail) detail = "狀態資料已更新";
+    } else if (type === "UNITS_CHANGED") {
+      title = title || "派遣分隊更新";
+      const oldUnits = eventArray(event.old_value); const newUnits = eventArray(event.new_value);
+      const added = semantic && semantic.added || (oldUnits && newUnits ? newUnits.filter((unit) => !oldUnits.includes(unit)) : null);
+      const removed = semantic && semantic.removed || (oldUnits && newUnits ? oldUnits.filter((unit) => !newUnits.includes(unit)) : null);
+      const reordered = semantic && semantic.reordered || Boolean(oldUnits && newUnits && !added.length && !removed.length && oldUnits.some((unit,index) => newUnits[index] !== unit));
+      if (added && added.length) changes.push(["新增",added.join("、")]);
+      if (removed && removed.length) changes.push(["移除",removed.join("、")]);
+      if (reordered) changes.push(["順序","派遣分隊順序調整（內容相同）"]);
+      if (!detail && !changes.length && (!oldUnits || !newUnits)) detail = "派遣分隊資料已更新";
+      if (!detail && !changes.length) detail = "派遣分隊內容未變，僅觀察到資料更新";
+    } else if (type === "LOCATION_CHANGED") {
+      title = title || "地點資訊更新";
+      const oldLocation = semantic && semantic.oldText || eventString(event.old_value);
+      const newLocation = semantic && semantic.newText || eventString(event.new_value);
+      if (!detail && oldLocation && newLocation && oldLocation !== newLocation) detail = oldLocation + " → " + newLocation;
+      if (!detail) detail = "官方地點資料有更新，但公開精度下無法顯示具體差異。";
+    } else if (type === "CASE_CREATED") {
+      title = title || "首次觀察到案件";
+      detail = detail || "系統首次在官方公開列表中觀察到此案件。";
+    } else if (type === "CASE_NOT_LISTED") {
+      title = title || "案件已離開官方即時列表";
+      detail = detail || "系統連續觀察後，確認此案件已不在目前的官方列表；這不代表案件已結案。";
+    } else if (type === "CASE_REAPPEARED") {
+      title = title || "案件重新出現在官方即時列表";
+      detail = detail || "同一個既有識別鍵再次出現；這不代表消防局重新派遣。";
+    } else if (type === "IDENTITY_AMBIGUITY") {
+      title = title || "案件身分辨識需留意";
+      detail = detail || "系統觀察到可能相似的公開案件，未自動合併或改綁。";
+    } else {
+      title = title || "案件資料更新";
+      detail = detail || "這筆變化的欄位內容無法安全解讀，僅保留事件時間。";
+    }
+    if (semantic && semantic.oldText && semantic.newText && type !== "STATUS_CHANGED") detail = detail || semantic.oldText + " → " + semantic.newText;
+    if (semantic && semantic.added && semantic.added.length && !changes.some((change) => change[0] === "新增")) changes.push(["新增",semantic.added.join("、")]);
+    if (semantic && semantic.removed && semantic.removed.length && !changes.some((change) => change[0] === "移除")) changes.push(["移除",semantic.removed.join("、")]);
+    if (semantic && semantic.reordered && !changes.some((change) => change[0] === "順序")) changes.push(["順序","派遣分隊順序調整（內容相同）"]);
+    return {title,detail,changes};
+  }
+  function renderTimelineEvent(event,index) {
+    const row = document.createElement("li"); row.className = "timeline-event"; row.dataset.eventIndex = String(index);
+    const time = document.createElement("time"); const observedAt = event && typeof event.observed_at === "string" ? event.observed_at : "";
+    if (observedAt) { time.dateTime = observedAt; const date = new Date(observedAt); time.textContent = Number.isNaN(date.getTime()) ? "時間未提供" : dateTimeFormatter.format(date); } else time.textContent = "時間未提供";
+    const body = document.createElement("div"); body.className = "timeline-event-body"; const presentation = timelineEventPresentation(event || {});
+    eventText(body,"strong","timeline-event-title",presentation.title); if (presentation.detail) eventText(body,"p","timeline-event-detail",presentation.detail);
+    if (presentation.changes.length) { const changes = document.createElement("div"); changes.className = "timeline-change-list"; presentation.changes.forEach((change) => eventChange(changes,change[0],change[1])); body.append(changes); }
+    row.append(time,body); return row;
+  }
   async function openCaseDetails(id) {
     const dialog = byId("caseDialog"); const content = byId("detailContent"); content.replaceChildren(makeTag("正在讀取案件詳情…","empty-copy")); if (typeof dialog.showModal === "function" && !dialog.open) dialog.showModal(); else dialog.setAttribute("open","");
-    try { const [caseResult,eventResult] = await Promise.all([getJson("/api/v1/cases/" + encodeURIComponent(id)),getJson("/api/v1/cases/" + encodeURIComponent(id) + "/events")]); const item = caseResult.data; byId("detailTitle").textContent = (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別") + " · " + (item.district || "未提供"); const summary = document.createElement("section"); summary.className = "detail-summary"; addDetailField(summary,"受理時間",acceptedTime(item) + "（" + relativeTime(item.accepted_at) + "）"); addDetailField(summary,"案類",item.case_class || "未分類"); addDetailField(summary,"案別",item.case_type || "未分類"); addDetailField(summary,"地點",item.location || "未提供"); addDetailField(summary,"派遣分隊",(item.dispatch_units || []).join("、") || "未提供"); addDetailField(summary,"目前觀察狀態",item.raw_status || statusFor(item)[0]); const note = document.createElement("p"); note.className = "timeline-note"; note.textContent = "以下時間是系統第一次觀察到變化的時間，不是消防局內部精確事件發生時間。"; const timeline = document.createElement("ol"); timeline.className = "timeline"; eventResult.data.forEach((event) => { const row = document.createElement("li"); const time = document.createElement("time"); const label = document.createElement("strong"); time.dateTime = event.observed_at; time.textContent = dateTimeFormatter.format(new Date(event.observed_at)); label.textContent = eventLabels[event.event_type] || "案件資料更新"; row.append(time,label); timeline.append(row); }); content.replaceChildren(summary,note,timeline); }
+    try { const [caseResult,eventResult] = await Promise.all([getJson("/api/v1/cases/" + encodeURIComponent(id)),getJson("/api/v1/cases/" + encodeURIComponent(id) + "/events")]); const item = caseResult.data; byId("detailTitle").textContent = (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別") + " · " + (item.district || "未提供"); const summary = document.createElement("section"); summary.className = "detail-summary"; addDetailField(summary,"受理時間",acceptedTime(item) + "（" + relativeTime(item.accepted_at) + "）"); addDetailField(summary,"案類",item.case_class || "未分類"); addDetailField(summary,"案別",item.case_type || "未分類"); addDetailField(summary,"地點",item.location || "未提供"); addDetailField(summary,"派遣分隊",(item.dispatch_units || []).join("、") || "未提供"); addDetailField(summary,"目前觀察狀態",item.raw_status || statusFor(item)[0]); const note = document.createElement("p"); note.className = "timeline-note"; note.textContent = "以下時間是系統第一次觀察到變化的時間，不是消防局內部精確事件發生時間。相同分鐘的不同變化仍會分開列出。"; const timeline = document.createElement("ol"); timeline.className = "timeline"; const events = eventResult && Array.isArray(eventResult.data) ? eventResult.data : []; events.forEach((event,index) => timeline.append(renderTimelineEvent(event,index))); if (!events.length) { const empty = document.createElement("li"); empty.className = "timeline-empty"; empty.textContent = "目前沒有可顯示的案件事件。"; timeline.append(empty); } content.replaceChildren(summary,note,timeline); if (eventResult && eventResult.meta && eventResult.meta.has_more) { const limit = Number(eventResult.meta.event_history_limit) || events.length; const limited = document.createElement("p"); limited.className = "timeline-note"; limited.textContent = "為維持頁面效能，目前僅顯示最早的 " + limit + " 筆歷程。"; content.append(limited); } }
     catch (error) { content.replaceChildren(makeTag(error instanceof Error ? error.message : "案件詳情讀取失敗","empty-copy")); }
   }
   function updateMetric(id,value) { const target = byId(id); const next = String(value); if (target.textContent === next) return; const animate = state.metricInitialized && !reducedMotion.matches; target.textContent = next; if (animate) { target.classList.remove("metric-updated"); requestAnimationFrame(() => target.classList.add("metric-updated")); setTimeout(() => target.classList.remove("metric-updated"),300); } }
