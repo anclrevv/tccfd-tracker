@@ -16,6 +16,7 @@
     "test:live-source": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts",
     "source:probe": "LIVE_SOURCE_TEST=1 vitest run --config vitest.live.config.ts --reporter=verbose",
     "source:quality": "node scripts/source-quality.mjs",
+    "pi:health-test": "node --test ops/pi-health-diagnostic.node-test.mjs",
     "tpe:diagnostic-report": "node scripts/tpe-diagnostic-report.mjs",
     "tpe:diagnostic-check": "node scripts/check-tpe-diagnostic-config.mjs",
     "tpe:pi-test": "node --test tpe-diagnostic/pi-observer.test.mjs",
@@ -30,7 +31,7 @@
     "collector:staging:smoke": "node scripts/staging-collector-smoke.mjs",
     "db:migrate:local": "wrangler d1 migrations apply tcfd-tracker-local --local",
     "db:query:local": "wrangler d1 execute tcfd-tracker-local --local --command \"SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name\"",
-    "check": "pnpm typecheck && pnpm test && pnpm tpe:pi-test && pnpm pif:diagnostic-test && pnpm identity:capture-test && pnpm identity:capture-runner-test && wrangler deploy --dry-run",
+    "check": "pnpm typecheck && pnpm test && pnpm pi:health-test && pnpm tpe:pi-test && pnpm pif:diagnostic-test && pnpm identity:capture-test && pnpm identity:capture-runner-test && wrangler deploy --dry-run",
     "deploy:check": "node scripts/check-production-config.mjs && wrangler deploy --config wrangler.production.jsonc --dry-run"
   },
   "devDependencies": {
