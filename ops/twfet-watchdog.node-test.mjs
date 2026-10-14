@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { classifyHeartbeatError, createCloudflareAccessHeartbeatAdapter, runWatchdog, WATCHDOG_STATUS } from "./twfet-watchdog.mjs";
+import { classifyHeartbeatError, createCloudflareAccessHeartbeatAdapter, createHttpHeartbeatAdapter, runWatchdog, WATCHDOG_STATUS } from "./twfet-watchdog.mjs";
 
 test("classifies protected endpoint failures without exposing error text", () => {
   assert.equal(classifyHeartbeatError({ status: 401 }), WATCHDOG_STATUS.AUTH_FAILED);
@@ -58,6 +58,57 @@ test("uses a fresh Cloudflare Access assertion and never a cookie", async () => 
   assert.equal(tokenCalls, 1);
   assert.equal(seen.headers["CF-Access-JWT-Assertion"], "short-lived-token");
   assert.equal(seen.headers.cookie, undefined);
+});
+
+test("accepts a truthful 503 stale heartbeat without classifying it as network unavailable", async () => {
+  const adapter = createHttpHeartbeatAdapter({
+    url: "https://ops.example.test/heartbeat",
+    fetchImpl: async () => new Response(JSON.stringify({ healthy: false, stale: true }), { status: 503 }),
+  });
+  assert.deepEqual(await adapter.read(), { healthy: false, stale: true });
+  const result = await runWatchdog({
+    heartbeat: adapter,
+    now: "2026-10-14T01:00:00Z",
+  });
+  assert.equal(result.status, WATCHDOG_STATUS.MONITORING_STALE);
+  assert.notEqual(result.status, WATCHDOG_STATUS.NETWORK_UNAVAILABLE);
+});
+
+test("keeps 401 and 403 heartbeat responses as authentication failures", async () => {
+  for (const status of [401, 403]) {
+    const adapter = createHttpHeartbeatAdapter({
+      url: "https://ops.example.test/heartbeat",
+      fetchImpl: async () => new Response(JSON.stringify({ healthy: false, stale: true }), { status }),
+    });
+    await assert.rejects(() => adapter.read(), (error) => error.code === "AUTH_FAILED" && error.status === status);
+  }
+});
+
+test("keeps malformed 503 responses as network failures", async () => {
+  const adapter = createHttpHeartbeatAdapter({
+    url: "https://ops.example.test/heartbeat",
+    fetchImpl: async () => new Response("not-json", { status: 503 }),
+  });
+  await assert.rejects(() => adapter.read(), (error) => error.code === "FETCH_FAILED" && error.status === 503);
+  const result = await runWatchdog({ heartbeat: adapter, now: "2026-10-14T01:00:00Z" });
+  assert.equal(result.status, WATCHDOG_STATUS.NETWORK_UNAVAILABLE);
+});
+
+test("keeps request timeouts classified as network unavailable", async () => {
+  const adapter = createHttpHeartbeatAdapter({
+    url: "https://ops.example.test/heartbeat",
+    timeoutMs: 1,
+    fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener("abort", () => {
+        const error = new Error("aborted");
+        error.name = "AbortError";
+        reject(error);
+      }, { once: true });
+    }),
+  });
+  await assert.rejects(() => adapter.read(), (error) => error.code === "ETIMEDOUT");
+  const result = await runWatchdog({ heartbeat: adapter, now: "2026-10-14T01:00:00Z" });
+  assert.equal(result.status, WATCHDOG_STATUS.NETWORK_UNAVAILABLE);
 });
 
 test("classifies a missing Access assertion as authentication failure", async () => {

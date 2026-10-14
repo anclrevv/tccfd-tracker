@@ -34,27 +34,48 @@ and an optional bounded detail string supplied by the caller.
 ## Pi watchdog installation (manual, not performed here)
 
 The watchdog is deliberately installed under a dedicated unprivileged user.
-The CLI requires both `TWFET_HEARTBEAT_URL` and a short-lived
-`TWFET_ACCESS_JWT`; an external token provider should render a fresh unit
-environment before each run. A long-lived token in an environment file is
-acceptable only for a disposable staging test and must not be used for
-production.
+Use a Raspberry Pi Connect terminal as that user for read-only inspection and
+use `sudo` only for the reviewed install commands below. The CLI requires both
+`TWFET_HEARTBEAT_URL` and a short-lived `TWFET_ACCESS_JWT`; do not put the JWT
+in an environment file, a systemd unit, shell history, or a Pi Connect
+transcript. Instead, install a reviewed provider outside this repository at
+`/usr/local/libexec/twfet-access-token`. It must obtain a fresh, short-lived
+Cloudflare Access assertion using the Pi's existing non-interactive identity,
+write only the token to stdout, and exit nonzero without logging the token.
 
-Example staging-only files (review paths and ownership before use):
+The one-shot wrapper below keeps that token in memory for one probe only:
 
 ```sh
-sudo install -d -o twfet-watchdog -g twfet-watchdog -m 700 /var/lib/twfet-watchdog
+sudo install -d -o root -g root -m 755 /usr/local/libexec
 sudo install -d -o root -g twfet-watchdog -m 750 /etc/twfet
+sudo install -d -o twfet-watchdog -g twfet-watchdog -m 700 /var/lib/twfet-watchdog
 sudo install -o root -g twfet-watchdog -m 640 /dev/null /etc/twfet/watchdog.env
 sudo sh -c 'printf "%s\n" \
   "TWFET_HEARTBEAT_URL=https://ops.example.test/ops/heartbeat" \
-  "TWFET_ACCESS_JWT=REPLACE_WITH_SHORT_LIVED_STAGING_TOKEN" \
   > /etc/twfet/watchdog.env'
+
+# Install the reviewed provider before enabling the timer. It must not write
+# the returned assertion to a file or emit it to the terminal/journal.
+sudo install -o root -g root -m 755 ./twfet-access-token /usr/local/libexec/twfet-access-token
+sudo sh -c 'printf "%s\n" \
+  "#!/bin/sh" \
+  "set -eu" \
+  "token=\$(/usr/local/libexec/twfet-access-token)" \
+  "[ -n \"\$token\" ] || exit 1" \
+  "export TWFET_ACCESS_JWT=\"\$token\"" \
+  "cd /var/lib/twfet-watchdog" \
+  "exec /usr/bin/node /srv/twfet/ops/twfet-watchdog.mjs" \
+  > /usr/local/libexec/twfet-watchdog-runner'
+sudo chown root:root /usr/local/libexec/twfet-watchdog-runner
+sudo chmod 755 /usr/local/libexec/twfet-watchdog-runner
 ```
 
-Install the repository checkout at a reviewed immutable path, then use this
-oneshot and timer. Replace `/srv/twfet` with the reviewed checkout path; the
-unit does not grant SSH, sudo, shell, or service-management permissions.
+Review the provider and wrapper as the non-root Pi Connect operator before
+installing them. Check that the provider uses a short-lived assertion and
+does not require a long-lived secret on disk. Install the repository checkout
+at a reviewed immutable path, then use this oneshot and timer. Replace
+`/srv/twfet` with the reviewed checkout path; the unit does not grant SSH,
+sudo, shell, or service-management permissions.
 
 ```ini
 # /etc/systemd/system/twfet-watchdog.service
@@ -69,7 +90,7 @@ User=twfet-watchdog
 Group=twfet-watchdog
 EnvironmentFile=/etc/twfet/watchdog.env
 WorkingDirectory=/var/lib/twfet-watchdog
-ExecStart=/usr/bin/node /srv/twfet/ops/twfet-watchdog.mjs
+ExecStart=/usr/local/libexec/twfet-watchdog-runner
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
@@ -91,10 +112,36 @@ Persistent=false
 WantedBy=timers.target
 ```
 
-Before any staging run, validate the route with a known-good assertion and
-confirm that an absent or invalid assertion does not invoke the handler. For
-production, replace the static environment token with a reviewed short-lived
-token provider and keep the provider outside this repository. Activation then
-requires a separate change that wires the protected handler into the Worker,
-supplies the actual Access issuer/audience, confirms Pi connectivity, and
-reviews rate limiting and alert delivery.
+Before enabling the timer, preserve the existing unit and wrapper files in a
+root-owned backup directory, then run one foreground probe and inspect only
+the status (never the token):
+
+```sh
+backup_dir="/var/backups/twfet-watchdog-$(date -u +%Y%m%dT%H%M%SZ)"
+sudo install -d -o root -g root -m 700 "$backup_dir"
+sudo cp -p /etc/systemd/system/twfet-watchdog.service "$backup_dir/" 2>/dev/null || true
+sudo cp -p /usr/local/libexec/twfet-watchdog-runner "$backup_dir/" 2>/dev/null || true
+sudo -u twfet-watchdog sh -c '. /etc/twfet/watchdog.env; export TWFET_HEARTBEAT_URL; exec /usr/local/libexec/twfet-watchdog-runner'
+sudo systemctl daemon-reload
+sudo systemctl start --wait twfet-watchdog.service
+sudo systemctl enable --now twfet-watchdog.timer
+```
+
+If the probe or timer is not correct, roll back before investigating further:
+
+```sh
+sudo systemctl disable --now twfet-watchdog.timer
+if [ -f "$backup_dir/twfet-watchdog.service" ]; then
+  sudo install -o root -g root -m 644 "$backup_dir/twfet-watchdog.service" /etc/systemd/system/twfet-watchdog.service
+fi
+if [ -f "$backup_dir/twfet-watchdog-runner" ]; then
+  sudo install -o root -g root -m 755 "$backup_dir/twfet-watchdog-runner" /usr/local/libexec/twfet-watchdog-runner
+fi
+sudo systemctl daemon-reload
+```
+
+If no prior unit existed, leave the timer disabled and retain the reviewed
+files for an explicit follow-up; do not delete the local state while
+diagnosing. Activation still requires a separate change that wires the
+protected handler into the Worker, supplies the actual Access issuer/audience,
+confirms Pi connectivity, and reviews rate limiting and alert delivery.

@@ -67,17 +67,41 @@ export function createHttpHeartbeatAdapter({ url, fetchImpl = globalThis.fetch, 
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const response = await fetchImpl(url, { method: "GET", headers, signal: controller.signal });
-        if (!response?.ok) {
+        const responseStatus = Number(response?.status ?? 0);
+        // The heartbeat intentionally uses 503 for a truthful stale result.
+        // Preserve that result instead of treating the HTTP status as a
+        // transport failure.  Authentication failures remain errors so they
+        // continue to classify as AUTH_FAILED below.
+        if (responseStatus === 401 || responseStatus === 403) {
           const error = new Error("heartbeat request failed");
-          error.code = response?.status === 401 || response?.status === 403 ? "AUTH_FAILED" : "FETCH_FAILED";
-          error.status = Number(response?.status ?? 0);
+          error.code = "AUTH_FAILED";
+          error.status = responseStatus;
+          throw error;
+        }
+        const readPayload = async () => {
+          const text = await response.text();
+          if (text.length > 65_536) throw new Error("heartbeat response too large");
+          return JSON.parse(text);
+        };
+        if (!response?.ok) {
+          if (responseStatus === 503) {
+            try {
+              const payload = await readPayload();
+              if (payload?.healthy === false && payload?.stale === true) return { healthy: false, stale: true };
+            } catch (error) {
+              if (error?.name === "AbortError") throw error;
+              // Keep the existing non-OK classification for malformed or
+              // oversized 503 responses.
+            }
+          }
+          const error = new Error("heartbeat request failed");
+          error.code = "FETCH_FAILED";
+          error.status = responseStatus;
           throw error;
         }
         let payload;
         try {
-          const text = await response.text();
-          if (text.length > 65_536) throw new Error("heartbeat response too large");
-          payload = JSON.parse(text);
+          payload = await readPayload();
         } catch {
           const error = new Error("invalid heartbeat response");
           error.code = "WATCHDOG_ERROR";
