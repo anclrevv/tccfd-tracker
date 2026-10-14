@@ -149,7 +149,9 @@ export default {
     const config = await scheduledRun(env, scheduledTime);
     // Monitoring has no official fetch or ingestion side effects. Keep it
     // after the authoritative crawl and make its fault boundary explicit.
-    const monitoring = runScheduledMonitoringSafely(env.DB, config, scheduledTime);
+    const opsEnv = env as Env & { OPS_TELEGRAM_BOT_TOKEN?: string };
+    const monitoring = runScheduledMonitoringSafely(env.DB, config, scheduledTime,
+      opsEnv.OPS_TELEGRAM_BOT_TOKEN ? { opsTelegramBotToken: opsEnv.OPS_TELEGRAM_BOT_TOKEN } : {});
     if (ctx) ctx.waitUntil(monitoring);
     else await monitoring;
   },

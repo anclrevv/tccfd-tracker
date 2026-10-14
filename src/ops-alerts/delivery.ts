@@ -127,19 +127,32 @@ export function planAlertDelivery(
   for (const alert of alerts) {
     if (!alert.dedupeKey || !alert.kind || !alert.summary) throw new TypeError("alert requires dedupeKey, kind, and summary");
     const previousEntry = state.get(alert.dedupeKey);
-    const firstSeenAt = previousEntry?.state === "ACTIVE" ? previousEntry.firstSeenAt : iso(alert.observedAt);
+    const observedAt = iso(alert.observedAt);
+    // Monitoring inputs can arrive late. Never let an older observation roll
+    // a durable episode backwards or generate a recovery for a newer state.
+    if (previousEntry && Date.parse(observedAt) < Date.parse(previousEntry.lastSeenAt)) continue;
+    const firstSeenAt = previousEntry?.state === "ACTIVE" ? previousEntry.firstSeenAt : observedAt;
     const entry: AlertDeliveryStateEntry = {
-      key: alert.dedupeKey, state: alert.state, firstSeenAt, lastSeenAt: iso(alert.observedAt),
+      key: alert.dedupeKey, state: alert.state, firstSeenAt, lastSeenAt: observedAt,
       lastDeliveredAt: previousEntry?.lastDeliveredAt ?? null,
-      baselineEstablished: previousEntry?.baselineEstablished ?? false,
+      baselineEstablished: alert.state === "RECOVERED"
+        ? false
+        : previousEntry?.state === "RECOVERED"
+          ? false
+          : previousEntry?.baselineEstablished ?? false,
     };
     state.set(alert.dedupeKey, entry);
     if (alert.suppressed || alert.deduplicated) { suppressedCount++; continue; }
     if (options.bootstrap !== false && !previousEntry && alert.state === "ACTIVE") {
       entry.baselineEstablished = true; bootstrappedCount++; continue;
     }
+    if (alert.state === "ACTIVE" && previousEntry?.state === "ACTIVE" && previousEntry.baselineEstablished) {
+      bootstrappedCount++;
+      continue;
+    }
     const lastDelivered = previousEntry?.lastDeliveredAt ? Date.parse(previousEntry.lastDeliveredAt) : NaN;
-    if (alert.state === "ACTIVE" && Number.isFinite(lastDelivered) && nowMs - lastDelivered < cooldownMs) {
+    if (alert.state === "ACTIVE" && previousEntry?.state === "ACTIVE"
+      && Number.isFinite(lastDelivered) && nowMs - lastDelivered < cooldownMs) {
       cooldownCount++; continue;
     }
     const attempt = Math.max(0, options.attempt ?? 0);

@@ -191,8 +191,8 @@ export function createD1IdentityTelemetrySink(db: IdentityTelemetryD1Database): 
           exact_duplicate_pairs, same_key_different_content_pairs,
           cross_page_overlap_pairs, identity_ambiguity_groups,
           potential_false_merge_groups, potential_false_split_pairs,
-          finding_counts_json, error_codes_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          finding_counts_json, error_codes_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
         record.sourceId, record.snapshotId, record.recordedAt, record.status,
         record.candidatesSeen, record.candidatesAnalyzed, record.inputRejected,
@@ -201,7 +201,7 @@ export function createD1IdentityTelemetrySink(db: IdentityTelemetryD1Database): 
         record.sameKeyDifferentContentPairs, record.crossPageOverlapPairs,
         record.identityAmbiguityGroups, record.potentialFalseMergeGroups,
         record.potentialFalseSplitPairs, JSON.stringify(record.findingCounts),
-        JSON.stringify(record.errorCodes),
+        JSON.stringify(record.errorCodes), record.recordedAt,
       ).run();
     },
   };

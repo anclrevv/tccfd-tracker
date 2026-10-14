@@ -47,6 +47,11 @@ export interface AppConfig {
   publicLocationPrecision: PublicLocationPrecision;
   healthMaxCrawlAgeMinutes: number;
   crawlerLeaseSeconds: number;
+  /** Aggregate-only diagnostics; never changes reconciliation. */
+  identityTelemetryEnabled: boolean;
+  /** Separate from incident Telegram delivery and off by default. */
+  opsTelegramEnabled: boolean;
+  opsTelegramChannelId: string | null;
 }
 
 // Wrangler generates literal types for local vars. Runtime deployments and
@@ -57,6 +62,9 @@ type RuntimeConfigEnv = Omit<Env, "ENVIRONMENT" | "INGEST_SOURCE_IDS" | "PUBLIC_
   PUBLIC_SOURCE_IDS?: string;
   COLLECTOR_ENABLED?: string;
   COLLECTOR_SOURCE_IDS?: string;
+  IDENTITY_TELEMETRY_ENABLED?: string;
+  OPS_TELEGRAM_ENABLED?: string;
+  OPS_TELEGRAM_CHANNEL_ID?: string;
 };
 
 function booleanSetting(name: string, value: string): boolean {
@@ -78,6 +86,13 @@ function enumSetting<T extends string>(name: string, value: string, allowed: rea
     throw new Error(`${name} must be one of: ${allowed.join(", ")}`);
   }
   return value as T;
+}
+
+function optionalChannelSetting(value: string | undefined): string | null {
+  if (value === undefined || value.trim() === "") return null;
+  const channel = value.trim();
+  if (!/^-?\d{5,20}$/u.test(channel)) throw new Error("OPS_TELEGRAM_CHANNEL_ID must be a numeric Telegram channel id");
+  return channel;
 }
 
 export function getConfig(env: RuntimeConfigEnv): AppConfig {
@@ -165,5 +180,8 @@ export function getConfig(env: RuntimeConfigEnv): AppConfig {
       120,
     ),
     crawlerLeaseSeconds: integerSetting("CRAWLER_LEASE_SECONDS", env.CRAWLER_LEASE_SECONDS, 30, 600),
+    identityTelemetryEnabled: booleanSetting("IDENTITY_TELEMETRY_ENABLED", env.IDENTITY_TELEMETRY_ENABLED ?? "false"),
+    opsTelegramEnabled: booleanSetting("OPS_TELEGRAM_ENABLED", env.OPS_TELEGRAM_ENABLED ?? "false"),
+    opsTelegramChannelId: optionalChannelSetting(env.OPS_TELEGRAM_CHANNEL_ID),
   };
 }

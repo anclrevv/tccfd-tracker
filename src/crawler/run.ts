@@ -6,6 +6,7 @@ import { normalizeAcceptedAt } from "./normalize";
 import type { SourceDefinition } from "../sources/registry";
 import { sourceAdapter } from "../sources/adapters";
 import { activeTransport } from "../sources/scheduler";
+import { createD1IdentityTelemetrySink, runPreDedupIdentityTelemetry } from "../telemetry";
 import {
   acquireCrawlerLease,
   CrawlerLeaseLostError,
@@ -127,6 +128,27 @@ export async function runCrawler(
 
     const fetched = await adapter.fetch(effectiveSource);
     const normalized = fetched.observations.map((observation) => adapter.normalize(observation, source));
+    // Optional, aggregate-only observation happens before reconciliation's
+    // source-key Map.  The telemetry implementation catches its own failures;
+    // its result is deliberately neither read by nor passed into reconciliation.
+    if (config.identityTelemetryEnabled) {
+      const telemetry = await runPreDedupIdentityTelemetry({
+        sourceId: source.id,
+        snapshotId: `run-${runId}`,
+        observations: normalized,
+      }, {
+        enabled: true,
+        persistenceSink: createD1IdentityTelemetrySink(db),
+      });
+      console.log(JSON.stringify({
+        event: "identity_collision_telemetry",
+        source_id: source.id,
+        run_id: runId,
+        outcome: telemetry.status,
+        safe: telemetry.safe,
+        persisted: telemetry.persistence?.status ?? "NOT_CONFIGURED",
+      }));
+    }
     const emsCount = normalized.filter((observation) => observation.caseClass === "緊急救護").length;
     const leaseNow = new Date(now.getTime() + Math.max(0, Date.now() - wallStartedAt));
     const renewThresholdMs = Math.min(

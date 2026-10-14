@@ -27,7 +27,17 @@ leave that timestamp unchanged and become `PENDING` or `FAILED` according to
 the attempt limit. Error text is bounded and bot-token-shaped substrings are
 redacted; no secret is accepted by this module.
 
-The module never performs network I/O and always reports `externalDeliveryEnabled: false`. A future adapter must preserve the idempotency key, keep tokens out of payloads, and make delivery opt-in.
+`src/ops-alerts/runtime.ts` is the caller-facing orchestration helper. Delivery
+is opt-in (`enabled: true`); feature-off runs still persist observations and
+bootstrap state but do not enqueue or invoke a sender. An active condition
+recorded during bootstrap remains quiet across later active observations until
+the condition recovers, and a subsequent recurrence is eligible again. The
+token-free factories in `src/ops-alerts/sender.ts` adapt an already-authenticated
+client function without taking a bot token.
+
+The pure delivery planner never performs network I/O and always reports
+`externalDeliveryEnabled: false`. The runtime is the explicit opt-in boundary;
+any adapter must preserve the idempotency key and keep tokens out of payloads.
 
 ## Independent Pi watchdog
 

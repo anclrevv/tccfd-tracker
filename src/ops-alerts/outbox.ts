@@ -21,6 +21,7 @@ import {
   prepareMarkAlertDelivered,
   readOperationalAlertDeliveryState,
 } from "./store";
+import { assertTokenFreeSenderSuccess } from "./sender";
 
 export interface OperationalAlertOutboxRow {
   id: number;
@@ -48,6 +49,8 @@ export interface EnqueueOperationalAlertsOptions {
   now?: string | Date;
   cooldownMs?: number;
   bootstrap?: boolean;
+  /** Set false to persist observations while keeping external delivery off. */
+  externalDeliveryEnabled?: boolean;
   retryBaseMs?: number;
   retryMaxMs?: number;
 }
@@ -63,14 +66,16 @@ export interface EnqueueOperationalAlertsResult {
 
 export interface TelegramAlertSender {
   /** Preferred adapter method. It receives no bot token or secret. */
-  sendAlert?(message: OutboxMessage, destination: string): Promise<void>;
+  sendAlert?(message: OutboxMessage, destination: string): Promise<unknown>;
   /** Convenient adapter for the existing Telegram client shape. */
   sendMessage?(destination: string, html: string): Promise<unknown>;
 }
 
 export interface ProcessOperationalAlertOutboxOptions {
-  sender: TelegramAlertSender | ((message: OutboxMessage, destination: string) => Promise<void>);
+  sender: TelegramAlertSender | ((message: OutboxMessage, destination: string) => Promise<unknown>);
   destination: string;
+  /** Feature-off mode is a safe no-op and never invokes the sender. */
+  externalDeliveryEnabled?: boolean;
   now?: Date;
   batchSize?: number;
   maxAttempts?: number;
@@ -152,11 +157,18 @@ function messageFromRow(row: OperationalAlertOutboxRow): OutboxMessage {
   };
 }
 
-async function hasPendingForKey(db: D1Database, dedupeKey: string, state: "ACTIVE" | "RECOVERED"): Promise<boolean> {
+async function hasExistingOutbox(
+  db: D1Database,
+  idempotencyKey: string,
+  dedupeKey: string,
+  state: "ACTIVE" | "RECOVERED",
+): Promise<boolean> {
   const row = await db.prepare(`
     SELECT id FROM ${OPERATIONAL_ALERT_OUTBOX_TABLE}
-    WHERE dedupe_key = ? AND state = ? AND status IN ('PENDING', 'PROCESSING') LIMIT 1
-  `).bind(dedupeKey, state).first<{ id: number }>();
+    WHERE idempotency_key = ?
+       OR (dedupe_key = ? AND state = ? AND status IN ('PENDING', 'PROCESSING'))
+    LIMIT 1
+  `).bind(idempotencyKey, dedupeKey, state).first<{ id: number }>();
   return row !== null;
 }
 
@@ -180,6 +192,9 @@ export async function enqueueOperationalAlerts(
   const now = iso(options.now, "now");
   const nowMs = Date.parse(now);
   const cooldownMs = nonNegative(options.cooldownMs, DEFAULT_COOLDOWN_MS);
+  // The low-level enqueue helper remains useful for building a durable queue
+  // by default. The runtime passes false explicitly while the feature is off.
+  const externalDeliveryEnabled = options.externalDeliveryEnabled !== false;
   const outbox: OutboxMessage[] = [];
   let queued = 0;
   let bootstrapped = 0;
@@ -197,13 +212,23 @@ export async function enqueueOperationalAlerts(
     const observedAt = iso(alert.observedAt, "alert.observedAt");
     const baseline = !previous && options.bootstrap !== false && alert.state === "ACTIVE";
     let shouldQueue = !alert.suppressed && !alert.deduplicated;
+    const outOfOrder = Boolean(previous
+      && Date.parse(observedAt) < Date.parse(previous.last_observed_at));
+    if (outOfOrder) {
+      shouldQueue = false;
+      deduplicated += 1;
+    }
     if (baseline) {
+      shouldQueue = false;
+      bootstrapped += 1;
+    }
+    if (previous?.state === "ACTIVE" && previous.baseline_established === 1 && alert.state === "ACTIVE") {
       shouldQueue = false;
       bootstrapped += 1;
     }
     if (!previous && alert.state === "RECOVERED") shouldQueue = false;
     if (previous?.state === "RECOVERED" && alert.state === "RECOVERED") shouldQueue = false;
-    if (alert.state === "ACTIVE" && previous?.last_delivered_at) {
+    if (alert.state === "ACTIVE" && previous?.state === "ACTIVE" && previous.last_delivered_at) {
       const deliveredMs = Date.parse(previous.last_delivered_at);
       if (Number.isFinite(deliveredMs) && nowMs - deliveredMs < cooldownMs) {
         shouldQueue = false;
@@ -211,8 +236,11 @@ export async function enqueueOperationalAlerts(
       }
     }
     if (alert.suppressed || alert.deduplicated) suppressed += 1;
-    const pending = shouldQueue && await hasPendingForKey(db, alert.dedupeKey, alert.state);
-    if (pending) {
+    if (!externalDeliveryEnabled) shouldQueue = false;
+    const duplicate = shouldQueue && await hasExistingOutbox(
+      db, alertIdempotencyKey(alert), alert.dedupeKey, alert.state,
+    );
+    if (duplicate) {
       shouldQueue = false;
       deduplicated += 1;
     }
@@ -279,19 +307,20 @@ async function invokeSender(
   message: OutboxMessage,
   destination: string,
 ): Promise<void> {
+  let response: unknown;
   if (typeof sender === "function") {
-    await sender(message, destination);
-    return;
+    response = await sender(message, destination);
+  } else if (sender.sendAlert) {
+    response = await sender.sendAlert(message, destination);
+  } else if (sender.sendMessage) {
+    response = await sender.sendMessage(destination, formatOperationalAlertMessage(message));
+  } else {
+    throw new TypeError("Telegram sender must implement sendAlert or sendMessage");
   }
-  if (sender.sendAlert) {
-    await sender.sendAlert(message, destination);
-    return;
-  }
-  if (sender.sendMessage) {
-    await sender.sendMessage(destination, formatOperationalAlertMessage(message));
-    return;
-  }
-  throw new TypeError("Telegram sender must implement sendAlert or sendMessage");
+  // Telegram clients commonly resolve with `{ ok: false }` for an API-level
+  // failure instead of rejecting. Treat that as a failed send so the outbox
+  // cannot advance delivery timestamps without confirmed sender success.
+  assertTokenFreeSenderSuccess(response);
 }
 
 async function recordFailure(
@@ -323,6 +352,9 @@ export async function processOperationalAlertOutbox(
   db: D1Database,
   options: ProcessOperationalAlertOutboxOptions,
 ): Promise<ProcessOperationalAlertOutboxResult> {
+  if (options.externalDeliveryEnabled === false) {
+    return { processed: 0, sent: 0, retried: 0, failed: 0, deferred: 0, leaseLost: 0 };
+  }
   if (!options.destination) throw new TypeError("destination is required");
   const now = options.now ?? new Date();
   const nowIso = now.toISOString();
@@ -367,7 +399,9 @@ export async function processOperationalAlertOutbox(
           WHERE id = ? AND status = 'SENT' AND lease_owner = ?
         `).bind(deliveredAt, claimed.id, owner),
       ]);
-      if (Number(completion[0]?.meta.changes ?? 0) !== 1 || Number(completion[2]?.meta.changes ?? 0) !== 1) {
+      if (Number(completion[0]?.meta.changes ?? 0) !== 1
+        || Number(completion[1]?.meta.changes ?? 0) !== 1
+        || Number(completion[2]?.meta.changes ?? 0) !== 1) {
         result.leaseLost += 1;
         continue;
       }

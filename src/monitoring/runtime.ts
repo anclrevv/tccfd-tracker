@@ -22,6 +22,8 @@ import {
 } from "./taoyuan-multipage-canary";
 import { persistTaoyuanCanary, pruneTaoyuanCanaryEvidence } from "./taoyuan-canary-store";
 import { evaluateSourceHealth, type SourceHealthResult } from "./source-health";
+import { runOperationalAlertRuntime } from "../ops-alerts/runtime";
+import { createOperationalTelegramSender } from "../ops-alerts/worker-sender";
 
 const TAOYUAN_SOURCE_ID = "taoyuan-fire";
 const TAOYUAN_RUN_LIMIT = 100;
@@ -55,6 +57,9 @@ export interface MonitoringExecution {
   recoveredAlertCount: number;
   taoyuanCanary: TaoyuanCanaryReport | null;
   errorType?: string;
+}
+export interface OperationalAlertBindings {
+  opsTelegramBotToken?: string;
 }
 function iso(now: Date): string {
   if (!Number.isFinite(now.getTime())) throw new Error("monitoring clock must be valid");
@@ -182,6 +187,58 @@ async function pruneRuns(db: D1Database, now: Date): Promise<void> {
     .bind(cutoff.toISOString()).run();
 }
 
+async function bootstrapOperationalDelivery(db: D1Database): Promise<boolean> {
+  const existing = await db.prepare("SELECT singleton FROM ops_alert_delivery_bootstrap WHERE singleton = 1")
+    .first<{ singleton: number }>();
+  if (existing) return false;
+  // The monitoring lease serializes normal Cron executions.  Insert only after
+  // the baseline enqueue succeeds, so a transient D1 error cannot silently
+  // suppress initial observations.
+  return true;
+}
+
+async function markOperationalDeliveryBootstrapped(db: D1Database, now: string): Promise<void> {
+  await db.prepare("INSERT OR IGNORE INTO ops_alert_delivery_bootstrap (singleton, initialized_at) VALUES (1, ?)")
+    .bind(now).run();
+}
+
+async function runOperationalDeliverySafely(
+  db: D1Database,
+  config: AppConfig,
+  alerts: readonly import("./alert-policy").OperationalAlert[],
+  now: string,
+  bindings: OperationalAlertBindings,
+): Promise<void> {
+  if (!config.opsTelegramEnabled) return;
+  const token = bindings.opsTelegramBotToken;
+  if (!token || !config.opsTelegramChannelId) {
+    console.error(JSON.stringify({ event: "ops_alert_delivery", outcome: "SKIPPED", reason: "missing_configuration" }));
+    return;
+  }
+  try {
+    const bootstrap = await bootstrapOperationalDelivery(db);
+    const result = await runOperationalAlertRuntime(db, alerts, {
+      enabled: true,
+      bootstrap,
+      sender: createOperationalTelegramSender(token),
+      destination: config.opsTelegramChannelId,
+    });
+    if (bootstrap) await markOperationalDeliveryBootstrapped(db, now);
+    console.log(JSON.stringify({
+      event: "ops_alert_delivery", outcome: "COMPLETED", bootstrap,
+      queued: result.enqueue.queued, sent: result.processing?.sent ?? 0,
+      retried: result.processing?.retried ?? 0, failed: result.processing?.failed ?? 0,
+    }));
+  } catch (error) {
+    // Operations delivery is downstream of monitoring, and must never turn a
+    // notification failure into a crawler or monitoring failure.
+    console.error(JSON.stringify({
+      event: "ops_alert_delivery", outcome: "FAILED",
+      error_type: error instanceof Error ? error.name : "UnknownError",
+    }));
+  }
+}
+
 /**
  * Execute one bounded monitoring evaluation. It has no official network I/O
  * and reads no case or case-event rows. Call the safe wrapper from Cron.
@@ -190,6 +247,7 @@ export async function runScheduledMonitoring(
   db: D1Database,
   config: AppConfig,
   now = new Date(),
+  bindings: OperationalAlertBindings = {},
 ): Promise<MonitoringExecution> {
   const startedAt = iso(now);
   const lease = await acquireCrawlerLease(
@@ -242,6 +300,7 @@ export async function runScheduledMonitoring(
       taoyuanCanary,
     });
     await persistOperationalAlerts(db, policy.alerts, { recordedAt: startedAt });
+    await runOperationalDeliverySafely(db, config, policy.alerts, startedAt, bindings);
     await Promise.all([
       pruneMonitoringAlertState(db, now),
       pruneRuns(db, now),
@@ -278,9 +337,10 @@ export async function runScheduledMonitoringSafely(
   db: D1Database,
   config: AppConfig,
   now = new Date(),
+  bindings: OperationalAlertBindings = {},
 ): Promise<MonitoringExecution> {
   try {
-    const result = await runScheduledMonitoring(db, config, now);
+    const result = await runScheduledMonitoring(db, config, now, bindings);
     console.log(JSON.stringify({
       event: "operational_monitoring", outcome: result.status,
       source_count: result.sourceCount, active_alert_count: result.activeAlertCount,

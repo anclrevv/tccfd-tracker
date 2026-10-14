@@ -130,7 +130,18 @@ export function prepareAlertDeliveryStateUpsert(
         ELSE ${OPERATIONAL_ALERT_STATE_TABLE}.first_seen_at
       END,
       last_observed_at = CASE WHEN excluded.last_observed_at > ${OPERATIONAL_ALERT_STATE_TABLE}.last_observed_at THEN excluded.last_observed_at ELSE ${OPERATIONAL_ALERT_STATE_TABLE}.last_observed_at END,
-      baseline_established = CASE WHEN excluded.baseline_established = 1 THEN 1 ELSE ${OPERATIONAL_ALERT_STATE_TABLE}.baseline_established END,
+      -- A bootstrap marker belongs to the current active episode.  Preserve it
+      -- across repeated active observations, but clear it on recovery (and on
+      -- the first active observation after recovery) so a reappearing alert is
+      -- eligible for delivery instead of being treated as the old baseline.
+      baseline_established = CASE
+        WHEN excluded.last_observed_at < ${OPERATIONAL_ALERT_STATE_TABLE}.last_observed_at
+          THEN ${OPERATIONAL_ALERT_STATE_TABLE}.baseline_established
+        WHEN excluded.state = 'RECOVERED' THEN 0
+        WHEN ${OPERATIONAL_ALERT_STATE_TABLE}.state = 'RECOVERED' THEN 0
+        WHEN excluded.baseline_established = 1 THEN 1
+        ELSE ${OPERATIONAL_ALERT_STATE_TABLE}.baseline_established
+      END,
       occurrence_count = CASE WHEN excluded.last_observed_at > ${OPERATIONAL_ALERT_STATE_TABLE}.last_observed_at THEN ${OPERATIONAL_ALERT_STATE_TABLE}.occurrence_count + 1 ELSE ${OPERATIONAL_ALERT_STATE_TABLE}.occurrence_count END,
       updated_at = CASE WHEN excluded.updated_at > ${OPERATIONAL_ALERT_STATE_TABLE}.updated_at THEN excluded.updated_at ELSE ${OPERATIONAL_ALERT_STATE_TABLE}.updated_at END
   `).bind(

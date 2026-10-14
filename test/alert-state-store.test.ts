@@ -57,6 +57,8 @@ describe("monitoring alert state store", () => {
     await applyD1Migrations(env.DB, [latest]);
     expect(await env.DB.prepare("SELECT id FROM cases WHERE id = 'case-keep'").first()).toEqual({ id: "case-keep" });
     expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM monitoring_alert_state").first()).toMatchObject({ count: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM identity_collision_telemetry").first()).toMatchObject({ count: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM ops_alert_delivery_outbox").first()).toMatchObject({ count: 0 });
   });
 
   it("is idempotent across retries with one event and one occurrence", async () => {

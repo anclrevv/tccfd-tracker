@@ -19,6 +19,8 @@ describe("D1 migrations", () => {
       "monitoring_alert_state", "monitoring_alert_events",
       "monitoring_taoyuan_canary_state", "monitoring_taoyuan_canary_evidence",
       "monitoring_runs",
+      "identity_collision_telemetry", "ops_alert_delivery_state",
+      "ops_alert_delivery_outbox", "ops_alert_delivery_bootstrap",
     ]));
     const outboxColumns = await env.DB.prepare("PRAGMA table_info(notification_outbox)")
       .all<{ name: string }>();
@@ -55,6 +57,9 @@ describe("D1 migrations", () => {
       "idx_monitoring_alert_state_status", "idx_monitoring_alert_state_source",
       "idx_monitoring_alert_events_key_time", "idx_monitoring_alert_events_recorded",
       "idx_monitoring_tao_canary_evidence_observed", "idx_monitoring_runs_finished",
+      "idx_identity_collision_telemetry_source_recorded",
+      "idx_ops_alert_delivery_state_status", "idx_ops_alert_delivery_outbox_due",
+      "idx_ops_alert_delivery_outbox_lease",
     ]));
   });
 
