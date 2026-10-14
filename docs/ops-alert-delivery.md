@@ -2,6 +2,31 @@
 
 `src/ops-alerts/delivery.ts` is a delivery boundary for records produced by the existing monitoring policy. It shapes a small allow-listed payload, creates deterministic idempotency keys, applies active-alert cooldowns, and returns a mocked outbox plan. Existing active conditions are used as a bootstrap baseline and do not generate a first notification. Recovery transitions are eligible for one delivery; later active observations are subject to cooldown. Retry scheduling uses capped exponential backoff.
 
+## Telegram outbox adapter
+
+`src/ops-alerts/store.ts` and `src/ops-alerts/outbox.ts` are the real delivery
+adapter. They accept an injected `D1Database` and a token-free
+`TelegramAlertSender`; they do not read configuration, log payloads, or open a
+network connection themselves. The runtime owns the additive D1 tables named by
+`OPERATIONAL_ALERT_STATE_TABLE` (`ops_alert_delivery_state`) and
+`OPERATIONAL_ALERT_OUTBOX_TABLE` (`ops_alert_delivery_outbox`). The table
+columns are represented by the exported row interfaces so a migration can be
+reviewed independently from this adapter.
+
+`enqueueOperationalAlerts` writes the observation and eligible `PENDING` work
+in one D1 batch per input set. Existing active conditions establish a bootstrap
+baseline by default; suppressed/deduplicated records, repeated recoveries,
+active cooldowns, and already-pending work do not create another row. The
+outbox idempotency key is deterministic and the payload is allow-listed.
+
+`processOperationalAlertOutbox` claims rows with a lease, increments attempts,
+and applies capped exponential retry/backoff. A sender that resolves is the
+only confirmation of delivery: the outbox is marked `SENT` and the state
+row's `last_delivered_at` is updated in the completion batch. Sender failures
+leave that timestamp unchanged and become `PENDING` or `FAILED` according to
+the attempt limit. Error text is bounded and bot-token-shaped substrings are
+redacted; no secret is accepted by this module.
+
 The module never performs network I/O and always reports `externalDeliveryEnabled: false`. A future adapter must preserve the idempotency key, keep tokens out of payloads, and make delivery opt-in.
 
 ## Independent Pi watchdog

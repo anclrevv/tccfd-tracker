@@ -155,6 +155,33 @@ function pairCount(size: number): number {
   return size < 2 ? 0 : (size * (size - 1)) / 2;
 }
 
+/**
+ * Content equality is intentionally not enough to call two rows an exact
+ * duplicate.  Redacted fixtures and lossy source fields can produce the same
+ * content fingerprint for distinct rows (the Taipei C4 control is one such
+ * case).  An exact pair therefore needs an independent identity fingerprint
+ * on both rows, and those fingerprints must agree.
+ */
+function countExactDuplicatePairs(candidates: readonly CandidateRecord[]): number {
+  const byContent = new Map<string, CandidateRecord[]>();
+  for (const candidate of candidates) {
+    const bucket = byContent.get(candidate.contentFingerprint) ?? [];
+    bucket.push(candidate);
+    byContent.set(candidate.contentFingerprint, bucket);
+  }
+
+  let pairs = 0;
+  for (const bucket of byContent.values()) {
+    const byIdentity = new Map<string, number>();
+    for (const candidate of bucket) {
+      if (candidate.identityFingerprint === null) continue;
+      byIdentity.set(candidate.identityFingerprint, (byIdentity.get(candidate.identityFingerprint) ?? 0) + 1);
+    }
+    for (const count of byIdentity.values()) pairs += pairCount(count);
+  }
+  return pairs;
+}
+
 function emptySummary(): IdentityCollisionTelemetrySummary {
   return {
     candidatesSeen: 0, candidatesAnalyzed: 0, inputRejected: 0, inputTruncated: false,
@@ -271,7 +298,10 @@ function analyze(
       contentCounts.set(candidate.contentFingerprint, (contentCounts.get(candidate.contentFingerprint) ?? 0) + 1);
       if (candidate.identityFingerprint !== null) identityValues.add(candidate.identityFingerprint);
     }
-    const exactDuplicatePairs = [...contentCounts.values()].reduce((sum, count) => sum + pairCount(count), 0);
+    // A matching content fingerprint is only one (possibly redacted) signal.
+    // Do not promote it to EXACT_DUPLICATE without independent identity
+    // evidence; the remaining pair count stays conservative ambiguity.
+    const exactDuplicatePairs = countExactDuplicatePairs(group.candidates);
     const duplicateCount = pairCount(group.candidates.length);
     const sameKeyDifferentContentPairs = duplicateCount - exactDuplicatePairs;
     const pageOverlap = pageOverlapPairs(group.candidates);

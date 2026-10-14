@@ -4,6 +4,10 @@ import {
   analyzeIdentityCollisionTelemetry,
   type SanitizedCandidateSummary,
 } from "../src/telemetry/identity-collision";
+import {
+  buildIdentityTelemetryPersistenceRecord,
+  persistIdentityCollisionTelemetry,
+} from "../src/telemetry/identity-persistence";
 
 const candidate = (overrides: Partial<SanitizedCandidateSummary> = {}): SanitizedCandidateSummary => ({
   sourceId: "test-fire", snapshotId: "snapshot-1", candidateId: "row-a", sourceKey: "key-a",
@@ -11,21 +15,34 @@ const candidate = (overrides: Partial<SanitizedCandidateSummary> = {}): Sanitize
 });
 
 describe("identity collision telemetry", () => {
-  it("preserves the sanitized Taipei C4 collision as an exact duplicate control", () => {
+  it("keeps the sanitized Taipei C4 collision ambiguous despite a redacted content match", () => {
     const fixture = JSON.parse(taipeiCollisionRaw) as { rows: Array<{ evidenceRow: string; candidate: string }> };
     const report = analyzeIdentityCollisionTelemetry({ sourceId: "taipei-fire", snapshotId: "snapshot-1", candidates:
       fixture.rows.map((row) => candidate({ sourceId: "taipei-fire", candidateId: row.evidenceRow,
-        sourceKey: row.candidate, contentFingerprint: "redacted-content" })) });
+        sourceKey: row.candidate, contentFingerprint: "redacted-content", identityFingerprint: row.evidenceRow })) });
 
     expect(report.status).toBe("OK");
     expect(report.summary.duplicateSourceKeyGroups).toBe(1);
+    expect(report.summary.exactDuplicatePairs).toBe(0);
+    expect(report.summary.sameKeyDifferentContentPairs).toBe(1);
+    expect(report.summary.potentialFalseMergeGroups).toBe(1);
+    expect(report.findings.map((finding) => finding.kind)).not.toContain("EXACT_DUPLICATE");
+    expect(report.findings.map((finding) => finding.kind)).toContain("POTENTIAL_FALSE_MERGE");
+  });
+
+  it("requires matching independent identity evidence for an exact duplicate", () => {
+    const report = analyzeIdentityCollisionTelemetry({ sourceId: "test-fire", snapshotId: "snapshot-1", candidates: [
+      candidate({ identityFingerprint: "immutable-a" }),
+      candidate({ candidateId: "row-b", identityFingerprint: "immutable-a" }),
+    ] });
+
     expect(report.summary.exactDuplicatePairs).toBe(1);
     expect(report.summary.sameKeyDifferentContentPairs).toBe(0);
     expect(report.findings.map((finding) => finding.kind)).toContain("EXACT_DUPLICATE");
   });
 
   it("separates same-key different-content from an exact duplicate", () => {
-    const report = analyzeIdentityCollisionTelemetry({ candidates: [
+    const report = analyzeIdentityCollisionTelemetry({ sourceId: "test-fire", snapshotId: "snapshot-1", candidates: [
       candidate(), candidate({ candidateId: "row-b", contentFingerprint: "content-b" }),
     ] });
 
@@ -76,5 +93,37 @@ describe("identity collision telemetry", () => {
     expect(failed.safe).toBe(false);
     expect(failed.status).toBe("FAILED");
     expect(failed.errors).toContain("ANALYSIS_FAILURE");
+  });
+
+  it("projects only bounded aggregates through an injected persistence sink", async () => {
+    const report = analyzeIdentityCollisionTelemetry({ sourceId: "test-fire", snapshotId: "snapshot-1", candidates: [
+      candidate({ identityFingerprint: "immutable-a" }),
+      candidate({ candidateId: "row-b", identityFingerprint: "immutable-a" }),
+    ] });
+    const writes: unknown[] = [];
+    const result = await persistIdentityCollisionTelemetry(report, { write: (record) => { writes.push(record); } }, {
+      now: () => new Date("2026-10-14T00:00:00.000Z"),
+    });
+
+    expect(result).toMatchObject({ status: "PERSISTED", persisted: true, safe: true });
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ sourceId: "test-fire", snapshotId: "snapshot-1", exactDuplicatePairs: 1 });
+    expect(writes[0]).not.toHaveProperty("groups");
+    expect(writes[0]).not.toHaveProperty("findings");
+  });
+
+  it("does not persist an unscoped report or leak sink failures", async () => {
+    const unscoped = analyzeIdentityCollisionTelemetry({ candidates: [candidate()] });
+    const skipped = await persistIdentityCollisionTelemetry(unscoped, { write: () => { throw new Error("ignored"); } });
+    expect(skipped.status).toBe("SKIPPED");
+    expect(skipped.error).toBe("MISSING_SCOPE");
+
+    const scoped = analyzeIdentityCollisionTelemetry({ sourceId: "test-fire", snapshotId: "snapshot-1", candidates: [candidate()] });
+    const failed = await persistIdentityCollisionTelemetry(scoped, { write: () => { throw new Error("raw sink detail"); } });
+    expect(failed).toMatchObject({ status: "FAILED", safe: false, error: "PERSISTENCE_FAILURE" });
+    expect(JSON.stringify(failed)).not.toContain("raw sink detail");
+
+    const record = buildIdentityTelemetryPersistenceRecord(scoped, { now: () => new Date("2026-10-14T00:00:00.000Z") });
+    expect(record?.errorCodes).toEqual([]);
   });
 });

@@ -11,15 +11,34 @@ test("classifies protected endpoint failures without exposing error text", () =>
   assert.equal(classifyHeartbeatError(new Error("boom")), WATCHDOG_STATUS.WATCHDOG_ERROR);
 });
 
-test("persists stale state, retries with backoff, and recovers", async () => {
+test("does not notify on the first failure, then persists a qualified outage and recovers", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "twfet-watchdog-"));
   const statePath = path.join(dir, "state.json");
   const stale = await runWatchdog({ statePath, now: "2026-10-14T00:00:00Z", heartbeat: { read: async () => ({ healthy: false, stale: true }) } });
   assert.equal(stale.status, WATCHDOG_STATUS.MONITORING_STALE);
-  assert.equal(stale.notify, true);
+  assert.equal(stale.notify, false);
+  assert.equal(stale.state.failureQualified, false);
+  const outage = await runWatchdog({ statePath, now: "2026-10-14T00:01:00Z", heartbeat: { read: async () => ({ healthy: false, stale: true }) } });
+  assert.equal(outage.notify, true);
+  assert.equal(outage.state.failureQualified, true);
   const recovery = await runWatchdog({ statePath, now: "2026-10-14T00:20:00Z", heartbeat: { read: async () => ({ healthy: true }) } });
   assert.equal(recovery.recovered, true);
   assert.equal(recovery.notify, true);
   assert.equal(recovery.readOnly, true);
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test("persists a pending recovery until the notification cooldown expires", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "twfet-watchdog-recovery-"));
+  const statePath = path.join(dir, "state.json");
+  await runWatchdog({ statePath, now: "2026-10-14T00:00:00Z", heartbeat: { read: async () => ({ healthy: false }) } });
+  await runWatchdog({ statePath, now: "2026-10-14T00:01:00Z", heartbeat: { read: async () => ({ healthy: false }) } });
+  const pending = await runWatchdog({ statePath, now: "2026-10-14T00:02:00Z", cooldownMs: 15 * 60_000, heartbeat: { read: async () => ({ healthy: true }) } });
+  assert.equal(pending.recovered, true);
+  assert.equal(pending.notify, false);
+  assert.equal(pending.state.recoveryPending, true);
+  const delivered = await runWatchdog({ statePath, now: "2026-10-14T00:17:00Z", cooldownMs: 15 * 60_000, heartbeat: { read: async () => ({ healthy: true }) } });
+  assert.equal(delivered.notify, true);
+  assert.equal(delivered.state.recoveryPending, false);
   await fs.rm(dir, { recursive: true, force: true });
 });

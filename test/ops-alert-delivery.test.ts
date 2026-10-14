@@ -20,9 +20,10 @@ describe("operational alert delivery boundary", () => {
     const recovery = { ...active, state: "RECOVERED" as const, severity: "RECOVERED", observedAt: "2026-10-14T00:20:00Z" };
     const recovered = planAlertDelivery([recovery], baseline, { now: "2026-10-14T00:20:00Z" });
     expect(recovered.outbox[0]?.state).toBe("RECOVERED");
+    expect(Object.values(recovered.state.entries ?? {})[0]?.lastDeliveredAt).toBeNull();
     const next = planAlertDelivery([{ ...active, observedAt: "2026-10-14T00:21:00Z" }], recovered.state, { now: "2026-10-14T00:21:00Z" });
-    expect(next.outbox).toHaveLength(0);
-    expect(next.cooldownCount).toBe(1);
+    expect(next.outbox).toHaveLength(1);
+    expect(next.cooldownCount).toBe(0);
   });
   it("uses capped exponential retry scheduling", () => {
     const plan = planAlertDelivery([{ ...active, observedAt: "2026-10-14T01:00:00Z" }], { entries: {} },

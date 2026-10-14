@@ -148,7 +148,9 @@ export function planAlertDelivery(
       kind: alert.kind, state: alert.state, severity: alert.severity, summary: alert.summary,
       sourceId: alert.sourceId ?? null, observedAt: iso(alert.observedAt), payload: shapeAlertPayload(alert),
       attempts: attempt, nextAttemptAt: new Date(nowMs + delay).toISOString() });
-    entry.lastDeliveredAt = now;
+    // Enqueueing is not delivery.  A sender must update lastDeliveredAt only
+    // after Telegram has confirmed the request.  Keeping this value unchanged
+    // also means a failed send cannot accidentally start a cooldown window.
   }
   return { outbox, state: { entries: Object.fromEntries(state) }, externalDeliveryEnabled: false,
     suppressedCount, bootstrappedCount, cooldownCount };
