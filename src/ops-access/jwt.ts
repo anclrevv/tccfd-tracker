@@ -39,6 +39,25 @@ export interface VerifyAccessJwtOptions {
   crypto?: Crypto;
 }
 
+export interface AccessJwksCacheOptions {
+  /** Cloudflare Access team issuer, for example https://team.cloudflareaccess.com. */
+  issuer: string;
+  /** Override the standard Access certificate URL only for a reviewed test/proxy. */
+  jwksUrl?: string;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  ttlSeconds?: number;
+  timeoutMs?: number;
+  maxResponseBytes?: number;
+}
+
+export interface AccessJwksCache {
+  get(): Promise<AccessJsonWebKeySet>;
+  refresh(): Promise<AccessJsonWebKeySet>;
+  clear(): void;
+  readonly url: string;
+}
+
 export class AccessJwtVerificationError extends Error {
   readonly code: "MALFORMED" | "UNSUPPORTED_ALGORITHM" | "KEY_NOT_FOUND" | "INVALID_SIGNATURE" | "INVALID_CLAIMS";
 
@@ -70,6 +89,129 @@ function decodeJson<T>(value: string): T {
   } catch {
     fail("MALFORMED");
   }
+}
+
+function normalizedHttpsUrl(value: string, label: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new TypeError(`${label} must be an absolute HTTPS URL`);
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new TypeError(`${label} must be an absolute HTTPS URL without credentials or query parameters`);
+  }
+  return parsed.toString().replace(/\/$/u, "");
+}
+
+function accessJwksUrl(issuer: string): string {
+  return `${normalizedHttpsUrl(issuer, "issuer")}/cdn-cgi/access/certs`;
+}
+
+async function responseBodyLimit(response: Response, maxBytes: number): Promise<string> {
+  const contentLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new AccessJwtVerificationError("MALFORMED", "JWKS response is too large");
+  }
+  if (!response.body) throw new AccessJwtVerificationError("MALFORMED", "JWKS response has no body");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      total += next.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new AccessJwtVerificationError("MALFORMED", "JWKS response is too large");
+      }
+      chunks.push(next.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function parseJwksPayload(value: unknown): AccessJsonWebKeySet {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !Array.isArray((value as { keys?: unknown }).keys)) {
+    throw new AccessJwtVerificationError("MALFORMED", "JWKS response is invalid");
+  }
+  const keys = (value as { keys: unknown[] }).keys.filter((key): key is AccessJsonWebKey => {
+    if (!key || typeof key !== "object" || Array.isArray(key)) return false;
+    const candidate = key as Partial<AccessJsonWebKey>;
+    return candidate.kty === "RSA" && typeof candidate.n === "string" && typeof candidate.e === "string";
+  });
+  if (!keys.length) throw new AccessJwtVerificationError("KEY_NOT_FOUND", "JWKS contains no RSA keys");
+  return { keys };
+}
+
+/** Fetch and cache Cloudflare Access RSA public keys with bounded response size. */
+export function createCloudflareAccessJwksCache(options: AccessJwksCacheOptions): AccessJwksCache {
+  if (!options || typeof options.issuer !== "string" || !options.issuer) throw new TypeError("issuer is required");
+  const url = options.jwksUrl ? normalizedHttpsUrl(options.jwksUrl, "jwksUrl") : accessJwksUrl(options.issuer);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchImpl !== "function") throw new TypeError("fetch implementation is required");
+  const ttlSeconds = options.ttlSeconds ?? 300;
+  const timeoutMs = options.timeoutMs ?? 5000;
+  const maxResponseBytes = options.maxResponseBytes ?? 128 * 1024;
+  if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) throw new RangeError("ttlSeconds must be positive");
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new RangeError("timeoutMs must be positive");
+  if (!Number.isInteger(maxResponseBytes) || maxResponseBytes < 1024) throw new RangeError("maxResponseBytes is too small");
+  const now = options.now ?? (() => Date.now());
+  let cached: { expiresAt: number; value: AccessJsonWebKeySet } | null = null;
+  let inflight: Promise<AccessJsonWebKeySet> | null = null;
+
+  const load = async (): Promise<AccessJsonWebKeySet> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchImpl(url, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new AccessJwtVerificationError("KEY_NOT_FOUND", "JWKS request failed");
+      let payload: unknown;
+      try {
+        payload = JSON.parse(await responseBodyLimit(response, maxResponseBytes)) as unknown;
+      } catch (error) {
+        if (error instanceof AccessJwtVerificationError) throw error;
+        throw new AccessJwtVerificationError("MALFORMED", "JWKS response is invalid");
+      }
+      const value = parseJwksPayload(payload);
+      cached = { expiresAt: now() + ttlSeconds * 1000, value };
+      return value;
+    } catch (error) {
+      if (error instanceof AccessJwtVerificationError) throw error;
+      throw new AccessJwtVerificationError("KEY_NOT_FOUND", "JWKS request failed");
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  const fetchFresh = (): Promise<AccessJsonWebKeySet> => {
+    if (!inflight) {
+      inflight = load().finally(() => { inflight = null; });
+    }
+    return inflight;
+  };
+  return {
+    url,
+    get: async () => {
+      if (cached && cached.expiresAt > now()) return cached.value;
+      return fetchFresh();
+    },
+    refresh: fetchFresh,
+    clear: () => { cached = null; },
+  };
 }
 
 function splitToken(token: string): { encodedHeader: string; encodedPayload: string; encodedSignature: string; signingInput: Uint8Array; header: { alg?: string; kid?: string; typ?: string }; claims: CloudflareAccessClaims } {
@@ -141,3 +283,49 @@ export const verifyAccessJwt = verifyCloudflareAccessJwt;
 export function createCloudflareAccessJwtVerifier(options: VerifyAccessJwtOptions): (token: string) => Promise<CloudflareAccessClaims> {
   return (token) => verifyCloudflareAccessJwt(token, options);
 }
+
+export interface CloudflareAccessVerifierOptions extends Omit<AccessJwksCacheOptions, "issuer" | "now"> {
+  issuer: string;
+  audience: string | readonly string[];
+  crypto?: Crypto;
+  clockSkewSeconds?: number;
+  now?: number | (() => number);
+}
+
+/**
+ * Build a verifier that refreshes once when a key rotates. It never serves a
+ * stale key after a failed signature and fails closed when Access is absent.
+ */
+export function createCloudflareAccessJwtVerifierFromIssuer(
+  options: CloudflareAccessVerifierOptions,
+): (token: string) => Promise<CloudflareAccessClaims> {
+  const cacheOptions: AccessJwksCacheOptions = { issuer: options.issuer };
+  if (options.jwksUrl !== undefined) cacheOptions.jwksUrl = options.jwksUrl;
+  if (options.fetchImpl !== undefined) cacheOptions.fetchImpl = options.fetchImpl;
+  if (typeof options.now === "function") cacheOptions.now = options.now;
+  if (options.ttlSeconds !== undefined) cacheOptions.ttlSeconds = options.ttlSeconds;
+  if (options.timeoutMs !== undefined) cacheOptions.timeoutMs = options.timeoutMs;
+  if (options.maxResponseBytes !== undefined) cacheOptions.maxResponseBytes = options.maxResponseBytes;
+  const cache = createCloudflareAccessJwksCache(cacheOptions);
+  const base: VerifyAccessJwtOptions = {
+    issuer: options.issuer,
+    audience: options.audience,
+    jwks: () => cache.get(),
+  };
+  if (options.crypto !== undefined) base.crypto = options.crypto;
+  if (options.clockSkewSeconds !== undefined) base.clockSkewSeconds = options.clockSkewSeconds;
+  if (options.now !== undefined) base.now = options.now;
+  return async (token: string) => {
+    try {
+      return await verifyCloudflareAccessJwt(token, base);
+    } catch (error) {
+      if (!(error instanceof AccessJwtVerificationError)
+        || (error.code !== "KEY_NOT_FOUND" && error.code !== "INVALID_SIGNATURE")) throw error;
+      await cache.refresh();
+      return verifyCloudflareAccessJwt(token, { ...base, jwks: () => cache.get() });
+    }
+  };
+}
+
+export const createAccessJwksCache = createCloudflareAccessJwksCache;
+export const createAccessJwtVerifierFromIssuer = createCloudflareAccessJwtVerifierFromIssuer;

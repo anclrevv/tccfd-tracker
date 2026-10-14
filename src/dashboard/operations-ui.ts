@@ -16,6 +16,9 @@ export type OperationsMetric = {
 export type OperationsMonitoringOptions = {
   title?: string;
   metrics?: readonly OperationsMetric[];
+  /** Optional route marker for a caller that already performed Access auth. */
+  apiPath?: string;
+  authorizationState?: "required" | "authorized" | "disabled";
 };
 
 const DEFAULT_METRICS: readonly OperationsMetric[] = [
@@ -48,6 +51,13 @@ function metricCard(metric: OperationsMetric): string {
 export function renderOperationsMonitoringPage(options: OperationsMonitoringOptions = {}): string {
   const title = escapeHtml(options.title ?? "Operations Monitoring");
   const metrics = options.metrics?.length ? options.metrics : DEFAULT_METRICS;
+  const authState = options.authorizationState ?? "required";
+  const authLabel = authState === "authorized" ? "已驗證" : authState === "disabled" ? "未啟用" : "需要授權";
+  const readinessLabel = authState === "required" ? "等待驗證" : authLabel;
+  const authDetail = authState === "authorized"
+    ? "由受保護路由確認"
+    : authState === "disabled" ? "功能保持關閉" : "請先完成操作人員身分驗證";
+  const apiMarker = options.apiPath ? ` data-ops-api-path="${escapeHtml(options.apiPath)}"` : "";
   return `<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -66,15 +76,15 @@ export function renderOperationsMonitoringPage(options: OperationsMonitoringOpti
     </a>
     <span class="ops-header-label">OPERATIONS</span>
   </header>
-  <main id="opsMain" class="ops-main">
+  <main id="opsMain" class="ops-main" data-ops-auth-state="${authState}"${apiMarker}>
     <section class="ops-hero" aria-labelledby="opsTitle">
       <p class="section-kicker">TWFET · OPERATIONS MONITORING</p>
       <h1 id="opsTitle">${title}</h1>
       <p class="ops-lede">供授權操作人員查看服務運作摘要的介面骨架。此頁不包含案件內容、來源原文或任何敏感資料。</p>
     </section>
     <aside class="ops-auth-notice" role="note" aria-label="授權要求">
-      <strong>需要授權</strong>
-      <span>請先完成操作人員身分驗證；資料與操作控制將由受保護的路由提供。</span>
+      <strong>${authLabel}</strong>
+      <span>${authDetail}；資料與操作控制將由受保護的路由提供。</span>
     </aside>
     <section class="ops-metric-grid" aria-label="操作摘要">
       ${metrics.map(metricCard).join("")}
@@ -82,7 +92,7 @@ export function renderOperationsMonitoringPage(options: OperationsMonitoringOpti
     <section class="ops-panel" aria-labelledby="opsReadinessTitle">
       <div class="ops-panel-heading"><div><p class="section-kicker">READINESS</p><h2 id="opsReadinessTitle">監看準備狀態</h2></div><span class="ops-status-pill">未連接</span></div>
       <div class="ops-readiness-list">
-        <div><span>授權狀態</span><strong>等待驗證</strong></div>
+        <div><span>授權狀態</span><strong>${readinessLabel}</strong></div>
         <div><span>資料連線</span><strong>由受保護路由提供</strong></div>
         <div><span>公開顯示</span><strong>不顯示敏感內容</strong></div>
       </div>

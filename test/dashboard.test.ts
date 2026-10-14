@@ -68,6 +68,12 @@ describe("Dashboard", () => {
     expect(html).not.toContain("/__scenario");
   });
 
+  it("keeps operations monitoring closed without configured Cloudflare Access", async () => {
+    const response = await request("/ops/monitoring");
+    expect(response.status).toBe(404);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+
   it("serves a responsive map-first live workspace with safe incremental JavaScript", async () => {
     const [cssResponse, jsResponse] = await Promise.all([request("/dashboard.css"), request("/dashboard.js")]);
     const [css, js] = await Promise.all([cssResponse.text(), jsResponse.text()]);

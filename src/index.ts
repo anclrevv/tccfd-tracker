@@ -4,6 +4,7 @@ import { getConfig } from "./config";
 import { SourceFetchError } from "./crawler/fetch";
 import { runCrawler } from "./crawler/run";
 import { routeDashboard } from "./dashboard/page";
+import { routeOperationsMonitoring } from "./ops-access/router";
 import { processBackgroundGeocoding } from "./geocoding/background";
 import { processNotificationOutbox } from "./telegram/outbox";
 import { runScheduledMonitoringSafely } from "./monitoring/runtime";
@@ -126,6 +127,10 @@ export default {
       if (String(env.ENVIRONMENT) === "collector-staging") {
         return Response.json({ error: "NOT_FOUND" }, { status: 404, headers: { "Cache-Control": "no-store" } });
       }
+      const operations = await routeOperationsMonitoring(request, env.DB, env as Env & {
+        OPS_ACCESS_ENABLED?: string; OPS_ACCESS_ISSUER?: string; OPS_ACCESS_AUDIENCE?: string;
+      });
+      if (operations) return operations;
       const dashboard = routeDashboard(request);
       if (dashboard) return dashboard;
       return await routeApi(request, env.DB, getConfig(env));

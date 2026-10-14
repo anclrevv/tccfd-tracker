@@ -98,6 +98,37 @@ export function createHttpHeartbeatAdapter({ url, fetchImpl = globalThis.fetch, 
   };
 }
 
+/**
+ * Build a protected adapter using the Cloudflare Access assertion header.
+ * `jwtProvider` is called for every probe so a caller can rotate short-lived
+ * assertions; this module never reads or logs a token and never sends a cookie.
+ */
+export function createCloudflareAccessHeartbeatAdapter({ url, jwtProvider, fetchImpl = globalThis.fetch,
+  headers = {}, timeoutMs = 10_000 } = {}) {
+  if (typeof jwtProvider !== "function") throw new TypeError("jwtProvider is required");
+  const base = createHttpHeartbeatAdapter({ url, fetchImpl, headers, timeoutMs });
+  return {
+    async read() {
+      let token;
+      try {
+        token = await jwtProvider();
+      } catch {
+        const error = new Error("Access token unavailable");
+        error.code = "AUTH_FAILED";
+        throw error;
+      }
+      if (typeof token !== "string" || !token) {
+        const error = new Error("Access token unavailable");
+        error.code = "AUTH_FAILED";
+        throw error;
+      }
+      const protectedHeaders = { ...headers, "CF-Access-JWT-Assertion": token };
+      const protectedAdapter = createHttpHeartbeatAdapter({ url, fetchImpl, headers: protectedHeaders, timeoutMs });
+      return protectedAdapter.read();
+    },
+  };
+}
+
 function notificationAllowed(previous, nowMs, cooldownMs) {
   if (!previous.lastNotificationAt) return true;
   const last = Date.parse(previous.lastNotificationAt);
@@ -168,8 +199,10 @@ export async function runWatchdog({ heartbeat, statePath, now = new Date(), cool
 export const evaluateHeartbeat = runWatchdog;
 
 /** One-shot standalone runner used by a Pi timer or a focused node test. */
-export async function runWatchdogOnce({ url, statePath, headers = {}, fetchImpl, ...options } = {}) {
-  const heartbeat = createHttpHeartbeatAdapter({ url, headers, fetchImpl, timeoutMs: options.timeoutMs });
+export async function runWatchdogOnce({ url, statePath, headers = {}, fetchImpl, jwtProvider, ...options } = {}) {
+  const heartbeat = typeof jwtProvider === "function"
+    ? createCloudflareAccessHeartbeatAdapter({ url, headers, fetchImpl, jwtProvider, timeoutMs: options.timeoutMs })
+    : createHttpHeartbeatAdapter({ url, headers, fetchImpl, timeoutMs: options.timeoutMs });
   return runWatchdog({ ...options, heartbeat, statePath });
 }
 
@@ -177,12 +210,13 @@ export const runStandaloneWatchdog = runWatchdogOnce;
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const url = process.env.TWFET_HEARTBEAT_URL;
-  if (!url) {
-    console.error("Set TWFET_HEARTBEAT_URL and invoke this read-only runner from a dedicated timer.");
+  const accessToken = process.env.TWFET_ACCESS_JWT;
+  if (!url || !accessToken) {
+    console.error("Set TWFET_HEARTBEAT_URL and a short-lived TWFET_ACCESS_JWT before invoking this protected read-only runner.");
     process.exitCode = 2;
   } else {
     const statePath = process.env.TWFET_WATCHDOG_STATE ?? path.join(process.cwd(), "twfet-watchdog-state.json");
-    runWatchdogOnce({ url, statePath }).then((result) => {
+    runWatchdogOnce({ url, statePath, jwtProvider: () => accessToken }).then((result) => {
       process.stdout.write(`${JSON.stringify({ status: result.status, notify: result.notify, healthy: result.healthy })}\n`);
       process.exitCode = result.healthy ? 0 : 1;
     }).catch(() => { process.exitCode = 1; });

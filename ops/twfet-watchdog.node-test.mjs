@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { classifyHeartbeatError, runWatchdog, WATCHDOG_STATUS } from "./twfet-watchdog.mjs";
+import { classifyHeartbeatError, createCloudflareAccessHeartbeatAdapter, runWatchdog, WATCHDOG_STATUS } from "./twfet-watchdog.mjs";
 
 test("classifies protected endpoint failures without exposing error text", () => {
   assert.equal(classifyHeartbeatError({ status: 401 }), WATCHDOG_STATUS.AUTH_FAILED);
@@ -41,4 +41,30 @@ test("persists a pending recovery until the notification cooldown expires", asyn
   assert.equal(delivered.notify, true);
   assert.equal(delivered.state.recoveryPending, false);
   await fs.rm(dir, { recursive: true, force: true });
+});
+
+test("uses a fresh Cloudflare Access assertion and never a cookie", async () => {
+  let seen;
+  let tokenCalls = 0;
+  const adapter = createCloudflareAccessHeartbeatAdapter({
+    url: "https://ops.example.test/heartbeat",
+    jwtProvider: async () => { tokenCalls += 1; return "short-lived-token"; },
+    fetchImpl: async (_url, init) => {
+      seen = init;
+      return new Response(JSON.stringify({ healthy: true }), { status: 200 });
+    },
+  });
+  await assert.doesNotReject(() => adapter.read());
+  assert.equal(tokenCalls, 1);
+  assert.equal(seen.headers["CF-Access-JWT-Assertion"], "short-lived-token");
+  assert.equal(seen.headers.cookie, undefined);
+});
+
+test("classifies a missing Access assertion as authentication failure", async () => {
+  const adapter = createCloudflareAccessHeartbeatAdapter({
+    url: "https://ops.example.test/heartbeat",
+    jwtProvider: async () => "",
+    fetchImpl: async () => new Response(JSON.stringify({ healthy: true }), { status: 200 }),
+  });
+  await assert.rejects(() => adapter.read(), (error) => error.code === "AUTH_FAILED");
 });
