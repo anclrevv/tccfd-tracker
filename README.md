@@ -1,6 +1,6 @@
-# TCFD Tracker
+# TWFET / Taiwan Fire & EMS Tracker / 全台消防救護即時資訊觀測站
 
-TCFD Tracker 正在擴充為「全台消防救護公開即時資訊聚合系統」：以可驗證、來源隔離的 adapters 彙整各縣市目前公開可取得的逐案資訊，保存完整觀察歷史，並提供 Dashboard 與 REST API。Repository 已具 nationwide architecture，但 deployment Stage A 仍只排程既有 `taichung-fire`，不宣稱完整涵蓋全台所有 119 案件。Telegram outbox 已完成但目前停用。
+TWFET（Taiwan Fire & EMS Tracker／全台消防救護即時資訊觀測站）正在擴充為「全台消防救護公開即時資訊聚合系統」：以可驗證、來源隔離的 adapters 彙整各縣市目前公開可取得的逐案資訊，保存完整觀察歷史，並提供 Dashboard 與 REST API。Repository 已具 nationwide architecture，但 deployment Stage A 仍只排程既有 `taichung-fire`，不宣稱完整涵蓋全台所有 119 案件。Telegram outbox 已完成但目前停用。
 
 資料來源矩陣：[`docs/sources/README.md`](docs/sources/README.md)。臺中 regression baseline：[臺中市政府消防局「即時災情」](https://www.fire.taichung.gov.tw/caselist/index.asp?Parser=99,8,226)。
 

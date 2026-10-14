@@ -3,18 +3,24 @@ const HISTORY_ASSET_VERSION = "5";
 const ANALYTICS_ASSET_VERSION = "3";
 const SYSTEM_HEALTH_ASSET_VERSION = "2";
 
+export const BRAND_SHORT = "TWFET";
+export const BRAND_NAME = "Taiwan Fire &amp; EMS Tracker";
+export const BRAND_ZH = "全台消防救護即時資訊觀測站";
+const BRAND_PLAIN = "Taiwan Fire & EMS Tracker";
+const BRAND_META = `${BRAND_SHORT}｜${BRAND_PLAIN}｜${BRAND_ZH}`;
+
 const HEAD = `<meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#0b3b46">
-  <meta name="description" content="彙整各縣市目前公開可取得的消防與救護即時案件資訊">
+  <meta name="description" content="${BRAND_META}：彙整各縣市目前公開可取得的消防與救護即時案件資訊">
   <link rel="stylesheet" href="/dashboard.css?v=${DASHBOARD_ASSET_VERSION}">`;
 
 function header(showLiveStatus: boolean): string {
   return `<header class="site-header">
-    <a class="brand-wrap" href="/" aria-label="TCFD Tracker 首頁">
+    <a class="brand-wrap" href="/" aria-label="${BRAND_META} 首頁">
       <span class="brand-mark" aria-hidden="true">十</span>
-      <span><span class="eyebrow">TAIWAN FIRE &amp; EMS OBSERVATORY</span><strong>Taiwan Fire &amp; EMS Tracker</strong></span>
+      <span><span class="eyebrow">${BRAND_SHORT}</span><strong>${BRAND_NAME}</strong><small class="brand-subtitle">${BRAND_ZH}</small></span>
     </a>
     <nav class="site-nav" aria-label="主要導覽">
       <a href="/">即時總覽</a><a href="/analytics">進階分析</a><a href="/history">歷史統計</a><a href="/system-health">系統狀態</a>
@@ -35,7 +41,7 @@ export const DASHBOARD_HTML = `<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
   ${HEAD}
-  <title>Taiwan Fire &amp; EMS Tracker｜全台消防救護公開即時資訊</title>
+  <title>${BRAND_SHORT}｜${BRAND_NAME}｜${BRAND_ZH}</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
   <script src="/dashboard.js?v=${DASHBOARD_ASSET_VERSION}" defer></script>
@@ -45,7 +51,7 @@ export const DASHBOARD_HTML = `<!doctype html>
   ${header(true)}
   <main>
     <section class="live-intro operations-header" aria-labelledby="heroTitle">
-      <div class="operations-title"><p class="section-kicker">TAIWAN FIRE &amp; EMS OPERATIONS</p><h1 id="heroTitle">全台消防救護即時資訊觀測站</h1>
+      <div class="operations-title"><p class="section-kicker">${BRAND_SHORT} · TAIWAN FIRE &amp; EMS OPERATIONS</p><h1 id="heroTitle">${BRAND_ZH}</h1>
         <p class="hero-copy">彙整各縣市目前公開可取得的消防／救護即時案件，持續呈現位置與來源列表變化。</p></div>
       <div class="operations-controls">
         <div class="scope-navigation">
@@ -127,10 +133,10 @@ export const DASHBOARD_HTML = `<!doctype html>
 
 export const SYSTEM_HEALTH_HTML = "<!doctype html><html lang=\"zh-Hant-TW\"><head>" +
   HEAD +
-  "<title>系統狀態｜TCFD Tracker</title><script src=\"/system-health.js?v=" + SYSTEM_HEALTH_ASSET_VERSION + "\" defer></script>" +
+  "<title>" + BRAND_SHORT + "｜" + BRAND_NAME + "｜" + BRAND_ZH + "｜系統狀態</title><script src=\"/system-health.js?v=" + SYSTEM_HEALTH_ASSET_VERSION + "\" defer></script>" +
   "</head><body><a class=\"skip-link\" href=\"#sourceHealthList\">跳到來源狀態</a>" +
   header(false) +
-  "<main><section class=\"hero analytics-hero\" aria-labelledby=\"systemHealthTitle\"><div><p class=\"section-kicker\">SYSTEM HEALTH</p><h1 id=\"systemHealthTitle\">來源與系統狀態</h1><p class=\"hero-copy\">僅顯示來源運作與資料品質彙總，不包含 Shadow 案件內容。</p></div></section>" +
+  "<main><section class=\"hero analytics-hero\" aria-labelledby=\"systemHealthTitle\"><div><p class=\"section-kicker\">" + BRAND_SHORT + " · SYSTEM HEALTH</p><h1 id=\"systemHealthTitle\">" + BRAND_ZH + " · 來源與系統狀態</h1><p class=\"hero-copy\">僅顯示來源運作與資料品質彙總，不包含 Shadow 案件內容。</p></div></section>" +
   "<section class=\"stat-grid\" aria-label=\"系統狀態摘要\"><article class=\"stat-card stat-accent\"><span>目前狀態</span><strong id=\"healthOverall\">讀取中</strong><small id=\"healthSummary\">正在載入來源健康資料</small></article><article class=\"stat-card\"><span>Collector</span><strong id=\"collectorSummary\">讀取中</strong><small>簽章觀測僅顯示彙總</small></article></section>" +
   "<p id=\"healthExplanation\" class=\"health-explanation\" role=\"status\">正在確認目前同步狀態與品質警示。</p>" +
   "<section class=\"chart-panel source-health-panel\" aria-labelledby=\"sourceHealthTitle\"><div class=\"panel-heading\"><div><p class=\"section-kicker\">SOURCE STATUS</p><h2 id=\"sourceHealthTitle\">各縣市來源與警示原因</h2></div></div><ul id=\"sourceHealthList\" class=\"source-health-list\" aria-live=\"polite\"><li class=\"empty-copy\">正在讀取來源狀態…</li></ul></section></main>" +
@@ -140,14 +146,14 @@ export const SYSTEM_HEALTH_HTML = "<!doctype html><html lang=\"zh-Hant-TW\"><hea
 export const HISTORY_HTML = `<!doctype html>
 <html lang="zh-Hant-TW"><head>
   ${HEAD}
-  <title>歷史統計｜TCFD Tracker</title>
+  <title>${BRAND_SHORT}｜${BRAND_NAME}｜${BRAND_ZH}｜歷史統計</title>
   <script src="/history.js?v=${HISTORY_ASSET_VERSION}" defer></script>
 </head><body>
   <a class="skip-link" href="#historyTable">跳到歷史案件</a>
   ${header(false)}
   <main>
     <section class="hero history-hero" aria-labelledby="historyTitle">
-      <div><p class="section-kicker">DAILY ARCHIVE</p><h1 id="historyTitle">歷史統計</h1><p class="hero-copy">依 Asia/Taipei 日期檢視當日完整案件。歷史資料保留於資料庫，不因離開官方即時列表而刪除。</p></div>
+      <div><p class="section-kicker">${BRAND_SHORT} · DAILY ARCHIVE</p><h1 id="historyTitle">${BRAND_ZH} · 歷史統計</h1><p class="hero-copy">依 Asia/Taipei 日期檢視當日完整案件。歷史資料保留於資料庫，不因離開官方即時列表而刪除。</p></div>
       <form id="dateForm" class="date-form"><label>資料範圍<select id="historyScope"><option value="">全台公開來源</option></select></label><label>統計日期<input id="historyDate" type="date" required></label><button class="button button-primary" type="submit">載入日期</button></form>
     </section>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
@@ -175,14 +181,14 @@ export const HISTORY_HTML = `<!doctype html>
 export const ANALYTICS_HTML = `<!doctype html>
 <html lang="zh-Hant-TW"><head>
   ${HEAD}
-  <title>進階分析｜TCFD Tracker</title>
+  <title>${BRAND_SHORT}｜${BRAND_NAME}｜${BRAND_ZH}｜進階分析</title>
   <script src="/analytics.js?v=${ANALYTICS_ASSET_VERSION}" defer></script>
 </head><body>
   <a class="skip-link" href="#trendChart">跳到分析圖表</a>
   ${header(false)}
   <main>
     <section class="hero analytics-hero" aria-labelledby="analyticsTitle">
-      <div><p class="section-kicker">OBSERVED DATA ANALYTICS</p><h1 id="analyticsTitle">消防災情進階分析</h1>
+      <div><p class="section-kicker">${BRAND_SHORT} · OBSERVED DATA ANALYTICS</p><h1 id="analyticsTitle">${BRAND_ZH} · 消防災情進階分析</h1>
         <p class="hero-copy">以系統保存的官方公開列表觀察資料，分析案件量、時段、地區、案類、分隊與資料品質。事件時間代表系統觀察時間，不是消防局內部精確事件時間。</p></div>
       <form id="analyticsForm" class="date-form analytics-range-form"><label>資料範圍<select id="analyticsScope"><option value="">全台公開來源</option></select></label><label>分析期間<select id="analyticsDays"><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option></select></label><button class="button button-primary" type="submit">更新分析</button></form>
     </section>
