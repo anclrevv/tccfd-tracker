@@ -1,1 +1,1 @@
-{"data":[{"type":"救護","location":"臺北市中山區","latitude":25.05231,"longitude":121.52211,"precision":"ROAD"}]}
+{"total":1,"rows":[{"inTime":"2026-10-01 19:08:00","dpKdid":"A","csKindName":"緊急救護","csCodeName":"急病","caseStatus":"已派遣","csPlaceFuzzy":"中山區","fuzzyAble":"Y","fuzzyX":300000,"fuzzyY":2770000}]}

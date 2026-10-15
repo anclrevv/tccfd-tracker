@@ -71,28 +71,22 @@ function snapshot(sourceId: LiveObservation["source_id"], rows: LiveObservation[
   return { kind: "LIVE_OBSERVATION", source_id: sourceId, ...times, observations: rows };
 }
 
-function field(row: Record<string, unknown>, ...names: string[]): unknown {
-  for (const name of names) if (row[name] !== undefined && row[name] !== null) return row[name];
-  return undefined;
-}
-
-function coordinateFromRow(row: Record<string, unknown>): unknown {
-  const nested = field(row, "coordinate", "coordinates", "locationCoordinate");
-  if (nested !== undefined) return nested;
-  const latitude = field(row, "latitude", "lat");
-  const longitude = field(row, "longitude", "lng", "lon");
-  const precision = field(row, "precision", "coordinatePrecision");
-  if (latitude === undefined && longitude === undefined && precision === undefined) return undefined;
-  return { latitude, longitude, precision };
-}
-
 function rowsFromJson(value: unknown): Record<string, unknown>[] {
-  if (!value || typeof value !== "object") throw new Error("Taipei response must be a JSON object");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Taipei response must be an official JSON envelope");
   const root = value as Record<string, unknown>;
-  const candidate = Array.isArray(value) ? value : field(root, "data", "rows", "items", "results");
-  if (!Array.isArray(candidate)) throw new Error("Taipei response rows are missing");
-  if (!candidate.every((row) => row && typeof row === "object" && !Array.isArray(row))) throw new Error("Taipei response contains an invalid row");
-  return candidate as Record<string, unknown>[];
+  const topKeys = Object.keys(root).sort();
+  if (topKeys.join("|") !== "rows|total" || !Number.isSafeInteger(root.total) || (root.total as number) < 0 || !Array.isArray(root.rows) || root.rows.length > 200 || root.total !== root.rows.length) {
+    throw new Error("Taipei response schema drift");
+  }
+  const required = ["inTime", "dpKdid", "csKindName", "csCodeName", "caseStatus", "csPlaceFuzzy", "fuzzyAble"];
+  const numeric = ["fuzzyX", "fuzzyY"];
+  const allowed = new Set([...required, ...numeric, "csPlace", "csX", "csY"]);
+  return root.rows.map((candidate) => {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) throw new Error("Taipei response contains an invalid row");
+    const row = candidate as Record<string, unknown>;
+    if (required.some((key) => typeof row[key] !== "string") || ["inTime", "dpKdid", "csKindName", "csPlaceFuzzy"].some((key) => !(row[key] as string).trim()) || numeric.some((key) => typeof row[key] !== "number" || !Number.isFinite(row[key])) || ["csX", "csY"].some((key) => row[key] !== undefined && (typeof row[key] !== "number" || !Number.isFinite(row[key]))) || (row.csPlace !== undefined && typeof row.csPlace !== "string") || Object.keys(row).some((key) => !allowed.has(key)) || Object.values(row).some((item) => typeof item === "object" && item !== null)) throw new Error("Taipei response schema drift");
+    return row;
+  });
 }
 
 export function parseTaipeiFireJson(body: string, options: ObservationSnapshotOptions = {}): LiveObservationSnapshot {
@@ -106,8 +100,10 @@ export function parseTaipeiFireJson(body: string, options: ObservationSnapshotOp
     source_id: "taipei-fire",
     observed_at: times.observedAt,
     expires_at: times.expiresAt,
-    label: label(field(row, "caseType", "case_type", "type", "案件類型"), field(row, "location", "address", "發生地點"), field(row, "status", "執行狀況")),
-    location: validateCoordinate(coordinateFromRow(row)),
+    label: label(row.csKindName, row.csCodeName, row.csPlaceFuzzy, row.caseStatus, row.inTime),
+    // The official Taipei payload has projected fuzzyX/fuzzyY values, not a
+    // declared public lat/lon precision. Never infer a display coordinate.
+    location: null,
     source_url: sourceUrl,
   }));
   return snapshot("taipei-fire", observations, options);

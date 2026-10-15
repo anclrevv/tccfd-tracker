@@ -19,7 +19,9 @@ describe("offline live observation adapters", () => {
     expect(() => validateCoordinate({ latitude: 25.05, longitude: 121.52, precision: "ROAD" })).toThrow(/decimal places/);
   });
 
-  it("fails closed when Taipei coordinate precision is omitted", () => {
-    expect(() => parseTaipeiFireJson(JSON.stringify({ data: [{ type: "救護", location: "臺北市" , latitude: 25.05231, longitude: 121.52211 }] }))).toThrow(/coordinate/);
+  it("accepts only the official Taipei envelope and never invents coordinate precision", () => {
+    const result = parseTaipeiFireJson(taipei);
+    expect(result.observations[0]!.location).toBeNull();
+    expect(() => parseTaipeiFireJson(JSON.stringify({ data: [] }))).toThrow(/official JSON envelope/);
   });
 });
