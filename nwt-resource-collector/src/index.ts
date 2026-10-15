@@ -73,7 +73,11 @@ export async function submitNwtOfficialSnapshot(settings = config(process.env), 
     "X-NWT-Resource-Content-SHA256": bodyHash, "X-NWT-Resource-Signature": signature,
   } });
   if (!response.ok) throw new Error(`NWT_RESOURCE_INGEST_HTTP_${response.status}`);
-  await response.body?.cancel();
+  let result: unknown;
+  try { result = await response.json(); } catch { throw new Error("NWT_RESOURCE_INGEST_INVALID_RESPONSE"); }
+  if (!result || typeof result !== "object" || (result as { accepted?: unknown }).accepted !== true) {
+    throw new Error("NWT_RESOURCE_INGEST_REJECTED_RESPONSE");
+  }
 }
 
 // Node 20 has no import.meta.main. The bundled artifact uses this conventional

@@ -109,7 +109,15 @@ async function submitNwtOfficialSnapshot(settings = config(process.env), fetcher
     "X-NWT-Resource-Signature": signature
   } });
   if (!response.ok) throw new Error(`NWT_RESOURCE_INGEST_HTTP_${response.status}`);
-  await response.body?.cancel();
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("NWT_RESOURCE_INGEST_INVALID_RESPONSE");
+  }
+  if (!result || typeof result !== "object" || result.accepted !== true) {
+    throw new Error("NWT_RESOURCE_INGEST_REJECTED_RESPONSE");
+  }
 }
 var isMain = process.argv[1] !== void 0 && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
 if (isMain) {
