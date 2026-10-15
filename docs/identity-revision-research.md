@@ -215,3 +215,30 @@ TAO and CYI remain Shadow. TPE and PIF remain Diagnostic/identity blocked. A
 reduced false-split count is not sufficient for promotion; a proposal must first
 show no false merge on all negative controls and pass a separate source-specific
 staging and rollback review.
+
+## Formal case versus map-only observation
+
+The research module also emits an `IdentityStabilitySummary` across adjacent
+complete polls and a surface comparison. This makes the cross-poll question
+explicit instead of treating a lower duplicate count as proof of identity. The
+summary counts case-type and location mutation candidates, same-time/
+same-location many-to-many edges, key switches, and key reappearances. A failed
+or incomplete poll remains a blocked pair and is never treated as an empty
+listing.
+
+For both TAO and CYI, the sanitized replay still supports only `POSSIBLE_REVISION`
+relationships for observed type changes (TAO: 21; CYI: 3), with no confirmed
+official ID. TAO also retains a confirmed overlapping multi-case negative
+control and an unresolved location mutation. Dropping case type would therefore
+reduce apparent splits by accepting a known false merge. These observations
+block a persisted formal Case and any lifecycle/event interpretation.
+
+At most, a separate map-only `LIVE_OBSERVATION` research projection could show a
+fresh source-scoped snapshot row with a short TTL. Such a projection would use
+an observation ID only, fail closed on transport/parse/completeness failure, and
+exclude reconciliation, history, events, analytics and case detail. It would
+not assert continuity across polls and would not make TAO or CYI eligible for
+the existing production `LIVE_OBSERVATION` contract. The safe recommendation is
+therefore **formal case: blocked; map-only: conditional research only** until
+source-scoped stable IDs or decisive revision/distinct-case evidence are
+obtained and replayed through an isolated rollback-reviewed staging design.
