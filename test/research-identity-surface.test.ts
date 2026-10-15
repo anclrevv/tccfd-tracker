@@ -8,10 +8,11 @@ import {
 } from "../src/research/identity";
 
 function row(input: Partial<ResearchObservation> & Pick<ResearchObservation, "observationId" | "snapshotId">): ResearchObservation {
+  const { observationId, snapshotId, ...overrides } = input;
   return {
     sourceId: "taoyuan-fire",
-    observationId: input.observationId,
-    snapshotId: input.snapshotId,
+    observationId,
+    snapshotId,
     observationTime: "2026-10-15T00:00:00.000Z",
     officialAcceptedTime: "2026-10-15T00:00:00Z",
     caseClass: "火災",
@@ -26,7 +27,7 @@ function row(input: Partial<ResearchObservation> & Pick<ResearchObservation, "ob
     transportResult: "SUCCESS",
     parseResult: "SUCCESS",
     schemaFingerprint: "fixture-v1",
-    ...input,
+    ...overrides,
   };
 }
 

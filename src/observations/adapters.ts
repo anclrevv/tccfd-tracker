@@ -68,7 +68,14 @@ function label(...parts: unknown[]): string {
 
 function snapshot(sourceId: LiveObservation["source_id"], rows: LiveObservation[], options: ObservationSnapshotOptions): LiveObservationSnapshot {
   const times = optionsOf(options);
-  return { kind: "LIVE_OBSERVATION", source_id: sourceId, ...times, observations: rows };
+  return {
+    kind: "LIVE_OBSERVATION",
+    source_id: sourceId,
+    observed_at: times.observedAt,
+    expires_at: times.expiresAt,
+    stale: times.stale,
+    observations: rows,
+  };
 }
 
 function rowsFromJson(value: unknown): Record<string, unknown>[] {
