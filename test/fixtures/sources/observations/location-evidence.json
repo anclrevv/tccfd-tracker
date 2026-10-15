@@ -1,0 +1,37 @@
+{
+  "provenance": "SANITIZED_OFFICIAL_SCHEMA_EVIDENCE",
+  "taipei": {
+    "source_id": "taipei-fire",
+    "row": {
+      "inTime": "2026-10-01 19:08:00",
+      "dpKdid": "A",
+      "csKindName": "緊急救護",
+      "csCodeName": "急病",
+      "caseStatus": "已派遣",
+      "csPlaceFuzzy": "中山區",
+      "fuzzyAble": "Y",
+      "fuzzyX": 300000,
+      "fuzzyY": 2770000
+    },
+    "contract": {
+      "coordinate_fields": ["fuzzyX", "fuzzyY"],
+      "source_crs": null,
+      "public_precision": null
+    }
+  },
+  "pingtung": {
+    "source_id": "pingtung-fire",
+    "row": {
+      "caseClass": "緊急救護",
+      "location": "屏東縣屏東市中正路",
+      "dispatchUnits": "屏東分隊",
+      "status": "已出動",
+      "acceptedMinute": "2026/10/01 19:08"
+    },
+    "contract": {
+      "address_field": "location",
+      "source_crs": null,
+      "public_precision": null
+    }
+  }
+}
