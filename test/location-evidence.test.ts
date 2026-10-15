@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  inspectChiayiCityLocationEvidence,
   inspectPingtungLocationEvidence,
+  inspectTaoyuanLocationEvidence,
   inspectTaipeiLocationEvidence,
   validateTaipeiVerifiedCoordinate,
 } from "../src/observations/location-evidence";
@@ -53,6 +55,34 @@ describe("source-scoped location evidence", () => {
       observed_fields: [],
       reason: "NO_PUBLIC_ADDRESS",
     });
+  });
+
+  it("keeps Taoyuan parser addresses out of observation coordinates", () => {
+    const result = inspectTaoyuanLocationEvidence(evidence.taoyuan.row);
+    expect(result).toMatchObject({
+      source_id: "taoyuan-fire",
+      location: null,
+      source_crs: null,
+      public_precision: null,
+      provenance: "OFFICIAL_FIELD_UNVERIFIED",
+      observed_fields: ["locationRaw"],
+      reason: "TEXT_ADDRESS_WITHOUT_VERIFIED_PUBLIC_PRECISION",
+    });
+    expect(result).not.toHaveProperty("address");
+  });
+
+  it("keeps Chiayi City parser addresses out of observation coordinates", () => {
+    const result = inspectChiayiCityLocationEvidence(evidence.chiayi_city.row);
+    expect(result).toMatchObject({
+      source_id: "chiayi-city-fire",
+      location: null,
+      source_crs: null,
+      public_precision: null,
+      provenance: "OFFICIAL_FIELD_UNVERIFIED",
+      observed_fields: ["locationRaw"],
+      reason: "TEXT_ADDRESS_WITHOUT_VERIFIED_PUBLIC_PRECISION",
+    });
+    expect(inspectChiayiCityLocationEvidence({}).reason).toBe("NO_PUBLIC_ADDRESS");
   });
 
   it("requires all Taipei provenance controls before accepting a future declaration", () => {

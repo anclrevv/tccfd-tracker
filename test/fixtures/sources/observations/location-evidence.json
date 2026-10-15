@@ -33,5 +33,39 @@
       "source_crs": null,
       "public_precision": null
     }
+  },
+  "taoyuan": {
+    "source_id": "taoyuan-fire",
+    "row": {
+      "acceptedAtRaw": "2026-10-12 19:17:00",
+      "caseClassRaw": "緊急救護",
+      "caseTypeRaw": "車禍",
+      "locationRaw": "桃園市桃園區測試路",
+      "dispatchUnitsRaw": "甲分隊",
+      "rawStatus": "處理中"
+    },
+    "contract": {
+      "address_field": "locationRaw",
+      "source_crs": null,
+      "public_precision": null,
+      "geocoding": "persisted-case-only"
+    }
+  },
+  "chiayi_city": {
+    "source_id": "chiayi-city-fire",
+    "row": {
+      "acceptedAtRaw": "2026-10-03 15:58:49",
+      "caseClassRaw": "火災",
+      "caseTypeRaw": "一般住宅",
+      "locationRaw": "嘉義市東區民權路",
+      "dispatchUnitsRaw": "後湖分隊",
+      "rawStatus": "已派遣"
+    },
+    "contract": {
+      "address_field": "locationRaw",
+      "source_crs": null,
+      "public_precision": null,
+      "geocoding": "persisted-case-only"
+    }
   }
 }
