@@ -7,6 +7,12 @@ export interface ObservationSnapshotOptions {
   sourceUrl?: string;
 }
 
+export interface ObservationSnapshotTimes {
+  observedAt: string;
+  expiresAt: string;
+  stale: boolean;
+}
+
 const DEFAULT_TTL_SECONDS = 120;
 const SOURCE_URLS = {
   "taipei-fire": "https://service119.tfd.gov.tw/service119/accCase",
@@ -19,7 +25,7 @@ function instant(value: string | Date | undefined, fallback: Date): string {
   return date.toISOString();
 }
 
-function optionsOf(options: ObservationSnapshotOptions): { observedAt: string; expiresAt: string; stale: boolean } {
+export function observationSnapshotTimes(options: ObservationSnapshotOptions): ObservationSnapshotTimes {
   const now = new Date(instant(options.now, new Date()));
   const observedAt = instant(options.observedAt, now);
   const ttl = options.ttlSeconds ?? DEFAULT_TTL_SECONDS;
@@ -59,15 +65,15 @@ export function validateCoordinate(value: unknown): LiveObservationCoordinate | 
   return { latitude, longitude, precision };
 }
 
-function label(...parts: unknown[]): string {
+export function observationLabel(...parts: unknown[]): string {
   const result = parts.filter((part): part is string => typeof part === "string" && part.trim().length > 0)
     .map((part) => part.trim()).join(" · ");
   if (!result) throw new Error("Observation row has no display label");
   return result;
 }
 
-function snapshot(sourceId: LiveObservation["source_id"], rows: LiveObservation[], options: ObservationSnapshotOptions): LiveObservationSnapshot {
-  const times = optionsOf(options);
+export function createLiveObservationSnapshot(sourceId: LiveObservation["source_id"], rows: LiveObservation[],
+  times: ObservationSnapshotTimes): LiveObservationSnapshot {
   return {
     kind: "LIVE_OBSERVATION",
     source_id: sourceId,
@@ -100,20 +106,20 @@ export function parseTaipeiFireJson(body: string, options: ObservationSnapshotOp
   let parsed: unknown;
   try { parsed = JSON.parse(body); } catch { throw new Error("Taipei response is not valid JSON"); }
   const rows = rowsFromJson(parsed);
-  const times = optionsOf(options);
+  const times = observationSnapshotTimes(options);
   const sourceUrl = options.sourceUrl ?? SOURCE_URLS["taipei-fire"];
   const observations = rows.map((row, index): LiveObservation => ({
     observation_id: `taipei-fire:${index}`,
     source_id: "taipei-fire",
     observed_at: times.observedAt,
     expires_at: times.expiresAt,
-    label: label(row.csKindName, row.csCodeName, row.csPlaceFuzzy, row.caseStatus, row.inTime),
+    label: observationLabel(row.csKindName, row.csCodeName, row.csPlaceFuzzy, row.caseStatus, row.inTime),
     // The official Taipei payload has projected fuzzyX/fuzzyY values, not a
     // declared public lat/lon precision. Never infer a display coordinate.
     location: null,
     source_url: sourceUrl,
   }));
-  return snapshot("taipei-fire", observations, options);
+  return createLiveObservationSnapshot("taipei-fire", observations, times);
 }
 
 function htmlText(value: string): string {
@@ -129,12 +135,12 @@ export function parsePingtungFireHtml(body: string, options: ObservationSnapshot
   if (tbody === undefined) throw new Error("Pingtung table body is missing");
   const rows = [...tbody.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/giu)].map((m) => [...m[1]!.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/giu)].map((cell) => htmlText(cell[1]!)));
   if (!rows.length) throw new Error("Pingtung empty listing is unverified");
-  const times = optionsOf(options);
+  const times = observationSnapshotTimes(options);
   const sourceUrl = options.sourceUrl ?? SOURCE_URLS["pingtung-fire"];
   const observations = rows.map((row, index): LiveObservation => {
     if (row.length !== 5 || !row[0] || !row[1] || !/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/u.test(row[4] ?? "")) throw new Error(`Invalid Pingtung row ${index + 1}`);
     return { observation_id: `pingtung-fire:${index}`, source_id: "pingtung-fire", observed_at: times.observedAt, expires_at: times.expiresAt,
-      label: label(row[0], row[1], row[2], row[3], row[4]), location: null, source_url: sourceUrl };
+      label: observationLabel(row[0], row[1], row[2], row[3], row[4]), location: null, source_url: sourceUrl };
   });
-  return snapshot("pingtung-fire", observations, options);
+  return createLiveObservationSnapshot("pingtung-fire", observations, times);
 }

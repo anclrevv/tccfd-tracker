@@ -13,7 +13,7 @@ export interface LiveObservationCoordinate {
 export interface LiveObservation {
   /** Stable only within the source snapshot; never an incident ID. */
   observation_id: string;
-  source_id: "taipei-fire" | "pingtung-fire";
+  source_id: "taipei-fire" | "pingtung-fire" | "taoyuan-fire" | "chiayi-city-fire";
   observed_at: string;
   expires_at: string;
   label: string;
