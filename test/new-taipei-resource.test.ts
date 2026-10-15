@@ -15,6 +15,15 @@ class MemoryCache {
   async put(_key: RequestInfo | URL, response: Response): Promise<void> { this.response = response.clone(); }
 }
 
+class CacheReadFailure {
+  async match(): Promise<Response | undefined> { throw new Error("cache backend unavailable"); }
+  async put(_key: RequestInfo | URL, _response: Response): Promise<void> {}
+}
+
+class CacheWriteFailure extends MemoryCache {
+  override async put(_key: RequestInfo | URL, _response: Response): Promise<void> { throw new Error("cache backend unavailable"); }
+}
+
 function response(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), { ...init, headers: { "content-type": "application/json", ...(init.headers || {}) } });
 }
@@ -68,7 +77,32 @@ describe("New Taipei resource map", () => {
     const stale = await fetchNwtResourceSnapshot(async () => { throw new Error("timeout"); }, cache as unknown as Cache, 1_000 + NWT_RESOURCE_CACHE_TTL_MS + 1);
     expect(stale.stale).toBe(true);
     expect(stale.hospitals).toEqual(initial.hospitals);
-    await expect(fetchNwtResourceSnapshot(async () => { throw new Error("timeout"); }, cache as unknown as Cache, 1_000 + 30 * 60_000 + 1)).rejects.toThrow("timeout");
+    await expect(fetchNwtResourceSnapshot(async () => { throw new Error("timeout"); }, cache as unknown as Cache, 1_000 + 30 * 60_000 + 1))
+      .rejects.toMatchObject({ kind: "NETWORK" });
+  });
+
+  it("treats cache read and write failures as best effort around a valid upstream snapshot", async () => {
+    const fromReadFailure = await fetchNwtResourceSnapshot(async () => response(fixture), new CacheReadFailure() as unknown as Cache, 1_000);
+    expect(fromReadFailure.hospitals).toHaveLength(2);
+
+    const fromWriteFailure = await fetchNwtResourceSnapshot(async () => response(fixture), new CacheWriteFailure() as unknown as Cache, 1_000);
+    expect(fromWriteFailure.hospitals).toHaveLength(2);
+    expect(fromWriteFailure.stale).toBe(false);
+  });
+
+  it.each([
+    ["upstream unavailable", async () => { throw new Error("network detail with secret route"); }, "NETWORK"],
+    ["upstream HTTP", async () => response({ error: "upstream detail" }, { status: 503 }), "HTTP"],
+    ["upstream content type", async () => new Response("<html>upstream detail</html>", { headers: { "content-type": "text/html" } }), "CONTENT_TYPE"],
+    ["upstream schema", async () => response({ status: 200, data: JSON.stringify({ type: "NotGeoJson", features: [] }) }), "SCHEMA"],
+    ["upstream timeout", async () => { throw Object.assign(new Error("timeout detail"), { name: "AbortError" }); }, "TIMEOUT"],
+  ] as const)("classifies %s internally and keeps the public response generic", async (_name, fetcher, kind) => {
+    await expect(fetchNwtResourceSnapshot(fetcher, new MemoryCache() as unknown as Cache, 1_000))
+      .rejects.toMatchObject({ kind });
+    expect(await routeNwtResources(new Request("https://tracker.example/api/resources/new-taipei"), true, fetcher)).toMatchObject({ status: 503 });
+    const routeResponse = await routeNwtResources(new Request("https://tracker.example/api/resources/new-taipei"), true, fetcher);
+    expect(await routeResponse?.text()).not.toContain("upstream detail");
+    expect(await routeResponse?.text()).not.toContain("secret route");
   });
 
   it("updates an existing feature only after a complete new snapshot", async () => {

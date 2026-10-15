@@ -94,11 +94,32 @@ function taskKey(featureId: string, startPointKey: unknown, index: number): stri
   return `${featureId}:${key}:${index}`;
 }
 
-export class NwtResourceSchemaError extends Error {
-  constructor(message: string) {
+export type NwtResourceErrorKind =
+  | "CACHE_READ"
+  | "CACHE_WRITE"
+  | "NETWORK"
+  | "HTTP"
+  | "CONTENT_TYPE"
+  | "SCHEMA"
+  | "TIMEOUT";
+
+/** Internal failure classification. Route responses deliberately do not expose it. */
+export class NwtResourceError extends Error {
+  override readonly name = "NwtResourceError";
+  constructor(message: string, readonly kind: NwtResourceErrorKind) {
     super(message);
-    this.name = "NwtResourceSchemaError";
   }
+}
+
+export class NwtResourceSchemaError extends NwtResourceError {
+  override readonly name = "NwtResourceSchemaError";
+  constructor(message: string) {
+    super(message, "SCHEMA");
+  }
+}
+
+function classifyNwtResourceError(error: unknown, kind: NwtResourceErrorKind, message: string): NwtResourceError {
+  return error instanceof NwtResourceError ? error : new NwtResourceError(message, kind);
 }
 
 /** Parse only AmbulanceBack features. FireV2 stays explicitly isolated until its geometry semantics are proven. */
@@ -194,43 +215,81 @@ function cacheResponse(snapshot: NwtResourceSnapshot, cachedAt: number): Respons
 }
 
 async function cachedSnapshot(cache: Cache): Promise<{ snapshot: NwtResourceSnapshot; cachedAt: number } | null> {
-  const response = await cache.match(NWT_RESOURCE_CACHE_KEY);
-  if (!response) return null;
-  const cachedAt = Number(response.headers.get("X-NWT-Resource-Cached-At"));
-  if (!Number.isFinite(cachedAt)) return null;
   try {
+    const response = await cache.match(NWT_RESOURCE_CACHE_KEY);
+    if (!response) return null;
+    const cachedAt = Number(response.headers.get("X-NWT-Resource-Cached-At"));
+    if (!Number.isFinite(cachedAt)) return null;
     const snapshot = await response.json() as NwtResourceSnapshot;
-    if (!snapshot || !Array.isArray(snapshot.hospitals) || typeof snapshot.observed_at !== "string") return null;
+    if (!snapshot || snapshot.source_id !== "new-taipei-resource-map" || snapshot.source_url !== NWT_RESOURCE_SOURCE_URL
+      || typeof snapshot.observed_at !== "string" || typeof snapshot.stale !== "boolean" || !Array.isArray(snapshot.hospitals)) return null;
     return { snapshot, cachedAt };
   } catch {
-    return null;
+    throw new NwtResourceError("resource cache read failed", "CACHE_READ");
+  }
+}
+
+async function writeCachedSnapshot(cache: Cache, snapshot: NwtResourceSnapshot, cachedAt: number): Promise<void> {
+  try {
+    await cache.put(NWT_RESOURCE_CACHE_KEY, cacheResponse(snapshot, cachedAt));
+  } catch (error) {
+    throw classifyNwtResourceError(error, "CACHE_WRITE", "resource cache write failed");
   }
 }
 
 export async function fetchNwtResourceSnapshot(fetcher: typeof fetch, cache = caches.default, now = Date.now()): Promise<NwtResourceSnapshot> {
-  const prior = await cachedSnapshot(cache);
+  let prior: { snapshot: NwtResourceSnapshot; cachedAt: number } | null = null;
+  try {
+    prior = await cachedSnapshot(cache);
+  } catch {
+    // Cache is an optimization. A cache read outage must not prevent a valid upstream response.
+  }
   if (prior && now - prior.cachedAt <= NWT_RESOURCE_CACHE_TTL_MS) return { ...prior.snapshot, stale: false };
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), NWT_RESOURCE_TIMEOUT_MS);
+  let timedOut = false;
+  let rejectTimeout: (() => void) | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    rejectTimeout = () => reject(new NwtResourceError("official resource request timed out", "TIMEOUT"));
+  });
+  const timeout = setTimeout(() => { timedOut = true; controller.abort(); rejectTimeout?.(); }, NWT_RESOURCE_TIMEOUT_MS);
   try {
-    const response = await fetcher(NWT_RESOURCE_SOURCE_URL, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-      redirect: "error",
-    });
-    if (!response.ok) throw new NwtResourceSchemaError(`official response HTTP ${response.status}`);
+    let response: Response;
+    try {
+      response = await Promise.race([
+        fetcher(NWT_RESOURCE_SOURCE_URL, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+          redirect: "error",
+        }),
+        timeoutPromise,
+      ]);
+    } catch (error) {
+      if (timedOut || (error instanceof Error && error.name === "AbortError")) {
+        throw new NwtResourceError("official resource request timed out", "TIMEOUT");
+      }
+      throw classifyNwtResourceError(error, "NETWORK", "official resource request failed");
+    }
+    if (!response.ok) throw new NwtResourceError("official resource returned an HTTP error", "HTTP");
     const contentType = response.headers.get("content-type") || "";
-    if (!contentType.toLowerCase().includes("application/json")) throw new NwtResourceSchemaError("official response content type is invalid");
-    const body = await boundedTextResponse(response);
+    if (!contentType.toLowerCase().includes("application/json")) throw new NwtResourceError("official resource content type is invalid", "CONTENT_TYPE");
+    const body = await Promise.race([boundedTextResponse(response), timeoutPromise]);
     let parsed: unknown;
-    try { parsed = JSON.parse(body); } catch { throw new NwtResourceSchemaError("official response is not valid JSON"); }
+    try { parsed = JSON.parse(body); } catch { throw new NwtResourceSchemaError("official resource is not valid JSON"); }
     const snapshot = parseNwtResourceGeoJson(parsed, new Date(now).toISOString());
-    await cache.put(NWT_RESOURCE_CACHE_KEY, cacheResponse(snapshot, now));
+    try {
+      await writeCachedSnapshot(cache, snapshot, now);
+    } catch {
+      // A cache write outage must not discard a complete, validated upstream snapshot.
+    }
     return snapshot;
   } catch (error) {
     if (prior && now - prior.cachedAt <= NWT_RESOURCE_STALE_TTL_MS) return { ...prior.snapshot, stale: true };
-    throw error;
+    if (error instanceof NwtResourceError) throw error;
+    if (timedOut || (error instanceof Error && error.name === "AbortError")) {
+      throw new NwtResourceError("official resource request timed out", "TIMEOUT");
+    }
+    throw classifyNwtResourceError(error, "NETWORK", "official resource request failed");
   } finally {
     clearTimeout(timeout);
   }
@@ -243,7 +302,7 @@ export async function routeNwtResources(request: Request, enabled: boolean, fetc
   if (!enabled) return errorResponse(404, "NOT_FOUND", "Endpoint not found");
   try {
     return jsonResponse({ data: await fetchNwtResourceSnapshot(fetcher) }, 200, "public, max-age=60");
-  } catch (error) {
+  } catch {
     return errorResponse(503, "RESOURCE_DATA_UNAVAILABLE", "新北救援資源資料暫時無法取得");
   }
 }
