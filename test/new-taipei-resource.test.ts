@@ -101,8 +101,9 @@ describe("New Taipei resource map", () => {
       .rejects.toMatchObject({ kind });
     expect(await routeNwtResources(new Request("https://tracker.example/api/resources/new-taipei"), true, fetcher)).toMatchObject({ status: 503 });
     const routeResponse = await routeNwtResources(new Request("https://tracker.example/api/resources/new-taipei"), true, fetcher);
-    expect(await routeResponse?.text()).not.toContain("upstream detail");
-    expect(await routeResponse?.text()).not.toContain("secret route");
+    const body = await routeResponse?.text();
+    expect(body).not.toContain("upstream detail");
+    expect(body).not.toContain("secret route");
   });
 
   it("updates an existing feature only after a complete new snapshot", async () => {
