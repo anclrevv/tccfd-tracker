@@ -1,0 +1,10 @@
+{
+  "before": {
+    "status": 200,
+    "data": "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"type\":\"FireV2\",\"featureId\":\"sanitized-fire-v2-a\",\"lat\":25.0200,\"lng\":121.5000,\"caseList\":[{\"startPointInfo\":\"消防車甲\",\"startPoint\":[25.0100,121.4900],\"startPointKey\":701,\"path\":[[25.0100,121.4900],[25.0200,121.5000]]}]},\"geometry\":{\"type\":\"Point\",\"coordinates\":[121.5000,25.0200]}},{\"type\":\"Feature\",\"properties\":{\"type\":\"FireV2\",\"featureId\":\"sanitized-fire-v2-b\",\"lat\":25.0300,\"lng\":121.5100,\"caseList\":[{\"startPointInfo\":\"消防車乙\",\"startPoint\":[25.0000,121.4700],\"startPointKey\":702,\"path\":[[25.0000,121.4700],[25.0300,121.5100]]}]},\"geometry\":{\"type\":\"Point\",\"coordinates\":[121.5100,25.0300]}}]}"
+  },
+  "after": {
+    "status": 200,
+    "data": "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"type\":\"FireV2\",\"featureId\":\"sanitized-fire-v2-a\",\"lat\":25.0250,\"lng\":121.5050,\"caseList\":[{\"startPointInfo\":\"消防車甲\",\"startPoint\":[25.0100,121.4900],\"startPointKey\":701,\"path\":[[25.0100,121.4900],[25.0250,121.5050]]}]},\"geometry\":{\"type\":\"Point\",\"coordinates\":[121.5050,25.0250]}},{\"type\":\"Feature\",\"properties\":{\"type\":\"FireV2\",\"featureId\":\"sanitized-fire-v2-c\",\"lat\":25.0400,\"lng\":121.5200,\"caseList\":[{\"startPointInfo\":\"消防車丙\",\"startPoint\":[25.0050,121.4800],\"startPointKey\":703,\"path\":[[25.0050,121.4800],[25.0400,121.5200]]}]},\"geometry\":{\"type\":\"Point\",\"coordinates\":[121.5200,25.0400]}}]}"
+  }
+}
