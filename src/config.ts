@@ -52,6 +52,8 @@ export interface AppConfig {
   /** Separate from incident Telegram delivery and off by default. */
   opsTelegramEnabled: boolean;
   opsTelegramChannelId: string | null;
+  /** Public map-only resource overlay. Never changes incident ingestion. */
+  nwtResourceMapEnabled: boolean;
 }
 
 // Wrangler generates literal types for local vars. Runtime deployments and
@@ -65,6 +67,7 @@ type RuntimeConfigEnv = Omit<Env, "ENVIRONMENT" | "INGEST_SOURCE_IDS" | "PUBLIC_
   IDENTITY_TELEMETRY_ENABLED?: string;
   OPS_TELEGRAM_ENABLED?: string;
   OPS_TELEGRAM_CHANNEL_ID?: string;
+  NWT_RESOURCE_MAP_ENABLED?: string;
 };
 
 function booleanSetting(name: string, value: string): boolean {
@@ -183,5 +186,6 @@ export function getConfig(env: RuntimeConfigEnv): AppConfig {
     identityTelemetryEnabled: booleanSetting("IDENTITY_TELEMETRY_ENABLED", env.IDENTITY_TELEMETRY_ENABLED ?? "false"),
     opsTelegramEnabled: booleanSetting("OPS_TELEGRAM_ENABLED", env.OPS_TELEGRAM_ENABLED ?? "false"),
     opsTelegramChannelId: optionalChannelSetting(env.OPS_TELEGRAM_CHANNEL_ID),
+    nwtResourceMapEnabled: booleanSetting("NWT_RESOURCE_MAP_ENABLED", env.NWT_RESOURCE_MAP_ENABLED ?? "false"),
   };
 }

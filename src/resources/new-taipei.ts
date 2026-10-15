@@ -1,0 +1,249 @@
+import { errorResponse, jsonResponse } from "../api/common";
+
+export const NWT_RESOURCE_SOURCE_URL = "https://e.ntpc.gov.tw/v3/api/map/dynamic/layer/rescue";
+export const NWT_RESOURCE_CACHE_KEY = "https://twfet.internal/resources/new-taipei";
+export const NWT_RESOURCE_CACHE_TTL_MS = 5 * 60_000;
+export const NWT_RESOURCE_STALE_TTL_MS = 30 * 60_000;
+export const NWT_RESOURCE_TIMEOUT_MS = 8_000;
+export const NWT_RESOURCE_MAX_BYTES = 512 * 1024;
+export const NWT_RESOURCE_MAX_FEATURES = 200;
+export const NWT_RESOURCE_MAX_TASKS = 400;
+
+export interface NwtCoordinate {
+  latitude: number;
+  longitude: number;
+}
+
+export interface NwtAmbulanceTask {
+  task_id: string;
+  feature_id: string;
+  vehicle_name: string | null;
+  vehicle_start: NwtCoordinate | null;
+  route: readonly NwtCoordinate[];
+}
+
+export interface NwtHospitalResource {
+  hospital_id: string;
+  hospital_name: string;
+  destination: NwtCoordinate;
+  task_count: number;
+  tasks: readonly NwtAmbulanceTask[];
+}
+
+export interface NwtResourceSnapshot {
+  source_id: "new-taipei-resource-map";
+  source_url: string;
+  observed_at: string;
+  stale: boolean;
+  hospitals: readonly NwtHospitalResource[];
+}
+
+type UnknownRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function boundedText(value: unknown, field: string, maximum = 160): string {
+  if (typeof value !== "string") throw new NwtResourceSchemaError(`${field} must be text`);
+  const normalized = value.trim();
+  if (!normalized || normalized.length > maximum) throw new NwtResourceSchemaError(`${field} is invalid`);
+  return normalized;
+}
+
+function coordinate(value: unknown, field: string): NwtCoordinate {
+  if (!Array.isArray(value) || value.length !== 2 || !Number.isFinite(value[0]) || !Number.isFinite(value[1])) {
+    throw new NwtResourceSchemaError(`${field} must be a coordinate pair`);
+  }
+  const [latitude, longitude] = value as [number, number];
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    throw new NwtResourceSchemaError(`${field} is outside valid geographic bounds`);
+  }
+  return { latitude, longitude };
+}
+
+function destinationCoordinate(value: unknown, field: string): NwtCoordinate {
+  if (!Array.isArray(value) || value.length !== 2 || !Number.isFinite(value[0]) || !Number.isFinite(value[1])) {
+    throw new NwtResourceSchemaError(`${field} must be a coordinate pair`);
+  }
+  const [longitude, latitude] = value as [number, number];
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    throw new NwtResourceSchemaError(`${field} is outside valid geographic bounds`);
+  }
+  return { latitude, longitude };
+}
+
+function optionalCoordinate(value: unknown, field: string): NwtCoordinate | null {
+  if (value === null || value === undefined) return null;
+  return coordinate(value, field);
+}
+
+function route(value: unknown, field: string): readonly NwtCoordinate[] {
+  if (!Array.isArray(value)) throw new NwtResourceSchemaError(`${field} must be an array`);
+  if (value.length === 0) return [];
+  if (value.length < 2 || value.length > 1_000) throw new NwtResourceSchemaError(`${field} has an invalid length`);
+  return value.map((point, index) => coordinate(point, `${field}[${index}]`));
+}
+
+function exactHospitalKey(name: string, destination: NwtCoordinate): string {
+  return `${name}\u0000${destination.latitude.toFixed(7)}\u0000${destination.longitude.toFixed(7)}`;
+}
+
+function taskKey(featureId: string, startPointKey: unknown, index: number): string {
+  const key = typeof startPointKey === "string" || typeof startPointKey === "number" ? String(startPointKey) : "none";
+  return `${featureId}:${key}:${index}`;
+}
+
+export class NwtResourceSchemaError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NwtResourceSchemaError";
+  }
+}
+
+/** Parse only AmbulanceBack features. FireV2 stays explicitly isolated until its geometry semantics are proven. */
+export function parseNwtResourceGeoJson(payload: unknown, observedAt = new Date().toISOString()): NwtResourceSnapshot {
+  if (!isRecord(payload)) throw new NwtResourceSchemaError("response envelope must be an object");
+  if (payload.status !== 200) throw new NwtResourceSchemaError("official response status is invalid");
+  const rawData = payload.data;
+  let collection: unknown;
+  try {
+    collection = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
+  } catch {
+    throw new NwtResourceSchemaError("data is not valid GeoJSON");
+  }
+  if (!isRecord(collection) || collection.type !== "FeatureCollection" || !Array.isArray(collection.features)) {
+    throw new NwtResourceSchemaError("data must be a GeoJSON FeatureCollection");
+  }
+  if (collection.features.length > NWT_RESOURCE_MAX_FEATURES) throw new NwtResourceSchemaError("feature limit exceeded");
+
+  const groups = new Map<string, { name: string; destination: NwtCoordinate; tasks: NwtAmbulanceTask[] }>();
+  let taskCount = 0;
+  for (const [featureIndex, feature] of collection.features.entries()) {
+    if (!isRecord(feature) || feature.type !== "Feature" || !isRecord(feature.properties)) {
+      throw new NwtResourceSchemaError(`features[${featureIndex}] has an invalid structure`);
+    }
+    const properties = feature.properties;
+    if (properties.type !== "AmbulanceBack") continue;
+    if (!isRecord(feature.geometry)) throw new NwtResourceSchemaError(`features[${featureIndex}].geometry is invalid`);
+    if (feature.geometry.type !== "Point") throw new NwtResourceSchemaError(`features[${featureIndex}].geometry must be Point`);
+    const featureId = boundedText(properties.featureId, `features[${featureIndex}].properties.featureId`, 80);
+    const hospitalName = boundedText(properties.endPointInfo, `features[${featureIndex}].properties.endPointInfo`);
+    const destination = destinationCoordinate(feature.geometry.coordinates, `features[${featureIndex}].geometry.coordinates`);
+    const rows = properties.caseList;
+    if (!Array.isArray(rows) || rows.length === 0) throw new NwtResourceSchemaError(`features[${featureIndex}].properties.caseList is invalid`);
+    const key = exactHospitalKey(hospitalName, destination);
+    const group = groups.get(key) || { name: hospitalName, destination, tasks: [] };
+    groups.set(key, group);
+    for (const [rowIndex, row] of rows.entries()) {
+      if (!isRecord(row)) throw new NwtResourceSchemaError(`caseList row ${rowIndex} is invalid`);
+      taskCount += 1;
+      if (taskCount > NWT_RESOURCE_MAX_TASKS) throw new NwtResourceSchemaError("task limit exceeded");
+      const vehicleName = row.startPointInfo === null || row.startPointInfo === undefined
+        ? null : boundedText(row.startPointInfo, `caseList[${rowIndex}].startPointInfo`);
+      group.tasks.push({
+        task_id: taskKey(featureId, row.startPointKey, rowIndex),
+        feature_id: featureId,
+        vehicle_name: vehicleName,
+        vehicle_start: optionalCoordinate(row.startPoint, `caseList[${rowIndex}].startPoint`),
+        route: route(row.path, `caseList[${rowIndex}].path`),
+      });
+    }
+  }
+  return {
+    source_id: "new-taipei-resource-map",
+    source_url: NWT_RESOURCE_SOURCE_URL,
+    observed_at: new Date(observedAt).toISOString(),
+    stale: false,
+    hospitals: [...groups.entries()].map(([hospitalId, group]) => ({
+      hospital_id: hospitalId,
+      hospital_name: group.name,
+      destination: group.destination,
+      task_count: group.tasks.length,
+      tasks: group.tasks,
+    })),
+  };
+}
+
+async function boundedTextResponse(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new NwtResourceSchemaError("official response body is missing");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > NWT_RESOURCE_MAX_BYTES) throw new NwtResourceSchemaError("official response exceeds the size limit");
+    chunks.push(value);
+  }
+  const joined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(joined);
+}
+
+function cacheResponse(snapshot: NwtResourceSnapshot, cachedAt: number): Response {
+  return Response.json(snapshot, {
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=60",
+      "X-NWT-Resource-Cached-At": String(cachedAt),
+    },
+  });
+}
+
+async function cachedSnapshot(cache: Cache): Promise<{ snapshot: NwtResourceSnapshot; cachedAt: number } | null> {
+  const response = await cache.match(NWT_RESOURCE_CACHE_KEY);
+  if (!response) return null;
+  const cachedAt = Number(response.headers.get("X-NWT-Resource-Cached-At"));
+  if (!Number.isFinite(cachedAt)) return null;
+  try {
+    const snapshot = await response.json() as NwtResourceSnapshot;
+    if (!snapshot || !Array.isArray(snapshot.hospitals) || typeof snapshot.observed_at !== "string") return null;
+    return { snapshot, cachedAt };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchNwtResourceSnapshot(fetcher: typeof fetch, cache = caches.default, now = Date.now()): Promise<NwtResourceSnapshot> {
+  const prior = await cachedSnapshot(cache);
+  if (prior && now - prior.cachedAt <= NWT_RESOURCE_CACHE_TTL_MS) return { ...prior.snapshot, stale: false };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), NWT_RESOURCE_TIMEOUT_MS);
+  try {
+    const response = await fetcher(NWT_RESOURCE_SOURCE_URL, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+      redirect: "error",
+    });
+    if (!response.ok) throw new NwtResourceSchemaError(`official response HTTP ${response.status}`);
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.toLowerCase().includes("application/json")) throw new NwtResourceSchemaError("official response content type is invalid");
+    const body = await boundedTextResponse(response);
+    let parsed: unknown;
+    try { parsed = JSON.parse(body); } catch { throw new NwtResourceSchemaError("official response is not valid JSON"); }
+    const snapshot = parseNwtResourceGeoJson(parsed, new Date(now).toISOString());
+    await cache.put(NWT_RESOURCE_CACHE_KEY, cacheResponse(snapshot, now));
+    return snapshot;
+  } catch (error) {
+    if (prior && now - prior.cachedAt <= NWT_RESOURCE_STALE_TTL_MS) return { ...prior.snapshot, stale: true };
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function routeNwtResources(request: Request, enabled: boolean, fetcher: typeof fetch = fetch): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (url.pathname !== "/api/resources/new-taipei") return null;
+  if (request.method !== "GET") return errorResponse(405, "METHOD_NOT_ALLOWED", "Only GET is supported");
+  if (!enabled) return errorResponse(404, "NOT_FOUND", "Endpoint not found");
+  try {
+    return jsonResponse({ data: await fetchNwtResourceSnapshot(fetcher) }, 200, "public, max-age=60");
+  } catch (error) {
+    return errorResponse(503, "RESOURCE_DATA_UNAVAILABLE", "新北救援資源資料暫時無法取得");
+  }
+}

@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("列表案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=30"');
+    expect(html).toContain('src="/dashboard.js?v=31"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=30"');
+    expect(html).toContain('href="/dashboard.css?v=31"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -58,6 +58,8 @@ describe("Dashboard", () => {
     expect(html).toContain('id="scopeButton"');
     expect(html).toContain('id="scopePopover"');
     expect(html).toContain('id="mapEventHud"');
+    expect(html).toContain('id="nwtResourceStatus"');
+    expect(html).toContain('救護送醫目的地，非案件發生位置');
     expect(html.match(/<strong>LIVE<\/strong>/g)).toHaveLength(1);
     expect(html).toContain("地圖動態");
     expect(html).toContain("監看中");
@@ -72,6 +74,12 @@ describe("Dashboard", () => {
     const response = await request("/ops/monitoring");
     expect(response.status).toBe(404);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("keeps the independent New Taipei resource endpoint closed by default", async () => {
+    const response = await request("/api/resources/new-taipei");
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain("cases");
   });
 
   it("serves a responsive map-first live workspace with safe incremental JavaScript", async () => {
@@ -160,6 +168,14 @@ describe("Dashboard", () => {
     expect(js).toContain('return "animal"');
     expect(js).toContain('return "generic"');
     expect(js).toContain("function popupContent(item)");
+    expect(js).toContain('getNwtResources()');
+    expect(js).toContain('"/api/resources/new-taipei"');
+    expect(js).toContain("function syncNwtResources(snapshot)");
+    expect(js).toContain("function clearNwtResourceRoute()");
+    expect(js).toContain("function selectNwtResourceTask(hospital,task)");
+    expect(js).toContain("task.vehicle_start");
+    expect(js).toContain("hospital.hospital_id");
+    expect(css).toContain(".nwt-resource-marker");
     expect(js).toContain("makeStatusBadge(item)");
     expect(js).toContain('byId("mapLegendToggle")');
     expect(js).toContain('shell.classList.add("is-status-changed")');

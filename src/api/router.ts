@@ -4,8 +4,11 @@ import { errorResponse } from "./common";
 import { health, systemStatus } from "./health";
 import { statsAnalytics, statsDaily, statsSummary } from "./stats";
 import { apiMetadata } from "./meta";
+import { routeNwtResources } from "../resources/new-taipei";
 
 export async function routeApi(request: Request, db: D1Database, config: AppConfig): Promise<Response> {
+  const nwtResources = await routeNwtResources(request, config.nwtResourceMapEnabled);
+  if (nwtResources) return nwtResources;
   if (request.method !== "GET") return errorResponse(405, "METHOD_NOT_ALLOWED", "Only GET is supported");
   const path = new URL(request.url).pathname;
   if (path === "/health") return health(db, config);

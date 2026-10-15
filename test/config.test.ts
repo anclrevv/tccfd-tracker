@@ -18,6 +18,7 @@ describe("configuration", () => {
       telegramMaxAttempts: 5,
       publicLocationPrecision: "FULL",
       crawlerLeaseSeconds: 120,
+      nwtResourceMapEnabled: false,
     });
   });
 
@@ -29,6 +30,11 @@ describe("configuration", () => {
   it("requires an explicit boolean Telegram switch", () => {
     expect(() => getConfig({ ...env, TELEGRAM_ENABLED: "yes" } as unknown as Env))
       .toThrow(/TELEGRAM_ENABLED must be true or false/u);
+  });
+
+  it("keeps the New Taipei resource map independently feature-flagged", () => {
+    expect(getConfig({ ...env, NWT_RESOURCE_MAP_ENABLED: "true" } as unknown as Env).nwtResourceMapEnabled).toBe(true);
+    expect(() => getConfig({ ...env, NWT_RESOURCE_MAP_ENABLED: "yes" } as unknown as Env)).toThrow(/NWT_RESOURCE_MAP_ENABLED must be true or false/u);
   });
 
   it("fails closed for an unreviewed source adapter", () => {
