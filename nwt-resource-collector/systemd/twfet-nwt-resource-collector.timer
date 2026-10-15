@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll NWT map resource snapshot every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+RandomizedDelaySec=30
+Persistent=true
+Unit=twfet-nwt-resource-collector.service
+
+[Install]
+WantedBy=timers.target

@@ -1,5 +1,14 @@
 export const COLLECTOR_OBSERVATION_PATH = "/internal/collector/v1/observations";
 export const COLLECTOR_STATUS_PATH = "/internal/collector/v1/status";
+/**
+ * Isolated map-resource transport.  This deliberately does not share the
+ * incident collector endpoint or its source allowlist: accepted payloads can
+ * only update a short-lived NWT map snapshot and never reach reconciliation.
+ */
+export const NWT_RESOURCE_INGEST_PATH = "/internal/resources/v1/new-taipei";
+export const NWT_RESOURCE_PROTOCOL_VERSION = 1;
+export const MAX_NWT_RESOURCE_REQUEST_BYTES = 600_000;
+export const NWT_RESOURCE_NONCE_RETENTION_MS = 10 * 60_000;
 export const COLLECTOR_PROTOCOL_VERSION = 1;
 export const MAX_COLLECTOR_REQUEST_BYTES = 1_200_000;
 export const MAX_COLLECTOR_BODY_BYTES = 1_048_576;

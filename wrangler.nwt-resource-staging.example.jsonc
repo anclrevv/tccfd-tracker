@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "twfet-nwt-resource-staging",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "ENVIRONMENT": "resource-staging",
+    "INGEST_SOURCE_IDS": "taichung-fire",
+    "PUBLIC_SOURCE_IDS": "taichung-fire",
+    "COLLECTOR_ENABLED": "false",
+    "COLLECTOR_SOURCE_IDS": "",
+    "MAX_SOURCES_PER_INVOCATION": "1",
+    "CRAWL_MAX_PAGES": "1",
+    "CRAWL_TIMEOUT_MS": "15000",
+    "CRAWL_MAX_HTML_BYTES": "1048576",
+    "MISSING_THRESHOLD": "3",
+    "TELEGRAM_ENABLED": "false",
+    "TELEGRAM_UPDATE_MODE": "edit_only",
+    "TELEGRAM_MAX_ATTEMPTS": "1",
+    "PUBLIC_LOCATION_PRECISION": "DISTRICT",
+    "HEALTH_MAX_CRAWL_AGE_MINUTES": "15",
+    "CRAWLER_LEASE_SECONDS": "120",
+    "NWT_RESOURCE_MAP_ENABLED": "false"
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "twfet-nwt-resource-staging",
+    "database_id": "22222222-2222-2222-2222-222222222222",
+    "migrations_dir": "migrations"
+  }]
+}

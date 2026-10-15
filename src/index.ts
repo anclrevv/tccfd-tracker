@@ -1,5 +1,6 @@
 import { routeApi } from "./api/router";
 import { routeCollector } from "./collector/ingest";
+import { routeNwtResourceIngest } from "./resources/new-taipei-ingest";
 import { getConfig } from "./config";
 import { SourceFetchError } from "./crawler/fetch";
 import { runCrawler } from "./crawler/run";
@@ -120,6 +121,8 @@ async function scheduledRun(env: Env, scheduledTime = new Date()): Promise<Retur
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
+      const nwtResource = await routeNwtResourceIngest(request, env);
+      if (nwtResource) return nwtResource;
       const collector = await routeCollector(request, env);
       if (collector) return collector;
       // A collector-only staging Worker has no public API, dashboard or health

@@ -1,4 +1,5 @@
 import { errorResponse, jsonResponse } from "../api/common";
+import { storedNwtResourceSnapshot } from "./new-taipei-ingest";
 
 export const NWT_RESOURCE_SOURCE_URL = "https://e.ntpc.gov.tw/v3/api/map/dynamic/layer/rescue";
 export const NWT_RESOURCE_CACHE_KEY = "https://twfet.internal/resources/new-taipei";
@@ -295,13 +296,21 @@ export async function fetchNwtResourceSnapshot(fetcher: typeof fetch, cache = ca
   }
 }
 
-export async function routeNwtResources(request: Request, enabled: boolean, fetcher: typeof fetch = fetch): Promise<Response | null> {
+/**
+ * Public reader for a validated snapshot.  Legacy fetcher-only mode remains
+ * available to local NWT-R1 tests; production passes D1 and never makes an
+ * outbound official request on a dashboard read.
+ */
+export async function routeNwtResources(request: Request, enabled: boolean, fetcher: typeof fetch = fetch,
+  db?: D1Database): Promise<Response | null> {
   const url = new URL(request.url);
   if (url.pathname !== "/api/resources/new-taipei") return null;
   if (request.method !== "GET") return errorResponse(405, "METHOD_NOT_ALLOWED", "Only GET is supported");
   if (!enabled) return errorResponse(404, "NOT_FOUND", "Endpoint not found");
   try {
-    return jsonResponse({ data: await fetchNwtResourceSnapshot(fetcher) }, 200, "public, max-age=60");
+    const stored = db ? await storedNwtResourceSnapshot(db) : null;
+    if (db && !stored) return errorResponse(503, "RESOURCE_DATA_UNAVAILABLE", "新北救援資源資料暫時無法取得");
+    return jsonResponse({ data: stored ?? await fetchNwtResourceSnapshot(fetcher) }, 200, "public, max-age=60");
   } catch {
     return errorResponse(503, "RESOURCE_DATA_UNAVAILABLE", "新北救援資源資料暫時無法取得");
   }
