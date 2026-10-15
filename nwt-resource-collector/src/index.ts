@@ -1,4 +1,6 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import {
   canonicalSignature, NWT_RESOURCE_INGEST_PATH, NWT_RESOURCE_PROTOCOL_VERSION,
 } from "../../src/collector/protocol.ts";
@@ -74,7 +76,10 @@ export async function submitNwtOfficialSnapshot(settings = config(process.env), 
   await response.body?.cancel();
 }
 
-if (import.meta.main) {
+// Node 20 has no import.meta.main. The bundled artifact uses this conventional
+// ESM entrypoint check and is intentionally not a directly-executed .ts file.
+const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+if (isMain) {
   submitNwtOfficialSnapshot().then(() => process.exitCode = 0).catch((error: unknown) => {
     // No upstream payload, URL parameters, or secret material is logged.
     console.error(error instanceof Error ? error.message : "NWT_RESOURCE_COLLECTOR_FAILED");

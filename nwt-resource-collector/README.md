@@ -9,9 +9,12 @@ resource overlay. It is not the incident Collector and it never submits to
 1. Create an **isolated** D1 database and copy its ID into a private staging
    config based on `wrangler.nwt-resource-staging.example.jsonc`.
 2. Apply migrations to that staging database only.
-3. Configure `NWT_RESOURCE_COLLECTOR_CREDENTIALS` as a Worker secret with a
+3. Build `nwt-resource-collector/pi-runner.bundle.mjs` with
+   `pnpm nwt:resource-collector:build`; the Pi systemd unit runs this Node 20
+   compatible ESM artifact, never a TypeScript source file.
+4. Configure `NWT_RESOURCE_COLLECTOR_CREDENTIALS` as a Worker secret with a
    fresh, dedicated 256-bit hex secret; do not reuse `COLLECTOR_SECRET`.
-4. Put the matching three variables from `.env.example` in a Pi-only `0600`
+5. Put the matching three variables from `.env.example` in a Pi-only `0600`
    environment file, enable the separate user timer, and inspect only its
    bounded result metadata.
 

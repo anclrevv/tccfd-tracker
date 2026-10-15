@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import worker from "../src/index";
 import { canonicalSignature, NWT_RESOURCE_INGEST_PATH, sha256Hex, signCollectorRequest } from "../src/collector/protocol";
 import { routeNwtResources } from "../src/resources/new-taipei";
+import { NWT_RESOURCE_FRESH_TTL_MS, NWT_RESOURCE_STALE_TTL_MS, storedNwtResourceSnapshot } from "../src/resources/new-taipei-ingest";
 import fixture from "./fixtures/new-taipei-resource.json" with { type: "json" };
 
 const BASE = "https://local.example";
@@ -59,5 +60,23 @@ describe("isolated New Taipei resource ingest", () => {
     expect(enabled?.status).toBe(200);
     expect(await enabled?.json()).toMatchObject({ data: { source_id: "new-taipei-resource-map", stale: false } });
     expect((await routeNwtResources(new Request(BASE + "/api/resources/new-taipei"), false, fetch, env.DB))?.status).toBe(404);
+  });
+
+  it("keeps the newest concurrent snapshot and applies fresh, stale, and expiry boundaries", async () => {
+    const now = Date.now();
+    const olderAt = new Date(now - 1_000).toISOString();
+    const newerAt = new Date(now + 1_000).toISOString();
+    const [older, newer] = await Promise.all([
+      worker.fetch(await request(await payload(olderAt), { nonce: "nwt-concurrent-old-123456" }), configured()),
+      worker.fetch(await request(await payload(newerAt), { nonce: "nwt-concurrent-new-123456" }), configured()),
+    ]);
+    expect([older.status, newer.status]).toContain(200);
+    const stored = await env.DB.prepare("SELECT observed_at FROM nwt_resource_snapshots WHERE source_id = ?")
+      .bind("new-taipei-resource-map").first<{ observed_at: string }>();
+    expect(stored?.observed_at).toBe(newerAt);
+    const snapshotTime = Date.parse(newerAt);
+    expect(await storedNwtResourceSnapshot(env.DB, new Date(snapshotTime + NWT_RESOURCE_FRESH_TTL_MS - 1))).toMatchObject({ stale: false });
+    expect(await storedNwtResourceSnapshot(env.DB, new Date(snapshotTime + NWT_RESOURCE_FRESH_TTL_MS + 1))).toMatchObject({ stale: true });
+    expect(await storedNwtResourceSnapshot(env.DB, new Date(snapshotTime + NWT_RESOURCE_STALE_TTL_MS + 1))).toBeNull();
   });
 });

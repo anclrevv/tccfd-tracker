@@ -12,7 +12,8 @@ type RecordValue = Record<string, unknown>;
 
 const SOURCE_ID = "new-taipei-resource-map";
 const CLOCK_SKEW_MS = 5 * 60_000;
-const SNAPSHOT_TTL_MS = 30 * 60_000;
+export const NWT_RESOURCE_FRESH_TTL_MS = 5 * 60_000;
+export const NWT_RESOURCE_STALE_TTL_MS = 30 * 60_000;
 
 function isRecord(value: unknown): value is RecordValue {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -99,20 +100,26 @@ export async function routeNwtResourceIngest(request: Request, env: ResourceEnv)
     VALUES (?, ?, ?, ?) ON CONFLICT(collector_id, nonce) DO NOTHING RETURNING nonce`)
     .bind(collectorId, nonce, new Date(now).toISOString(), new Date(now + NWT_RESOURCE_NONCE_RETENTION_MS).toISOString()).first<{ nonce: string }>();
   if (!inserted) return reject("REPLAY", 409);
-  const current = await env.DB.prepare("SELECT observed_at, geojson_sha256 FROM nwt_resource_snapshots WHERE source_id = ?")
-    .bind(SOURCE_ID).first<{ observed_at: string; geojson_sha256: string }>();
-  if (current && payload.observed_at < current.observed_at) return reject("OUT_OF_ORDER_SNAPSHOT", 409);
-  if (current && payload.observed_at === current.observed_at && payload.geojson_sha256 === current.geojson_sha256) {
-    return jsonResponse({ accepted: true, already_processed: true }, 200, "no-store");
-  }
-  if (current && payload.observed_at === current.observed_at) return reject("CONFLICTING_SNAPSHOT", 409);
   // Persist only the validated, minimized projection—not the official raw body.
-  await env.DB.prepare(`INSERT INTO nwt_resource_snapshots (
+  // The WHERE clause is the ordering fence: concurrent older writes cannot
+  // replace a newer snapshot between a read and a later UPSERT.
+  const written = await env.DB.prepare(`INSERT INTO nwt_resource_snapshots (
     source_id, observed_at, received_at, geojson_sha256, snapshot_json, expires_at
   ) VALUES (?, ?, ?, ?, ?, ?)
   ON CONFLICT(source_id) DO UPDATE SET observed_at=excluded.observed_at, received_at=excluded.received_at,
-    geojson_sha256=excluded.geojson_sha256, snapshot_json=excluded.snapshot_json, expires_at=excluded.expires_at`)
-    .bind(SOURCE_ID, payload.observed_at, new Date(now).toISOString(), payload.geojson_sha256, JSON.stringify(snapshot), new Date(now + SNAPSHOT_TTL_MS).toISOString()).run();
+    geojson_sha256=excluded.geojson_sha256, snapshot_json=excluded.snapshot_json, expires_at=excluded.expires_at
+    WHERE excluded.observed_at > nwt_resource_snapshots.observed_at
+    RETURNING observed_at, geojson_sha256`)
+    .bind(SOURCE_ID, payload.observed_at, new Date(now).toISOString(), payload.geojson_sha256, JSON.stringify(snapshot), new Date(now + NWT_RESOURCE_STALE_TTL_MS).toISOString())
+    .all<{ observed_at: string; geojson_sha256: string }>();
+  if (written.results.length === 0) {
+    const current = await env.DB.prepare("SELECT observed_at, geojson_sha256 FROM nwt_resource_snapshots WHERE source_id = ?")
+      .bind(SOURCE_ID).first<{ observed_at: string; geojson_sha256: string }>();
+    if (current?.observed_at === payload.observed_at && current.geojson_sha256 === payload.geojson_sha256) {
+      return jsonResponse({ accepted: true, already_processed: true }, 200, "no-store");
+    }
+    return reject(current?.observed_at === payload.observed_at ? "CONFLICTING_SNAPSHOT" : "OUT_OF_ORDER_SNAPSHOT", 409);
+  }
   return jsonResponse({ accepted: true, observed_at: snapshot.observed_at, hospital_count: snapshot.hospitals.length }, 200, "no-store");
 }
 
@@ -123,7 +130,10 @@ export async function storedNwtResourceSnapshot(db: D1Database, now = new Date()
   let snapshot: unknown;
   try { snapshot = JSON.parse(row.snapshot_json); } catch { return null; }
   if (!isRecord(snapshot) || snapshot.source_id !== SOURCE_ID || !Array.isArray(snapshot.hospitals) || typeof snapshot.observed_at !== "string") return null;
-  return { ...(snapshot as unknown as NwtResourceSnapshot), stale: Date.parse(row.expires_at) <= now.getTime() };
+  const observedAt = Date.parse(snapshot.observed_at);
+  const expiresAt = Date.parse(row.expires_at);
+  if (!Number.isFinite(observedAt) || !Number.isFinite(expiresAt) || now.getTime() > expiresAt || now.getTime() - observedAt > NWT_RESOURCE_STALE_TTL_MS) return null;
+  return { ...(snapshot as unknown as NwtResourceSnapshot), stale: now.getTime() - observedAt > NWT_RESOURCE_FRESH_TTL_MS };
 }
 
 export { SOURCE_ID as NWT_RESOURCE_SOURCE_ID };
