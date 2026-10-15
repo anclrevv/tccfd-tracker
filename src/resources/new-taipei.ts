@@ -105,7 +105,7 @@ export type NwtResourceErrorKind =
 
 /** Internal failure classification. Route responses deliberately do not expose it. */
 export class NwtResourceError extends Error {
-  override readonly name = "NwtResourceError";
+  override readonly name: string = "NwtResourceError";
   constructor(message: string, readonly kind: NwtResourceErrorKind) {
     super(message);
   }
