@@ -14,7 +14,13 @@ export type LocationEvidenceReason =
   | "TEXT_ADDRESS_WITHOUT_VERIFIED_PUBLIC_PRECISION"
   | "NO_PUBLIC_ADDRESS";
 
-export interface UnverifiedLocationEvidence<SourceId extends "taipei-fire" | "pingtung-fire"> {
+export type ObservationLocationSourceId =
+  | "taipei-fire"
+  | "pingtung-fire"
+  | "taoyuan-fire"
+  | "chiayi-city-fire";
+
+export interface UnverifiedLocationEvidence<SourceId extends ObservationLocationSourceId> {
   source_id: SourceId;
   /** A coordinate is not emitted until the source contract is verified. */
   location: null;
@@ -88,6 +94,46 @@ export function inspectPingtungLocationEvidence(value: unknown): UnverifiedLocat
     observed_fields: hasAddress ? ["location"] : [],
     reason: hasAddress ? "TEXT_ADDRESS_WITHOUT_VERIFIED_PUBLIC_PRECISION" : "NO_PUBLIC_ADDRESS",
   };
+}
+
+function inspectTextLocationEvidence<SourceId extends "taoyuan-fire" | "chiayi-city-fire">(
+  sourceId: SourceId,
+  value: unknown,
+): UnverifiedLocationEvidence<SourceId> {
+  const row = record(value);
+  // TAO/CYI parser rows use `locationRaw`; accepting the official `location`
+  // spelling as well keeps this inspector useful with compact source fixtures.
+  // This is a source-contract quarantine, not a parser or geocoder.
+  const field = typeof row.locationRaw === "string" ? "locationRaw"
+    : typeof row.location === "string" ? "location" : null;
+  const hasAddress = field !== null && (row[field] as string).trim().length > 0;
+  const observedFields = hasAddress && field !== null ? [field] : [];
+  return {
+    source_id: sourceId,
+    location: null,
+    source_crs: null,
+    public_precision: null,
+    provenance: "OFFICIAL_FIELD_UNVERIFIED",
+    observed_fields: observedFields,
+    reason: hasAddress ? "TEXT_ADDRESS_WITHOUT_VERIFIED_PUBLIC_PRECISION" : "NO_PUBLIC_ADDRESS",
+  };
+}
+
+/**
+ * Taoyuan exposes a text 發生地點 column.  The existing background geocoder
+ * is for persisted Case rows only; it is not a safe coordinate pathway for
+ * short-lived observations, so this result always remains location-null.
+ */
+export function inspectTaoyuanLocationEvidence(value: unknown): UnverifiedLocationEvidence<"taoyuan-fire"> {
+  return inspectTextLocationEvidence("taoyuan-fire", value);
+}
+
+/**
+ * Chiayi City exposes a text 案發地點 column but no source coordinate or
+ * public precision contract.  Keep the map-only observation unlocated.
+ */
+export function inspectChiayiCityLocationEvidence(value: unknown): UnverifiedLocationEvidence<"chiayi-city-fire"> {
+  return inspectTextLocationEvidence("chiayi-city-fire", value);
 }
 
 /**
