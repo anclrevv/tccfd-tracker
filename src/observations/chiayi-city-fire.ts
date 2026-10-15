@@ -38,4 +38,3 @@ export function parseChiayiCityLiveObservationSnapshot(
 
 /** Alias retained for callers that name the source rather than the surface. */
 export const parseChiayiCityFireSnapshot = parseChiayiCityLiveObservationSnapshot;
-

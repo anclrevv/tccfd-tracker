@@ -40,4 +40,3 @@ export function parseTaoyuanLiveObservationSnapshot(
 
 /** Alias retained for callers that name the source rather than the surface. */
 export const parseTaoyuanFireSnapshot = parseTaoyuanLiveObservationSnapshot;
-

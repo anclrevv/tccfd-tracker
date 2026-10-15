@@ -59,4 +59,3 @@ describe("isolated TAO/CYI LIVE_OBSERVATION projections", () => {
     expect(() => parseChiayiCityLiveObservationSnapshot(cityEmpty.replace("無相關資訊", "系統維護中"))).toThrow();
   });
 });
-
