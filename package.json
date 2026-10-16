@@ -26,6 +26,8 @@
     "identity:capture-build": "node scripts/build-identity-capture.mjs",
     "identity:capture-runner-test": "pnpm identity:capture-build && node --test identity-research/pi-capture.node-test.mjs",
     "collector": "node collector/src/index.ts",
+    "nwt:resource-collector:build": "node scripts/build-nwt-resource-collector.mjs",
+    "nwt:resource-collector:test": "pnpm nwt:resource-collector:build && node --test nwt-resource-collector/pi-runner.node-test.mjs",
     "collector:doctor": "node collector/src/doctor.ts",
     "collector:staging:dry-run": "node scripts/check-collector-staging-config.mjs wrangler.collector-staging.example.jsonc --allow-placeholder && wrangler deploy --config wrangler.collector-staging.example.jsonc --dry-run",
     "collector:staging:smoke": "node scripts/staging-collector-smoke.mjs",

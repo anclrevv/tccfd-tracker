@@ -1,0 +1,14 @@
+[Unit]
+Description=TWFET New Taipei map-resource collector (isolated)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/tccfd-tracker
+EnvironmentFile=%h/.config/twfet/nwt-resource-collector.env
+ExecStart=/usr/bin/node %h/tccfd-tracker/nwt-resource-collector/pi-runner.bundle.mjs
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=read-only
+ReadWritePaths=%h/.cache/twfet-nwt-resource
