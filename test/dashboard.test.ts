@@ -172,6 +172,15 @@ describe("Dashboard", () => {
     expect(js).toContain('"/api/resources/new-taipei"');
     expect(js).toContain("function syncNwtResources(snapshot)");
     expect(js).toContain("function clearNwtResourceRoute()");
+    expect(js).toContain("function clearNwtResourcePresentation()");
+    expect(js).toContain("function hideNwtResourcePresentation()");
+    expect(js).toContain("function showNwtResourceExpired()");
+    expect(js).toContain("function enforceNwtResourceFreshness()");
+    expect(js).toContain("nwtResourceFreshness(snapshot.observed_at,snapshot.stale)");
+    expect(js).toContain("shouldPollNwtResources(state.resourceLastAttemptAt)");
+    expect(js).toContain("if (!resource.enabled) { state.resourceEndpointEnabled = false; hideNwtResourcePresentation(); }");
+    expect(js).toContain("if (!selectedTaskPresent) clearNwtResourceRoute()");
+    expect(js).toContain('window.addEventListener("pageshow"');
     expect(js).toContain("function selectNwtResourceTask(hospital,task)");
     expect(js).toContain("task.vehicle_start");
     expect(js).toContain("hospital.hospital_id");
