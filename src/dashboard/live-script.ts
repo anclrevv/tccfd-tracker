@@ -37,7 +37,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     geographyFilter:null,geographyHover:null,refreshing:false,hiddenAt:null,refreshFeedbackTimer:null,map:null,markerLayer:null,
     markers:new Map(),metricInitialized:false,autoRefreshTimer:null,nextRefreshAt:null,refreshMessage:null,sourceMeta:null,
     scopeSourceId:"",scopeEpoch:0,pendingScopeRefresh:false,scopeCounts:new Map(),positions:new Map(),activityEvents:[],activityTimer:null,mapActivityTimer:null,mapMotion:null,
-    resourceLayer:null,resourceRouteLayer:null,resourceMarkers:new Map(),resourceSnapshot:null,resourceEndpointEnabled:null,resourceLastAttemptAt:0,selectedResourceTaskId:null,selectedResourceHospitalId:null
+    resourceLayer:null,resourceRouteLayer:null,resourceMarkers:new Map(),resourceSnapshot:null,resourceEndpointEnabled:null,resourceLastAttemptAt:0,resourceFreshnessTimer:null,selectedResourceTaskId:null,selectedResourceHospitalId:null
   };
 
   async function getJson(url) {
@@ -336,6 +336,8 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
   function clearNwtResourcePresentation() {
     clearNwtResourceRoute();
+    if (state.resourceFreshnessTimer !== null) clearTimeout(state.resourceFreshnessTimer);
+    state.resourceFreshnessTimer = null;
     state.resourceMarkers.forEach((record) => { if (state.resourceLayer) state.resourceLayer.removeLayer(record.marker); });
     state.resourceMarkers.clear(); state.resourceSnapshot = null;
     byId("nwtResourceLegend").hidden = true;
@@ -360,7 +362,8 @@ export const LIVE_DASHBOARD_JS = `(() => {
     hospital.tasks.forEach((task,index) => { const button = document.createElement("button"); button.type = "button"; button.className = "nwt-task-button"; button.textContent = nwtTaskLabel(task,index); button.setAttribute("aria-label",nwtTaskLabel(task,index) + "，顯示官方任務路徑"); button.addEventListener("click",() => selectNwtResourceTask(hospital,task)); tasks.append(button); }); popup.append(tasks); return popup;
   }
   function selectNwtResourceTask(hospital,task) {
-    if (!state.map || !state.resourceRouteLayer) return; clearNwtResourceRoute(); state.selectedResourceTaskId = task.task_id; state.selectedResourceHospitalId = hospital.hospital_id;
+    enforceNwtResourceFreshness();
+    if (!state.resourceSnapshot || !state.map || !state.resourceRouteLayer) return; clearNwtResourceRoute(); state.selectedResourceTaskId = task.task_id; state.selectedResourceHospitalId = hospital.hospital_id;
     const record = state.resourceMarkers.get(hospital.hospital_id); if (record) { record.marker.setIcon(nwtHospitalIcon(hospital.tasks.length,true)); record.marker.setPopupContent(nwtPopupContent(hospital,state.resourceSnapshot,task.task_id)); record.marker.openPopup(); }
     const points = []; if (task.vehicle_start) points.push([task.vehicle_start.latitude,task.vehicle_start.longitude]); (task.route || []).forEach((point) => points.push([point.latitude,point.longitude])); points.push([hospital.destination.latitude,hospital.destination.longitude]);
     if (points.length >= 2) window.L.polyline(points,{color:"#126277",weight:4,opacity:.84,lineJoin:"round"}).addTo(state.resourceRouteLayer);
@@ -373,7 +376,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
     state.resourceEndpointEnabled = true;
     const freshness = nwtResourceFreshness(snapshot.observed_at,snapshot.stale);
     if (freshness === "expired") { showNwtResourceExpired(); return; }
-    state.resourceSnapshot = {...snapshot,stale:freshness === "stale"}; const wanted = new Set(); const hospitals = Array.isArray(snapshot.hospitals) ? snapshot.hospitals : []; let selectedTaskPresent = !state.selectedResourceTaskId;
+    // A task key is snapshot-scoped; never carry a selected route across a new observation.
+    if (state.resourceSnapshot && state.resourceSnapshot.observed_at !== snapshot.observed_at) clearNwtResourceRoute();
+    state.resourceSnapshot = {...snapshot,stale:freshness === "stale"}; scheduleNwtResourceFreshness(); const wanted = new Set(); const hospitals = Array.isArray(snapshot.hospitals) ? snapshot.hospitals : []; let selectedTaskPresent = !state.selectedResourceTaskId;
     hospitals.forEach((hospital) => { if (!hospital || !hospital.hospital_id || !hospital.destination || !Array.isArray(hospital.tasks) || !hospital.tasks.length) return; wanted.add(hospital.hospital_id); const position = [hospital.destination.latitude,hospital.destination.longitude]; const existing = state.resourceMarkers.get(hospital.hospital_id); const label = "新北救護送醫目的地：" + (hospital.hospital_name || "未提供名稱") + "，" + hospital.tasks.length + " 筆任務";
       if (state.selectedResourceHospitalId === hospital.hospital_id && hospital.tasks.some((task) => task.task_id === state.selectedResourceTaskId)) selectedTaskPresent = true;
       if (existing) { existing.hospital = hospital; existing.marker.setLatLng(position); existing.marker.setIcon(nwtHospitalIcon(hospital.tasks.length,state.selectedResourceHospitalId === hospital.hospital_id)); existing.marker.setPopupContent(nwtPopupContent(hospital,snapshot,state.selectedResourceTaskId)); existing.marker.options.title = label; existing.marker.options.alt = label; }
@@ -385,11 +390,18 @@ export const LIVE_DASHBOARD_JS = `(() => {
     setNwtResourceStatus(freshness === "stale" ? "新北資源 · 資料可能過期" : "🏥 新北 · " + wanted.size + " 所目的地",freshness === "stale"); byId("nwtResourceLegend").hidden = false; byId("mapEmpty").hidden = true;
   }
   function showNwtResourceProblem() { clearNwtResourcePresentation(); setNwtResourceStatus("新北資源 · 暫時無法驗證，已隱藏",true); }
+  function scheduleNwtResourceFreshness() {
+    if (state.resourceFreshnessTimer !== null) clearTimeout(state.resourceFreshnessTimer);
+    if (!state.resourceSnapshot) { state.resourceFreshnessTimer = null; return; }
+    const delay = nwtFreshnessDelay(state.resourceSnapshot.observed_at,state.resourceSnapshot.stale);
+    state.resourceFreshnessTimer = setTimeout(() => { state.resourceFreshnessTimer = null; enforceNwtResourceFreshness(); },delay);
+  }
   function enforceNwtResourceFreshness() {
     if (!state.resourceSnapshot) return;
     const freshness = nwtResourceFreshness(state.resourceSnapshot.observed_at,state.resourceSnapshot.stale);
     if (freshness === "expired") { showNwtResourceExpired(); return; }
-    if (freshness === "stale") setNwtResourceStatus("新北資源 · 資料可能過期",true);
+    if (freshness === "stale") { state.resourceSnapshot.stale = true; setNwtResourceStatus("新北資源 · 資料可能過期",true); }
+    scheduleNwtResourceFreshness();
   }
   function markerIcon(item,types) {
     const shell = document.createElement("div"); shell.className = "case-marker-shell"; shell.style.setProperty("--status-color",statusColorVariable(item)); if (item.coordinate_precision === "DISTRICT") shell.classList.add("is-approximate");

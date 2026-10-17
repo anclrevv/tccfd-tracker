@@ -4,6 +4,7 @@ import {
   NWT_RESOURCE_POLL_INTERVAL_MS,
   NWT_RESOURCE_STALE_TTL_MS,
   nwtResourceFreshness,
+  nwtFreshnessDelay,
   shouldPollNwtResources,
 } from "../src/dashboard/nwt-resource-presentation";
 
@@ -27,5 +28,13 @@ describe("NWT resource map presentation guard", () => {
     expect(shouldPollNwtResources(0, observedAtMs)).toBe(true);
     expect(shouldPollNwtResources(observedAtMs, observedAtMs + NWT_RESOURCE_POLL_INTERVAL_MS - 1)).toBe(false);
     expect(shouldPollNwtResources(observedAtMs, observedAtMs + NWT_RESOURCE_POLL_INTERVAL_MS)).toBe(true);
+  });
+
+  it("schedules exact freshness boundaries with a fake clock", () => {
+    expect(nwtFreshnessDelay(observedAt, false, observedAtMs)).toBe(NWT_RESOURCE_FRESH_TTL_MS + 1);
+    expect(nwtFreshnessDelay(observedAt, false, observedAtMs + NWT_RESOURCE_FRESH_TTL_MS + 1))
+      .toBe(NWT_RESOURCE_STALE_TTL_MS - NWT_RESOURCE_FRESH_TTL_MS);
+    expect(nwtFreshnessDelay(observedAt, true, observedAtMs)).toBe(NWT_RESOURCE_STALE_TTL_MS + 1);
+    expect(nwtFreshnessDelay(observedAt, true, observedAtMs + NWT_RESOURCE_STALE_TTL_MS + 1)).toBe(0);
   });
 });

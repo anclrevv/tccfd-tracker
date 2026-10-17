@@ -27,6 +27,17 @@ export function shouldPollNwtResources(lastAttemptAt: number, now = Date.now()):
   return !Number.isFinite(lastAttemptAt) || lastAttemptAt <= 0 || now - lastAttemptAt >= NWT_RESOURCE_POLL_INTERVAL_MS;
 }
 
+/** Schedule the next freshness boundary, not a periodic approximation of it. */
+export function nwtFreshnessDelay(observedAt: string, declaredStale: boolean, now = Date.now()): number {
+  const timestamp = Date.parse(observedAt);
+  if (!Number.isFinite(timestamp)) return 0;
+  const age = Math.max(0, now - timestamp);
+  if (age > NWT_RESOURCE_STALE_TTL_MS) return 0;
+  const boundary = declaredStale || age > NWT_RESOURCE_FRESH_TTL_MS
+    ? NWT_RESOURCE_STALE_TTL_MS : NWT_RESOURCE_FRESH_TTL_MS;
+  return Math.max(1, timestamp + boundary + 1 - now);
+}
+
 /** A small self-contained browser copy; the dashboard script is intentionally shipped without module imports. */
 export const NWT_RESOURCE_PRESENTATION_JS = `
   const NWT_RESOURCE_FRESH_TTL_MS = ${NWT_RESOURCE_FRESH_TTL_MS};
@@ -43,5 +54,13 @@ export const NWT_RESOURCE_PRESENTATION_JS = `
   }
   function shouldPollNwtResources(lastAttemptAt,now = Date.now()) {
     return !Number.isFinite(lastAttemptAt) || lastAttemptAt <= 0 || now - lastAttemptAt >= NWT_RESOURCE_POLL_INTERVAL_MS;
+  }
+  function nwtFreshnessDelay(observedAt,declaredStale,now = Date.now()) {
+    const timestamp = Date.parse(observedAt);
+    if (!Number.isFinite(timestamp)) return 0;
+    const age = Math.max(0,now - timestamp);
+    if (age > NWT_RESOURCE_STALE_TTL_MS) return 0;
+    const boundary = declaredStale || age > NWT_RESOURCE_FRESH_TTL_MS ? NWT_RESOURCE_STALE_TTL_MS : NWT_RESOURCE_FRESH_TTL_MS;
+    return Math.max(1,timestamp + boundary + 1 - now);
   }
 `;
