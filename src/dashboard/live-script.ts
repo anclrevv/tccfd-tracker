@@ -11,6 +11,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
   const LONG_RESUME_MS = 120000;
   const MAX_API_PAGES = 5;
   const MAX_MOTION_CHANGES = 6;
+  const NWT_RESOURCE_SCOPE_ID = "__new_taipei_resource_map__";
   const FALLBACK_MAP_CENTER = [23.75,121.0];
   const NEW_CASE_FOCUS_TTL_MS = 180000;
   const ACTIVITY_WINDOW_MS = 3600000;
@@ -36,7 +37,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     cases:[],initialized:false,removedIds:new Set(),changes:new Map(),selectedId:null,hoveredId:null,quickStatus:"",
     geographyFilter:null,geographyHover:null,refreshing:false,hiddenAt:null,refreshFeedbackTimer:null,map:null,markerLayer:null,
     markers:new Map(),metricInitialized:false,autoRefreshTimer:null,nextRefreshAt:null,refreshMessage:null,sourceMeta:null,
-    scopeSourceId:"",scopeEpoch:0,pendingScopeRefresh:false,scopeCounts:new Map(),positions:new Map(),activityEvents:[],activityTimer:null,mapActivityTimer:null,mapMotion:null,
+    scopeSourceId:"",mapResourceFocus:false,scopeEpoch:0,pendingScopeRefresh:false,scopeCounts:new Map(),positions:new Map(),activityEvents:[],activityTimer:null,mapActivityTimer:null,mapMotion:null,
     resourceLayer:null,resourceRouteLayer:null,resourceMarkers:new Map(),resourceSnapshot:null,resourceEndpointEnabled:null,resourceLastAttemptAt:0,resourceFreshnessTimer:null,selectedResourceTaskId:null,selectedResourceHospitalId:null
   };
 
@@ -175,6 +176,12 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const sources = state.sourceMeta && Array.isArray(state.sourceMeta.registered_sources) ? state.sourceMeta.registered_sources : [];
     return sources.filter((source) => source.enabled);
   }
+  function scopeMenuEntries() {
+    const entries = [{id:"",municipality:"全台公開來源",kind:"cases"}].concat(scopeSources().map((source) => ({...source,kind:"cases"})));
+    if (state.resourceEndpointEnabled === true) entries.push({id:NWT_RESOURCE_SCOPE_ID,municipality:"新北市（地圖資源）",kind:"resource"});
+    return entries;
+  }
+  function selectedScopeId() { return state.mapResourceFocus ? NWT_RESOURCE_SCOPE_ID : state.scopeSourceId; }
   function scopeSource() { return scopeSources().find((source) => source.id === state.scopeSourceId) || null; }
   function mapConfigForScope() {
     const selected = scopeSource(); if (selected) return selected.map;
@@ -188,27 +195,36 @@ export const LIVE_DASHBOARD_JS = `(() => {
     else state.scopeCounts.set(state.scopeSourceId,cases.length);
   }
   function scopeCount(sourceId) {
+    if (sourceId === NWT_RESOURCE_SCOPE_ID) return state.resourceMarkers.size;
     if (!sourceId) return Array.from(state.scopeCounts.values()).reduce((sum,count) => sum + count,0) || (!state.scopeSourceId ? state.cases.length : 0);
     return state.scopeCounts.get(sourceId) || (state.scopeSourceId === sourceId ? state.cases.length : 0);
   }
   function updateScopeButton() {
-    const selected = scopeSource(); const label = selected ? selected.municipality : "全台公開來源"; const count = scopeCount(state.scopeSourceId);
+    const selected = scopeSource();
+    if (state.mapResourceFocus) {
+      byId("scopeButtonLabel").textContent = "新北市地圖資源";
+      byId("scopeButtonCount").textContent = "地圖焦點 · " + scopeCount(NWT_RESOURCE_SCOPE_ID) + " 所目的地";
+      return;
+    }
+    const label = selected ? selected.municipality : "全台公開來源"; const count = scopeCount(state.scopeSourceId);
     byId("scopeButtonLabel").textContent = label; byId("scopeButtonCount").textContent = count + " 件即時";
   }
   function renderScopeOptions(query) {
     const target = byId("scopeOptions"); target.replaceChildren(); const normalized = (query || "").trim().toLocaleLowerCase("zh-TW");
-    const entries = [{id:"",municipality:"全台公開來源"}].concat(scopeSources()).filter((source) => !normalized || source.municipality.toLocaleLowerCase("zh-TW").includes(normalized));
+    const entries = scopeMenuEntries().filter((source) => !normalized || source.municipality.toLocaleLowerCase("zh-TW").includes(normalized));
     entries.forEach((source) => {
-      const option = document.createElement("button"); option.type = "button"; option.className = "scope-option"; option.dataset.sourceId = source.id; option.setAttribute("role","option"); option.setAttribute("aria-selected",String(source.id === state.scopeSourceId)); option.tabIndex = source.id === state.scopeSourceId ? 0 : -1;
-      const label = document.createElement("span"); label.textContent = source.municipality; const count = document.createElement("strong"); count.textContent = scopeCount(source.id) + " 件"; option.append(label,count);
+      const option = document.createElement("button"); option.type = "button"; option.className = "scope-option"; option.dataset.sourceId = source.id; option.setAttribute("role","option"); option.setAttribute("aria-selected",String(source.id === selectedScopeId())); option.tabIndex = source.id === selectedScopeId() ? 0 : -1;
+      const label = document.createElement("span"); label.textContent = source.municipality;
+      if (source.kind === "resource") { const detail = document.createElement("small"); detail.className = "scope-option-detail"; detail.textContent = "只定位地圖；案件列表與統計維持全台"; label.append(detail); }
+      const count = document.createElement("strong"); count.textContent = source.kind === "resource" ? scopeCount(source.id) + " 所目的地" : scopeCount(source.id) + " 件"; option.append(label,count);
       option.addEventListener("click",() => chooseScope(source.id)); target.append(option);
     });
     if (!entries.length) { const empty = document.createElement("p"); empty.className = "empty-copy"; empty.textContent = "找不到符合的公開縣市"; target.append(empty); }
   }
   function populateScopeSelector() {
     const select = byId("scopeSelector"); const selected = state.scopeSourceId; const fragment = document.createDocumentFragment();
-    [{id:"",municipality:"全台公開來源"}].concat(scopeSources()).forEach((source) => { const option = document.createElement("option"); option.value = source.id; option.textContent = source.municipality; fragment.append(option); });
-    select.replaceChildren(fragment); select.value = scopeSources().some((source) => source.id === selected) ? selected : "";
+    scopeMenuEntries().forEach((source) => { const option = document.createElement("option"); option.value = source.id; option.textContent = source.municipality; fragment.append(option); });
+    select.replaceChildren(fragment); select.value = state.mapResourceFocus ? NWT_RESOURCE_SCOPE_ID : scopeSources().some((source) => source.id === selected) ? selected : "";
     updateScopeButton(); renderScopeOptions(byId("scopeSearch").value);
   }
   function openScopeMenu() {
@@ -219,7 +235,15 @@ export const LIVE_DASHBOARD_JS = `(() => {
     byId("scopePopover").hidden = true; byId("scopeBackdrop").hidden = true; byId("scopeButton").setAttribute("aria-expanded","false"); if (returnFocus) byId("scopeButton").focus();
   }
   function chooseScope(sourceId) {
-    if (sourceId === state.scopeSourceId) { closeScopeMenu(true); return; }
+    if (sourceId === NWT_RESOURCE_SCOPE_ID) {
+      if (state.resourceEndpointEnabled !== true) { closeScopeMenu(true); return; }
+      state.mapResourceFocus = true; state.scopeSourceId = ""; byId("scopeSelector").value = NWT_RESOURCE_SCOPE_ID; clearNwtResourceRoute();
+      const points = Array.from(state.resourceMarkers.values()).map((record) => record.marker.getLatLng());
+      if (points.length && state.map) state.map.fitBounds(points,{padding:[34,34],maxZoom:11,animate:!reducedMotion.matches});
+      closeScopeMenu(true); updateScopeButton(); renderScopeOptions(byId("scopeSearch").value); return;
+    }
+    if (sourceId === state.scopeSourceId && !state.mapResourceFocus) { closeScopeMenu(true); return; }
+    state.mapResourceFocus = false;
     state.scopeEpoch += 1; state.scopeSourceId = sourceId; byId("scopeSelector").value = sourceId; state.cases = []; state.removedIds = new Set(); state.positions = new Map(); state.initialized = false; state.selectedId = null; state.hoveredId = null; state.geographyFilter = null; state.activityEvents = [];
     closeScopeMenu(true); if (byId("caseDialog").open) byId("caseDialog").close(); clearNwtResourceRoute(); if (state.mapMotion) state.mapMotion.resetForScope(mapConfigForScope()); state.markers.forEach((record) => { if (record.removeTimer) clearTimeout(record.removeTimer); if (record.glideFrame) cancelAnimationFrame(record.glideFrame); }); if (state.markerLayer) state.markerLayer.clearLayers(); state.markers.clear(); clearTimeout(state.mapActivityTimer); byId("mapActivity").querySelector("span").textContent = "監看中"; byId("mapActivity").classList.remove("has-event"); byId("clearGeography").hidden = true; renderActivity(); renderGeography(); renderFeed([]); refreshNow(false,true);
   }
@@ -341,6 +365,8 @@ export const LIVE_DASHBOARD_JS = `(() => {
     state.resourceMarkers.forEach((record) => { if (state.resourceLayer) state.resourceLayer.removeLayer(record.marker); });
     state.resourceMarkers.clear(); state.resourceSnapshot = null;
     byId("nwtResourceLegend").hidden = true;
+    if (state.mapResourceFocus) { state.mapResourceFocus = false; byId("scopeSelector").value = ""; updateScopeButton(); }
+    if (state.sourceMeta) populateScopeSelector();
   }
   function setNwtResourceStatus(text,isStale) {
     const status = byId("nwtResourceStatus"); status.hidden = false; status.textContent = text; status.classList.toggle("is-stale",Boolean(isStale));
@@ -375,7 +401,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     if (!snapshot || !initializeMap()) return;
     state.resourceEndpointEnabled = true;
     const freshness = nwtResourceFreshness(snapshot.observed_at,snapshot.stale);
-    if (freshness === "expired") { showNwtResourceExpired(); return; }
+    if (freshness === "expired") { showNwtResourceExpired(); populateScopeSelector(); return; }
     // A task key is snapshot-scoped; never carry a selected route across a new observation.
     if (state.resourceSnapshot && state.resourceSnapshot.observed_at !== snapshot.observed_at) clearNwtResourceRoute();
     state.resourceSnapshot = {...snapshot,stale:freshness === "stale"}; scheduleNwtResourceFreshness(); const wanted = new Set(); const hospitals = Array.isArray(snapshot.hospitals) ? snapshot.hospitals : []; let selectedTaskPresent = !state.selectedResourceTaskId;
@@ -386,8 +412,8 @@ export const LIVE_DASHBOARD_JS = `(() => {
     });
     if (!selectedTaskPresent) clearNwtResourceRoute();
     state.resourceMarkers.forEach((record,id) => { if (wanted.has(id)) return; if (state.selectedResourceHospitalId === id) clearNwtResourceRoute(); state.resourceLayer.removeLayer(record.marker); state.resourceMarkers.delete(id); });
-    if (!wanted.size) { setNwtResourceStatus("新北資源 · 目前無救護任務",freshness === "stale"); byId("nwtResourceLegend").hidden = true; return; }
-    setNwtResourceStatus(freshness === "stale" ? "新北資源 · 資料可能過期" : "🏥 新北 · " + wanted.size + " 所目的地",freshness === "stale"); byId("nwtResourceLegend").hidden = false; byId("mapEmpty").hidden = true;
+    if (!wanted.size) { setNwtResourceStatus("新北資源 · 目前無救護任務",freshness === "stale"); byId("nwtResourceLegend").hidden = true; populateScopeSelector(); return; }
+    setNwtResourceStatus(freshness === "stale" ? "新北資源 · 資料可能過期" : "🏥 新北 · " + wanted.size + " 所目的地",freshness === "stale"); byId("nwtResourceLegend").hidden = false; byId("mapEmpty").hidden = true; populateScopeSelector();
   }
   function showNwtResourceProblem() { clearNwtResourcePresentation(); setNwtResourceStatus("新北資源 · 暫時無法驗證，已隱藏",true); }
   function scheduleNwtResourceFreshness() {
