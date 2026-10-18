@@ -1,4 +1,4 @@
-const DASHBOARD_ASSET_VERSION = "32";
+const DASHBOARD_ASSET_VERSION = "34";
 const HISTORY_ASSET_VERSION = "5";
 const ANALYTICS_ASSET_VERSION = "3";
 const SYSTEM_HEALTH_ASSET_VERSION = "2";
@@ -81,12 +81,12 @@ export const DASHBOARD_HTML = `<!doctype html>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
     <section class="live-workspace" aria-label="即時地圖與案件">
       <article class="map-panel" aria-labelledby="mapTitle">
-        <div class="panel-heading compact-panel-heading"><div><h2 id="mapTitle">即時地圖 · 列表案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 已定位</span><span id="nwtResourceStatus" class="nwt-resource-status" hidden></span><span id="mapActivity" class="live-activity-pill"><i aria-hidden="true"></i><span>監看中</span></span></div></div>
+        <div class="panel-heading compact-panel-heading"><div><h2 id="mapTitle">即時地圖 · 列表案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 已定位</span><span id="nwtResourceStatus" class="sr-only nwt-resource-status" role="status" aria-live="polite" hidden></span><span id="mapActivity" class="live-activity-pill"><i aria-hidden="true"></i><span>監看中</span></span></div></div>
         <div class="map-stage"><div id="caseMap" class="case-map" role="region" aria-label="進行中案件互動地圖"></div>
           <aside id="mapEventHud" class="map-event-hud is-idle" aria-label="即時地圖動態" aria-live="polite"><div class="map-event-hud-title"><span class="live-dot" aria-hidden="true"></span><strong>地圖動態</strong></div><div id="mapEventList" class="map-event-list"></div></aside>
           <div id="mapEmpty" class="map-empty map-overlay" aria-live="polite"><span aria-hidden="true">⌖</span><strong>正在載入背景定位結果</strong><p>地址定位由背景排程預先處理。</p></div>
           <div id="mapWarning" class="map-warning" role="status" hidden>地圖底圖暫時無法載入，案件標記仍可使用。</div>
-          <aside id="mapLegend" class="map-legend" aria-label="地圖圖例"><button id="mapLegendToggle" type="button" aria-expanded="false">ⓘ 圖例</button><div class="map-legend-content"><strong>圖例</strong><span>顏色＝案件狀態</span><div class="map-legend-statuses"><span class="status-dispatched">藍 已出動</span><span class="status-arrived">琥珀 已到達</span><span class="status-transporting">橘 送醫中</span><span class="status-left">紫 已離院</span><span class="status-returning">灰藍 返隊中</span><span class="status-returned">綠 已返隊</span><span class="status-unknown">灰 未知</span></div><p><i class="legend-border legend-border-solid" aria-hidden="true"></i>實線框＝道路／較精確定位</p><p><i class="legend-border legend-border-dashed" aria-hidden="true"></i>虛線框＝行政區約略定位</p><p id="nwtResourceLegend" hidden>🏥 新北救護送醫目的地（非案件位置）</p><small>圖示代表案件種類</small></div></aside></div>
+          <aside id="mapLegend" class="map-legend" aria-label="地圖圖例"><button id="mapLegendToggle" type="button" aria-expanded="false">ⓘ 圖例</button><div class="map-legend-content"><strong>圖例</strong><span>顏色＝案件狀態</span><div class="map-legend-statuses"><span class="status-dispatched">藍 已出動</span><span class="status-arrived">琥珀 已到達</span><span class="status-transporting">橘 送醫中</span><span class="status-left">紫 已離院</span><span class="status-returning">灰藍 返隊中</span><span class="status-returned">綠 已返隊</span><span class="status-unknown">灰 未知</span></div><p><i class="legend-border legend-border-solid" aria-hidden="true"></i>實線框＝道路／較精確定位</p><p><i class="legend-border legend-border-dashed" aria-hidden="true"></i>虛線框＝行政區約略定位</p><p id="nwtResourceLegend" class="sr-only" hidden>🏥 新北救護送醫目的地（非案件位置）</p><small>圖示代表案件種類</small></div></aside></div>
         <details class="map-note"><summary>ⓘ 定位說明</summary><p>地址定位為最佳努力結果，並非消防局提供的經緯度；道路無法定位時會改用行政區約略位置。新北市🏥圖示為官方救護送醫目的地，非案件發生位置。地圖與定位資料：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>、Nominatim。</p></details>
       </article>
 
