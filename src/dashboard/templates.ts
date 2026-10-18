@@ -92,7 +92,7 @@ export const DASHBOARD_HTML = `<!doctype html>
 
       <article class="case-panel live-feed-panel">
         <div class="panel-heading compact-panel-heading live-feed-heading">
-          <div><h2>即時案件</h2><p>目前仍出現在消防局即時災情列表中的案件</p></div>
+          <div><h2 id="caseFeedTitle">即時案件</h2><p id="caseFeedDescription">目前仍出現在消防局即時災情列表中的案件</p></div>
           <span id="caseCount" class="count-pill">0 筆</span>
         </div>
         <div id="quickFilters" class="quick-filters" aria-label="快速狀態篩選"></div>
@@ -108,13 +108,13 @@ export const DASHBOARD_HTML = `<!doctype html>
             <div class="filter-sheet-actions"><button id="resetButton" class="button button-quiet" type="button">清除條件</button><button id="applyFilters" class="button button-primary" type="button">套用</button></div>
           </div></details>
         </form>
-        <div class="feed-column-labels" aria-hidden="true"><span>受理</span><span>案類／案件／地點</span><span>派遣</span><span>狀態</span></div>
+        <div id="feedColumnLabels" class="feed-column-labels" aria-hidden="true"><span>受理</span><span>案類／案件／地點</span><span>派遣</span><span>狀態</span></div>
         <div id="caseFeed" class="case-feed" role="list" aria-busy="true">
           <div class="case-skeleton" role="status"><span></span><span></span><span></span></div>
           <div class="case-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
           <div class="case-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
         </div>
-        <div class="panel-footer feed-footer"><span id="feedMessage" aria-live="polite">正在建立即時資料基準…</span><a class="history-link" href="/history">查看今日全部案件 →</a></div>
+        <div class="panel-footer feed-footer"><span id="feedMessage" aria-live="polite">正在建立即時資料基準…</span><a id="caseHistoryLink" class="history-link" href="/history">查看今日全部案件 →</a></div>
       </article>
     </section>
 

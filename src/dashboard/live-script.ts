@@ -297,6 +297,11 @@ export const LIVE_DASHBOARD_JS = `(() => {
     if (types.includes("STATUS_CHANGED")) setTimeout(() => row.classList.remove("is-status-changed"),1000); if (types.includes("UNITS_CHANGED")) setTimeout(() => row.classList.remove("is-units-changed"),1400); if (types.includes("CASE_CREATED") || types.includes("CASE_REAPPEARED")) setTimeout(() => row.classList.remove("is-entering","is-reappeared"),3800);
   }
   function renderFeed(changes) {
+    if (state.mapResourceFocus) { renderNwtTaskFeed(); return; }
+    byId("caseFeedTitle").textContent = "即時案件";
+    byId("caseFeedDescription").textContent = "目前仍出現在消防局即時災情列表中的案件";
+    byId("quickFilters").hidden = false; byId("filterForm").hidden = false; byId("caseHistoryLink").hidden = false;
+    byId("feedColumnLabels").replaceChildren(...["受理","案類／案件／地點","派遣","狀態"].map((text) => { const label = document.createElement("span"); label.textContent = text; return label; }));
     const feed = byId("caseFeed"); feed.setAttribute("aria-busy","false"); const positions = new Map(Array.from(feed.querySelectorAll(".case-item")).map((node) => [node.dataset.caseId,node.getBoundingClientRect()])); const changesById = changeMap(changes); state.changes = changesById;
     changes.filter((change) => change.type === "CASE_NOT_LISTED").forEach((change) => { const row = feed.querySelector('[data-case-id="' + CSS.escape(change.caseId) + '"]'); if (!row) return; row.classList.add("is-leaving"); const tagSlot = row.querySelector(".case-title span:last-child"); tagSlot.replaceChildren(makeTag("離開即時列表","motion-label")); setTimeout(() => row.remove(),reducedMotion.matches ? 80 : 700); });
     const visible = filteredCases(); const visibleIds = new Set(visible.map((item) => item.id)); feed.querySelectorAll(".case-item:not(.is-leaving)").forEach((node) => { if (!visibleIds.has(node.dataset.caseId)) node.remove(); }); const fragment = document.createDocumentFragment();
@@ -304,6 +309,45 @@ export const LIVE_DASHBOARD_JS = `(() => {
     feed.querySelectorAll(".case-skeleton,.feed-empty").forEach((node) => node.remove()); feed.append(fragment); if (!visible.length) { const empty = document.createElement("p"); empty.className = "empty-copy feed-empty"; empty.textContent = state.mapResourceFocus ? "目前沒有可驗證的新北正式案件來源；地圖上的救護資源不代表事故案件。" : "沒有符合條件的即時案件"; feed.append(empty); }
     if (!reducedMotion.matches) feed.querySelectorAll(".case-item").forEach((node) => { const old = positions.get(node.dataset.caseId); if (!old) return; const next = node.getBoundingClientRect(); const dx = old.left - next.left; const dy = old.top - next.top; if (dx || dy) node.animate([{transform:"translate(" + dx + "px," + dy + "px)"},{transform:"none"}],{duration:300,easing:"cubic-bezier(.2,.8,.2,1)"}); });
     byId("caseCount").textContent = visible.length === state.cases.length ? state.cases.length + " 筆" : visible.length + " / " + state.cases.length + " 筆"; byId("feedMessage").textContent = state.mapResourceFocus ? "僅列出新北正式案件；救護資源地圖不會加入案件列表。" : "受理時間為官方資料；相對時間表示受理至今。";
+  }
+
+  function renderNwtTaskFeed() {
+    const feed = byId("caseFeed"); const snapshot = state.resourceSnapshot;
+    byId("caseFeedTitle").textContent = "新北救護任務";
+    byId("caseFeedDescription").textContent = "官方觀測任務清單；點選項目可查看地圖路徑（非正式案件紀錄）";
+    byId("quickFilters").hidden = true; byId("filterForm").hidden = true; byId("caseHistoryLink").hidden = true;
+    byId("feedColumnLabels").replaceChildren(...["最後觀測","送醫目的地","車輛","地圖"].map((text) => { const label = document.createElement("span"); label.textContent = text; return label; }));
+    feed.setAttribute("aria-busy","false"); feed.replaceChildren();
+    const observed = snapshot && snapshot.observed_at ? dateTimeFormatter.format(new Date(snapshot.observed_at)) : "未提供";
+    const entries = [];
+    if (snapshot && Array.isArray(snapshot.hospitals)) snapshot.hospitals.forEach((hospital) => {
+      if (!hospital || !Array.isArray(hospital.tasks)) return;
+      hospital.tasks.forEach((task,index) => entries.push({hospital,task,index}));
+    });
+    entries.forEach(({hospital,task,index}) => {
+      const row = document.createElement("article"); row.className = "case-item nwt-task-case-item"; row.setAttribute("role","listitem"); row.tabIndex = 0;
+      row.dataset.resourceHospitalId = hospital.hospital_id; row.dataset.resourceTaskId = task.task_id;
+      row.setAttribute("aria-label",nwtTaskLabel(task,index) + "，送醫目的地 " + (hospital.hospital_name || "官方未提供") + "；非正式案件紀錄；按 Enter 查看任務路徑");
+      const time = document.createElement("div"); time.className = "case-time"; const timeLabel = document.createElement("strong"); timeLabel.textContent = "觀測"; const timeValue = document.createElement("span"); timeValue.textContent = observed; time.append(timeLabel,timeValue);
+      const summary = document.createElement("div"); summary.className = "case-summary"; const title = document.createElement("div"); title.className = "case-title"; const destination = document.createElement("strong"); destination.textContent = hospital.hospital_name || "官方未提供送醫目的地"; title.append(destination,makeTag("救護任務","nwt-task-badge")); const location = document.createElement("div"); location.className = "case-location"; location.textContent = "送醫目的地，非案件發生位置"; summary.append(title,location);
+      const vehicle = document.createElement("div"); vehicle.className = "case-units"; vehicle.textContent = task.vehicle_name || "官方未提供車輛";
+      const action = document.createElement("div"); action.className = "case-status nwt-task-action"; action.textContent = task.route && task.route.length ? "點選查看路徑" : "點選查看任務";
+      row.append(time,summary,vehicle,action);
+      const select = () => { if (state.resourceSnapshot !== snapshot) return; selectNwtResourceTask(hospital,task); updateNwtTaskFeedSelection(); };
+      row.addEventListener("click",select); row.addEventListener("keydown",(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); } });
+      feed.append(row);
+    });
+    if (!entries.length) { const empty = document.createElement("p"); empty.className = "empty-copy feed-empty"; empty.textContent = "目前沒有可顯示的新北救護任務"; feed.append(empty); }
+    byId("caseCount").textContent = entries.length + " 筆任務";
+    byId("feedMessage").textContent = "官方即時救護資源觀測；不是正式案件紀錄。點選任務可在地圖查看路徑。" + (snapshot && snapshot.stale ? " 資料可能過期。" : "");
+    updateNwtTaskFeedSelection();
+  }
+
+  function updateNwtTaskFeedSelection() {
+    byId("caseFeed").querySelectorAll(".nwt-task-case-item").forEach((row) => {
+      const selected = row.dataset.resourceHospitalId === state.selectedResourceHospitalId && row.dataset.resourceTaskId === state.selectedResourceTaskId;
+      row.classList.toggle("is-selected",selected);
+    });
   }
 
   class MapMotionController {
@@ -369,8 +413,10 @@ export const LIVE_DASHBOARD_JS = `(() => {
     state.selectedResourceTaskId = null; state.selectedResourceHospitalId = null;
     if (state.resourceRouteLayer) state.resourceRouteLayer.clearLayers();
     state.resourceMarkers.forEach((record) => { record.marker.setIcon(nwtHospitalIcon(record.hospital.tasks.length,false)); if (state.resourceSnapshot) record.marker.setPopupContent(nwtPopupContent(record.hospital,state.resourceSnapshot,null)); });
+    if (state.mapResourceFocus) updateNwtTaskFeedSelection();
   }
   function clearNwtResourcePresentation() {
+    const wasResourceFocus = state.mapResourceFocus;
     clearNwtResourceRoute();
     if (state.resourceFreshnessTimer !== null) clearTimeout(state.resourceFreshnessTimer);
     state.resourceFreshnessTimer = null;
@@ -379,6 +425,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     byId("nwtResourceLegend").hidden = true;
     if (state.mapResourceFocus) { state.mapResourceFocus = false; byId("scopeSelector").value = ""; updateScopeButton(); }
     if (state.sourceMeta) populateScopeSelector();
+    if (wasResourceFocus) renderFeed([]);
   }
   function setNwtResourceStatus(text,isStale) {
     const status = byId("nwtResourceStatus"); status.hidden = false; status.textContent = text; status.classList.toggle("is-stale",Boolean(isStale));
@@ -388,7 +435,14 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const status = byId("nwtResourceStatus"); status.hidden = true; status.textContent = ""; status.classList.remove("is-stale");
   }
   function showNwtResourceExpired() {
+    const keepResourceScope = state.mapResourceFocus;
     clearNwtResourcePresentation();
+    if (keepResourceScope) {
+      state.mapResourceFocus = true;
+      byId("scopeSelector").value = NWT_RESOURCE_SCOPE_ID;
+      updateScopeButton();
+      renderNwtTaskFeed();
+    }
     setNwtResourceStatus("新北資源 · 資料已過期，已隱藏",true);
   }
   function nwtPopupDetail(label,value) { const row = document.createElement("div"); row.className = "case-popup-detail"; const name = document.createElement("span"); name.textContent = label; const content = document.createElement("strong"); content.textContent = value; row.append(name,content); return row; }
@@ -408,6 +462,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     if (task.vehicle_start) window.L.circleMarker([task.vehicle_start.latitude,task.vehicle_start.longitude],{radius:7,color:"#0b3b46",weight:2,fillColor:"#fff",fillOpacity:1}).bindTooltip("車輛起點").addTo(state.resourceRouteLayer);
     window.L.circleMarker([hospital.destination.latitude,hospital.destination.longitude],{radius:7,color:"#126277",weight:2,fillColor:"#fff",fillOpacity:1}).bindTooltip("送醫目的地").addTo(state.resourceRouteLayer);
     if (points.length >= 2) state.map.fitBounds(points,{padding:[34,34],maxZoom:14,animate:!reducedMotion.matches});
+    updateNwtTaskFeedSelection();
   }
   function syncNwtResources(snapshot) {
     if (!snapshot || !initializeMap()) return;
@@ -424,8 +479,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
     });
     if (!selectedTaskPresent) clearNwtResourceRoute();
     state.resourceMarkers.forEach((record,id) => { if (wanted.has(id)) return; if (state.selectedResourceHospitalId === id) clearNwtResourceRoute(); state.resourceLayer.removeLayer(record.marker); state.resourceMarkers.delete(id); });
-    if (!wanted.size) { setNwtResourceStatus("新北資源 · 目前無救護任務",freshness === "stale"); byId("nwtResourceLegend").hidden = true; populateScopeSelector(); return; }
+    if (!wanted.size) { setNwtResourceStatus("新北資源 · 目前無救護任務",freshness === "stale"); byId("nwtResourceLegend").hidden = true; if (state.mapResourceFocus) renderNwtTaskFeed(); populateScopeSelector(); return; }
     setNwtResourceStatus(freshness === "stale" ? "新北資源 · 資料可能過期" : "🏥 新北 · " + wanted.size + " 所目的地",freshness === "stale"); byId("nwtResourceLegend").hidden = false; byId("mapEmpty").hidden = true; populateScopeSelector();
+    if (state.mapResourceFocus) renderNwtTaskFeed();
   }
   function showNwtResourceProblem() { clearNwtResourcePresentation(); setNwtResourceStatus("新北資源 · 暫時無法驗證，已隱藏",true); }
   function scheduleNwtResourceFreshness() {
