@@ -255,8 +255,11 @@ describe("Dashboard", () => {
     expect(html).toContain('id="feedColumnLabels"');
     expect(js).toContain('if (state.mapResourceFocus) { renderNwtTaskFeed(); return; }');
     expect(js).toContain('byId("caseFeedTitle").textContent = "新北救護任務"');
+    expect(js).toContain('byId("quickFilters").hidden = true; byId("filterForm").hidden = true; byId("caseHistoryLink").hidden = true');
     expect(js).toContain('hospital.tasks.forEach((task,index) => entries.push({hospital,task,index}))');
     expect(js).toContain('selectNwtResourceTask(hospital,task)');
+    expect(js).toContain('row.addEventListener("keydown",(event) => { if (event.key === "Enter" || event.key === " ")');
+    expect(js).toContain('points.push([hospital.destination.latitude,hospital.destination.longitude])');
     expect(js).toContain('送醫目的地，非案件發生位置');
     expect(js).toContain('官方觀測任務清單；點選項目可查看地圖路徑（非正式案件紀錄）');
     expect(js).toContain('if (state.resourceSnapshot !== snapshot) return');
