@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("列表案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=35"');
+    expect(html).toContain('src="/dashboard.js?v=36"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=35"');
+    expect(html).toContain('href="/dashboard.css?v=36"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -236,6 +236,17 @@ describe("Dashboard", () => {
     expect(js).toContain('if (sourceId) params.set("source_id",sourceId)');
     expect(js).toContain('event.key === "Tab"');
     expect(js).toContain('event.key !== "Escape"');
+  });
+
+  it("sorts source scope north-to-south and filters the live case list with the selected New Taipei scope", async () => {
+    const js = await (await request("/dashboard.js")).text();
+    expect(js).toContain('municipality:"新北市",kind:"resource"');
+    expect(js).not.toContain("新北市（地圖資源）");
+    expect(js).toContain('source.kind === "resource" ? "" : scopeCount(source.id) + " 件"');
+    expect(js).toContain("return rightCenter - leftCenter || left.municipality.localeCompare(right.municipality,\"zh-TW\")");
+    expect(js).toContain('if (state.mapResourceFocus) next = next.filter((item) => item.municipality === "新北市")');
+    expect(js).toContain("目前沒有可驗證的新北正式案件來源");
+    expect(js).toContain("state.cases = []; state.removedIds = new Set(); state.positions = new Map(); state.initialized = false");
   });
 
   it("gives every live case change a distinct, non-camera visual response", async () => {

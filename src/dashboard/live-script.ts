@@ -174,12 +174,23 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
   function scopeSources() {
     const sources = state.sourceMeta && Array.isArray(state.sourceMeta.registered_sources) ? state.sourceMeta.registered_sources : [];
-    return sources.filter((source) => source.enabled);
+    return sources.filter((source) => source.enabled).sort((left,right) => {
+      const leftCenter = left.map && Array.isArray(left.map.center) ? Number(left.map.center[0]) : Number.NEGATIVE_INFINITY;
+      const rightCenter = right.map && Array.isArray(right.map.center) ? Number(right.map.center[0]) : Number.NEGATIVE_INFINITY;
+      return rightCenter - leftCenter || left.municipality.localeCompare(right.municipality,"zh-TW");
+    });
   }
   function scopeMenuEntries() {
     const entries = [{id:"",municipality:"全台公開來源",kind:"cases"}].concat(scopeSources().map((source) => ({...source,kind:"cases"})));
-    if (state.resourceEndpointEnabled === true) entries.push({id:NWT_RESOURCE_SCOPE_ID,municipality:"新北市（地圖資源）",kind:"resource"});
-    return entries;
+    if (state.resourceEndpointEnabled === true) {
+      const nwt = state.sourceMeta && Array.isArray(state.sourceMeta.registered_sources) ? state.sourceMeta.registered_sources.find((source) => source.id === "new-taipei-fire") : null;
+      entries.push({id:NWT_RESOURCE_SCOPE_ID,municipality:"新北市",kind:"resource",map:nwt && nwt.map});
+    }
+    return [entries[0]].concat(entries.slice(1).sort((left,right) => {
+      const leftCenter = left.map && Array.isArray(left.map.center) ? Number(left.map.center[0]) : Number.NEGATIVE_INFINITY;
+      const rightCenter = right.map && Array.isArray(right.map.center) ? Number(right.map.center[0]) : Number.NEGATIVE_INFINITY;
+      return rightCenter - leftCenter || left.municipality.localeCompare(right.municipality,"zh-TW");
+    }));
   }
   function selectedScopeId() { return state.mapResourceFocus ? NWT_RESOURCE_SCOPE_ID : state.scopeSourceId; }
   function scopeSource() { return scopeSources().find((source) => source.id === state.scopeSourceId) || null; }
@@ -195,15 +206,15 @@ export const LIVE_DASHBOARD_JS = `(() => {
     else state.scopeCounts.set(state.scopeSourceId,cases.length);
   }
   function scopeCount(sourceId) {
-    if (sourceId === NWT_RESOURCE_SCOPE_ID) return state.resourceMarkers.size;
+    if (sourceId === NWT_RESOURCE_SCOPE_ID) return state.cases.length;
     if (!sourceId) return Array.from(state.scopeCounts.values()).reduce((sum,count) => sum + count,0) || (!state.scopeSourceId ? state.cases.length : 0);
     return state.scopeCounts.get(sourceId) || (state.scopeSourceId === sourceId ? state.cases.length : 0);
   }
   function updateScopeButton() {
     const selected = scopeSource();
     if (state.mapResourceFocus) {
-      byId("scopeButtonLabel").textContent = "新北市地圖資源";
-      byId("scopeButtonCount").textContent = "地圖焦點 · " + scopeCount(NWT_RESOURCE_SCOPE_ID) + " 所目的地";
+      byId("scopeButtonLabel").textContent = "新北市";
+      byId("scopeButtonCount").textContent = scopeCount(NWT_RESOURCE_SCOPE_ID) + " 件即時";
       return;
     }
     const label = selected ? selected.municipality : "全台公開來源"; const count = scopeCount(state.scopeSourceId);
@@ -215,8 +226,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     entries.forEach((source) => {
       const option = document.createElement("button"); option.type = "button"; option.className = "scope-option"; option.dataset.sourceId = source.id; option.setAttribute("role","option"); option.setAttribute("aria-selected",String(source.id === selectedScopeId())); option.tabIndex = source.id === selectedScopeId() ? 0 : -1;
       const label = document.createElement("span"); label.textContent = source.municipality;
-      if (source.kind === "resource") { const detail = document.createElement("small"); detail.className = "scope-option-detail"; detail.textContent = "只定位地圖；案件列表與統計維持全台"; label.append(detail); }
-      const count = document.createElement("strong"); count.textContent = source.kind === "resource" ? scopeCount(source.id) + " 所目的地" : scopeCount(source.id) + " 件"; option.append(label,count);
+      const count = document.createElement("strong"); count.textContent = source.kind === "resource" ? "" : scopeCount(source.id) + " 件"; option.append(label,count);
       option.addEventListener("click",() => chooseScope(source.id)); target.append(option);
     });
     if (!entries.length) { const empty = document.createElement("p"); empty.className = "empty-copy"; empty.textContent = "找不到符合的公開縣市"; target.append(empty); }
@@ -237,10 +247,12 @@ export const LIVE_DASHBOARD_JS = `(() => {
   function chooseScope(sourceId) {
     if (sourceId === NWT_RESOURCE_SCOPE_ID) {
       if (state.resourceEndpointEnabled !== true) { closeScopeMenu(true); return; }
-      state.mapResourceFocus = true; state.scopeSourceId = ""; byId("scopeSelector").value = NWT_RESOURCE_SCOPE_ID; clearNwtResourceRoute();
+      state.mapResourceFocus = true; state.scopeSourceId = ""; state.scopeEpoch += 1; state.cases = []; state.removedIds = new Set(); state.positions = new Map(); state.initialized = false; state.selectedId = null; state.hoveredId = null; state.geographyFilter = null; state.activityEvents = []; byId("scopeSelector").value = NWT_RESOURCE_SCOPE_ID; clearNwtResourceRoute();
+      if (byId("caseDialog").open) byId("caseDialog").close(); if (state.mapMotion) state.mapMotion.resetForScope(mapConfigForScope());
+      state.markers.forEach((record) => { if (record.removeTimer) clearTimeout(record.removeTimer); if (record.glideFrame) cancelAnimationFrame(record.glideFrame); }); if (state.markerLayer) state.markerLayer.clearLayers(); state.markers.clear(); clearTimeout(state.mapActivityTimer); byId("mapActivity").querySelector("span").textContent = "監看中"; byId("mapActivity").classList.remove("has-event"); byId("clearGeography").hidden = true; renderActivity(); renderGeography(); renderFeed([]);
       const points = Array.from(state.resourceMarkers.values()).map((record) => record.marker.getLatLng());
       if (points.length && state.map) state.map.fitBounds(points,{padding:[34,34],maxZoom:11,animate:!reducedMotion.matches});
-      closeScopeMenu(true); updateScopeButton(); renderScopeOptions(byId("scopeSearch").value); return;
+      closeScopeMenu(true); updateScopeButton(); renderScopeOptions(byId("scopeSearch").value); refreshNow(false,true); return;
     }
     if (sourceId === state.scopeSourceId && !state.mapResourceFocus) { closeScopeMenu(true); return; }
     state.mapResourceFocus = false;
@@ -289,9 +301,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
     changes.filter((change) => change.type === "CASE_NOT_LISTED").forEach((change) => { const row = feed.querySelector('[data-case-id="' + CSS.escape(change.caseId) + '"]'); if (!row) return; row.classList.add("is-leaving"); const tagSlot = row.querySelector(".case-title span:last-child"); tagSlot.replaceChildren(makeTag("離開即時列表","motion-label")); setTimeout(() => row.remove(),reducedMotion.matches ? 80 : 700); });
     const visible = filteredCases(); const visibleIds = new Set(visible.map((item) => item.id)); feed.querySelectorAll(".case-item:not(.is-leaving)").forEach((node) => { if (!visibleIds.has(node.dataset.caseId)) node.remove(); }); const fragment = document.createDocumentFragment();
     visible.forEach((item) => { let row = feed.querySelector('[data-case-id="' + CSS.escape(item.id) + '"]'); if (!row || row.classList.contains("is-leaving")) row = createCaseItem(item); updateCaseItem(row,item,changesById.get(item.id) || []); fragment.append(row); });
-    feed.querySelectorAll(".case-skeleton,.feed-empty").forEach((node) => node.remove()); feed.append(fragment); if (!visible.length) { const empty = document.createElement("p"); empty.className = "empty-copy feed-empty"; empty.textContent = "沒有符合條件的即時案件"; feed.append(empty); }
+    feed.querySelectorAll(".case-skeleton,.feed-empty").forEach((node) => node.remove()); feed.append(fragment); if (!visible.length) { const empty = document.createElement("p"); empty.className = "empty-copy feed-empty"; empty.textContent = state.mapResourceFocus ? "目前沒有可驗證的新北正式案件來源；地圖上的救護資源不代表事故案件。" : "沒有符合條件的即時案件"; feed.append(empty); }
     if (!reducedMotion.matches) feed.querySelectorAll(".case-item").forEach((node) => { const old = positions.get(node.dataset.caseId); if (!old) return; const next = node.getBoundingClientRect(); const dx = old.left - next.left; const dy = old.top - next.top; if (dx || dy) node.animate([{transform:"translate(" + dx + "px," + dy + "px)"},{transform:"none"}],{duration:300,easing:"cubic-bezier(.2,.8,.2,1)"}); });
-    byId("caseCount").textContent = visible.length === state.cases.length ? state.cases.length + " 筆" : visible.length + " / " + state.cases.length + " 筆"; byId("feedMessage").textContent = "受理時間為官方資料；相對時間表示受理至今。";
+    byId("caseCount").textContent = visible.length === state.cases.length ? state.cases.length + " 筆" : visible.length + " / " + state.cases.length + " 筆"; byId("feedMessage").textContent = state.mapResourceFocus ? "僅列出新北正式案件；救護資源地圖不會加入案件列表。" : "受理時間為官方資料；相對時間表示受理至今。";
   }
 
   class MapMotionController {
@@ -636,6 +648,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
   function updateMetric(id,value) { const target = byId(id); const next = String(value); if (target.textContent === next) return; const animate = state.metricInitialized && !reducedMotion.matches; target.textContent = next; if (animate) { target.classList.remove("metric-updated"); requestAnimationFrame(() => target.classList.add("metric-updated")); setTimeout(() => target.classList.remove("metric-updated"),300); } }
   function applySummary(data) {
+    if (state.mapResourceFocus) { updateMetric("todayTotal","—"); if (state.initialized) updateMetric("currentDispatch",state.cases.length); byId("todayLabel").textContent = "新北市今日正式案件"; byId("topUnitLabel").textContent = "出勤最多分隊"; byId("topDistrictLabel").textContent = "案件最多行政區"; updateMetric("topUnit","—"); updateMetric("topDistrict","—"); byId("topUnitCount").textContent = "尚無驗證案件來源"; byId("topDistrictCount").textContent = "尚無驗證案件來源"; state.metricInitialized = true; return; }
     updateMetric("todayTotal",data.today_total); if (state.initialized) updateMetric("currentDispatch",state.cases.length); const nationwide = !state.scopeSourceId; byId("todayLabel").textContent = nationwide ? "今日公開案件" : "今日案件"; byId("topUnitLabel").textContent = nationwide ? "目前有資料縣市" : "出勤最多分隊"; byId("topDistrictLabel").textContent = nationwide ? "今日案件最多縣市" : "今日案件最多行政區";
     if (nationwide) { const jurisdictions = Object.entries(data.by_jurisdiction || {}).sort((a,b) => Number(b[1]) - Number(a[1])); updateMetric("topUnit",jurisdictions.length); byId("topUnitCount").textContent = "今日有公開案件"; const leader = jurisdictions.length ? scopeSources().find((source) => (source.jurisdiction_code || source.jurisdiction) === jurisdictions[0][0]) : null; updateMetric("topDistrict",leader ? leader.municipality : jurisdictions.length ? jurisdictions[0][0] : "—"); byId("topDistrictCount").textContent = jurisdictions.length ? jurisdictions[0][1] + " 件" : "今日尚無資料"; }
     else { updateMetric("topUnit",data.top_dispatch_unit ? data.top_dispatch_unit.name : "—"); byId("topUnitCount").textContent = data.top_dispatch_unit ? data.top_dispatch_unit.count + " 次派遣" : "今日尚無資料"; updateMetric("topDistrict",data.top_district ? data.top_district.name : "—"); byId("topDistrictCount").textContent = data.top_district ? data.top_district.count + " 件" : "今日尚無資料"; }
@@ -649,6 +662,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const scopedHealth = state.scopeSourceId ? sources[state.scopeSourceId] : null; const lastSuccessfulFetch = (scopedHealth && scopedHealth.lastSuccessfulFetch) || (data.source && data.source.lastSuccessfulFetch) || healthSources.map((source) => source.lastSuccessfulFetch).filter(Boolean).sort().at(-1); const text = lastSuccessfulFetch ? "資料同步 " + timeFormatter.format(new Date(lastSuccessfulFetch)) : "尚無成功同步"; byId("headerLastUpdated").textContent = text; byId("operationsLastUpdated").textContent = text; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy");
   }
   function applyCases(next,silent) {
+    if (state.mapResourceFocus) next = next.filter((item) => item.municipality === "新北市");
     const beforeCases = state.cases; const baselineOnly = !state.initialized || silent; const diff = detectCaseChanges(beforeCases,next,state.removedIds,baselineOnly); const cameraChanges = baselineOnly ? [] : selectMotionChanges(diff.changes,next); const boundedMotion = cameraChanges.length !== diff.changes.length; state.removedIds = diff.removedIds; state.cases = next; updateScopeCounts(next); updateFilterOptions(); renderQuickFilters(); renderFeed(diff.changes); syncMarkers(diff.changes,true); renderGeography(); populateScopeSelector();
     if (!baselineOnly && diff.changes.length) { const before = new Map(beforeCases.map((item) => [item.id,item])); const after = new Map(next.map((item) => [item.id,item])); recordActivity(diff.changes,before,after); const created = cameraChanges.filter((change) => change.type === "CASE_CREATED").map((change) => change.caseId); if (state.mapMotion) state.mapMotion.enqueueCreated(created); }
     state.initialized = true; if (boundedMotion) byId("feedMessage").textContent = cameraChanges.length ? "資料變化較多，已聚焦最新觀察到的新案件" : "資料變化較多，已直接同步最新案件";
@@ -672,7 +686,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
       if (results[1].status === "fulfilled") applySummary(results[1].value.data); else failed = true;
       if (results[2].status === "fulfilled") applyHealth(results[2].value); else { byId("systemState").textContent = "狀態無法取得"; document.querySelector(".live-dot").classList.add("degraded"); }
       if (results[4].status === "fulfilled" && results[4].value) { const resource = results[4].value; if (!resource.enabled) { state.resourceEndpointEnabled = false; hideNwtResourcePresentation(); } else syncNwtResources(resource.snapshot); } else if (results[4].status === "rejected") showNwtResourceProblem();
-      if (silent && casesUpdated) byId("feedMessage").textContent = "已同步最新案件";
+      if (silent && casesUpdated && !state.mapResourceFocus) byId("feedMessage").textContent = "已同步最新案件";
     }
     catch (error) { failed = true; showError(error instanceof Error ? error.message : "畫面更新失敗，系統將在下一輪重試"); }
     finally { try { if (manual) { const delay = Math.max(0,450 - (Date.now() - started)); if (delay) await new Promise((resolve) => setTimeout(resolve,delay)); setRefreshPresentation(false,failed ? "部分資料同步失敗" : "已同步最新案件"); } } finally { state.refreshing = false; updateRefreshCountdown(); } }
