@@ -249,6 +249,23 @@ describe("Dashboard", () => {
     expect(js).toContain("state.cases = []; state.removedIds = new Set(); state.positions = new Map(); state.initialized = false");
   });
 
+  it("shows New Taipei resource tasks in the right list and routes the selected task on the map", async () => {
+    const [js,html] = await Promise.all([(await request("/dashboard.js")).text(),(await request("/")).text()]);
+    expect(html).toContain('id="caseFeedTitle"');
+    expect(html).toContain('id="feedColumnLabels"');
+    expect(js).toContain('if (state.mapResourceFocus) { renderNwtTaskFeed(); return; }');
+    expect(js).toContain('byId("caseFeedTitle").textContent = "新北救護任務"');
+    expect(js).toContain('hospital.tasks.forEach((task,index) => entries.push({hospital,task,index}))');
+    expect(js).toContain('selectNwtResourceTask(hospital,task)');
+    expect(js).toContain('送醫目的地，非案件發生位置');
+    expect(js).toContain('官方觀測任務清單；點選項目可查看地圖路徑（非正式案件紀錄）');
+    expect(js).toContain('if (state.resourceSnapshot !== snapshot) return');
+    expect(js).toContain('if (state.mapResourceFocus) updateNwtTaskFeedSelection()');
+    expect(js).toContain('if (wasResourceFocus) renderFeed([])');
+    expect(js).toContain('renderNwtTaskFeed();\n    }\n    setNwtResourceStatus("新北資源 · 資料已過期，已隱藏",true)');
+    expect(js).not.toContain('updateMetric("todayTotal",entries.length)');
+  });
+
   it("gives every live case change a distinct, non-camera visual response", async () => {
     const [css, js] = await Promise.all([(await request("/dashboard.css")).text(), (await request("/dashboard.js")).text()]);
     expect(js).toContain('CASE_CREATED:["新案件"');
