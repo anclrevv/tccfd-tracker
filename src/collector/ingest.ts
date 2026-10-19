@@ -12,27 +12,35 @@ import {
   type CollectorObservation, type CollectorStatus,
 } from "./protocol";
 
-type CollectorEnv = Env & { COLLECTOR_CREDENTIALS?: string };
+type CollectorEnv = Env & { COLLECTOR_CREDENTIALS?: string; COLLECTOR_ADDITIONAL_CREDENTIALS?: string };
 type Credential = { secrets: string[]; allowed_sources: string[] };
 
 function response(code: string, status: number): Response {
   return Response.json({ error: code }, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 }
 
-function credentials(env: CollectorEnv, id: string): Credential | null {
-  if (!env.COLLECTOR_CREDENTIALS) return null;
+function credentialFromRegistry(raw: string | undefined, id: string): { present: boolean; credential: Credential | null } {
+  if (!raw) return { present: false, credential: null };
   try {
-    const registry: unknown = JSON.parse(env.COLLECTOR_CREDENTIALS);
-    if (!registry || typeof registry !== "object" || Array.isArray(registry)) return null;
+    const registry: unknown = JSON.parse(raw);
+    if (!registry || typeof registry !== "object" || Array.isArray(registry)) return { present: false, credential: null };
     const item: unknown = (registry as Record<string, unknown>)[id];
-    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    if (item === undefined) return { present: false, credential: null };
+    if (!item || typeof item !== "object" || Array.isArray(item)) return { present: true, credential: null };
     const value = item as Record<string, unknown>;
     if (typeof value.secret !== "string" || (value.next_secret !== undefined && typeof value.next_secret !== "string") ||
         !Array.isArray(value.allowed_sources) ||
-        !value.allowed_sources.every((source) => typeof source === "string")) return null;
-    return { secrets: [value.secret, ...(typeof value.next_secret === "string" ? [value.next_secret] : [])],
-      allowed_sources: value.allowed_sources as string[] };
-  } catch { return null; }
+        !value.allowed_sources.every((source) => typeof source === "string")) return { present: true, credential: null };
+    return { present: true, credential: { secrets: [value.secret, ...(typeof value.next_secret === "string" ? [value.next_secret] : [])],
+      allowed_sources: value.allowed_sources as string[] } };
+  } catch { return { present: false, credential: null }; }
+}
+
+function credentials(env: CollectorEnv, id: string): Credential | null {
+  // An additive credential registry must never override or break an existing
+  // Collector ID. Both registries use the same signed ingest protocol.
+  const primary = credentialFromRegistry(env.COLLECTOR_CREDENTIALS, id);
+  return primary.present ? primary.credential : credentialFromRegistry(env.COLLECTOR_ADDITIONAL_CREDENTIALS, id).credential;
 }
 
 async function readBounded(request: Request): Promise<Uint8Array | null> {

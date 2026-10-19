@@ -27,7 +27,7 @@ function collectorEnv() {
 }
 
 async function signedRequest(payload: Record<string, unknown>, options: {
-  path?: string; nonce?: string; secret?: string; timestamp?: string; tamperBody?: boolean;
+  path?: string; nonce?: string; secret?: string; timestamp?: string; tamperBody?: boolean; collectorId?: string;
 } = {}): Promise<Request> {
   const path = options.path ?? COLLECTOR_OBSERVATION_PATH;
   const body = JSON.stringify(payload);
@@ -37,7 +37,7 @@ async function signedRequest(payload: Record<string, unknown>, options: {
   const signature = await signCollectorRequest(options.secret ?? SECRET,
     canonicalSignature("POST", path, timestamp, nonce, hash));
   return new Request(BASE + path, { method: "POST", body: options.tamperBody ? body + " " : body,
-    headers: { "Content-Type": "application/json", "X-Collector-ID": "pi5-test",
+    headers: { "Content-Type": "application/json", "X-Collector-ID": options.collectorId ?? "pi5-test",
       "X-Collector-Timestamp": timestamp, "X-Collector-Nonce": nonce,
       "X-Collector-Content-SHA256": hash, "X-Collector-Signature": signature } });
 }
@@ -53,6 +53,26 @@ async function observation(html = normal, fetchedAt = new Date().toISOString()) 
 }
 
 describe("collector authenticated local D1 integration", () => {
+  it("keeps existing credentials authoritative while allowing a separate source-scoped registry", async () => {
+    const secondarySecret = "b7".repeat(32);
+    const configured = {
+      ...collectorEnv(),
+      COLLECTOR_SOURCE_IDS: "tainan-fire,taipei-fire",
+      INGEST_SOURCE_IDS: "taichung-fire,tainan-fire,taipei-fire",
+      COLLECTOR_ADDITIONAL_CREDENTIALS: JSON.stringify({
+        "pi5-test": { secret: secondarySecret, allowed_sources: ["taipei-fire"] },
+        "pi5-taipei-test": { secret: secondarySecret, allowed_sources: ["taipei-fire"] },
+      }),
+    } as unknown as Env;
+    const existing = await observation();
+    expect((await worker.fetch(await signedRequest(existing), configured)).status).toBe(200);
+    expect((await worker.fetch(await signedRequest({ ...existing, source_id: "taipei-fire" },
+      { secret: secondarySecret }), configured)).status).toBe(401);
+    expect((await worker.fetch(await signedRequest({ ...existing, collector_id: "pi5-taipei-test" },
+      { secret: secondarySecret, collectorId: "pi5-taipei-test" }), configured)).status).toBe(403);
+    const malformed = { ...configured, COLLECTOR_ADDITIONAL_CREDENTIALS: "{" } as Env;
+    expect((await worker.fetch(await signedRequest(existing), malformed)).status).toBe(200);
+  });
   it("ingests one complete Taoyuan multipage snapshot while preserving Shadow and failure safety", async () => {
     const configured = {
       ...collectorEnv(), COLLECTOR_SOURCE_IDS: "taoyuan-fire",
