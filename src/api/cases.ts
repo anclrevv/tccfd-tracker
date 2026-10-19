@@ -169,7 +169,8 @@ function rowMatchesLiveFilters(row: LiveCaseRow, snapshot: LiveCaseSnapshot, par
   return true;
 }
 
-function serializeLiveCase(snapshot: LiveCaseSnapshot, row: LiveCaseRow, ordinal: number, nowMs: number): Record<string, unknown> {
+function serializeLiveCase(snapshot: LiveCaseSnapshot, row: LiveCaseRow, ordinal: number, nowMs: number,
+  config: AppConfig): Record<string, unknown> {
   return {
     record_kind: "LIVE_UNRESOLVED", identity_state: "UNRESOLVED",
     id: `live:${snapshot.snapshot_version}:${ordinal}`, snapshot_version: snapshot.snapshot_version,
@@ -182,8 +183,10 @@ function serializeLiveCase(snapshot: LiveCaseSnapshot, row: LiveCaseRow, ordinal
       attribution: sourceDefinition(snapshot.source_id).attribution, url: sourceDefinition(snapshot.source_id).sourceUrl,
       coverage: sourceDefinition(snapshot.source_id).coverage },
     accepted_at: row.accepted_at, accepted_at_taipei: taipeiDisplay(row.accepted_at),
-    case_class: row.case_class, case_type: row.case_type, district: row.district, location: row.location,
-    location_precision: "FUZZY_OFFICIAL", coordinates: null, coordinate_precision: null, dispatch_units: [],
+    case_class: row.case_class, case_type: row.case_type, district: row.district,
+    location: publicLocation(row.location, row.location, row.district, config.publicLocationPrecision),
+    location_precision: config.publicLocationPrecision === "DISTRICT" ? "DISTRICT" : "FUZZY_OFFICIAL",
+    coordinates: null, coordinate_precision: null, dispatch_units: [],
     raw_status: row.raw_status, normalized_status: row.normalized_status,
     listing_state: "LIVE_UNRESOLVED", first_seen_at: null, last_seen_at: snapshot.observed_at,
     completed_at: null, updated_at: snapshot.received_at, observed_at: snapshot.observed_at,
@@ -368,7 +371,7 @@ export async function listCases(request: Request, db: D1Database, config: AppCon
   const coordinates = await loadCoordinateMap(db, pageTracked, config);
   const data = page.map((entry) => entry.kind === "TRACKED"
     ? (() => { const resolved = resolveCoordinates(entry.row, coordinates, config); return serializeCase(entry.row, config, resolved.coordinates, resolved.precision); })()
-    : serializeLiveCase(entry.item.snapshot, entry.item.row, entry.item.ordinal, Date.now()));
+    : serializeLiveCase(entry.item.snapshot, entry.item.row, entry.item.ordinal, Date.now(), config));
   const lastTracked = pageTracked.at(-1);
   const liveConsumed = page.filter((entry) => entry.kind === "LIVE_UNRESOLVED").length;
   const nextCursor = hasMore ? encodeCursor({

@@ -39,6 +39,25 @@ function stagingEnv(): Env {
 }
 
 describe("generic LIVE_UNRESOLVED case pipeline", () => {
+  it("applies public location precision to unresolved live rows before API delivery", async () => {
+    const fuzzyPlace = "臺北市中山區南京東路三段123號";
+    const officialBody = JSON.stringify({ total: 1, rows: [taipeiRow({ csPlaceFuzzy: fuzzyPlace })] });
+    const accepted = await worker.fetch(await signedRequest(officialBody, new Date(Date.now() - 5_000).toISOString()), stagingEnv());
+    expect(accepted.status).toBe(200);
+    for (const [precision, expected] of [
+      ["DISTRICT", "中山區"],
+      ["ROAD", "臺北市中山區南京東路三段"],
+      ["FULL", fuzzyPlace],
+    ] as const) {
+      const response = await worker.fetch(new Request(BASE + "/api/v1/cases?source_id=taipei-fire"),
+        { ...stagingEnv(), PUBLIC_LOCATION_PRECISION: precision } as unknown as Env);
+      expect(response.status).toBe(200);
+      const payload = await response.json() as { data: Array<Record<string, unknown>> };
+      expect(payload.data[0]).toMatchObject({ location: expected, coordinates: null });
+      if (precision !== "FULL") expect(JSON.stringify(payload)).not.toContain("123號");
+    }
+  });
+
   it("routes the direct crawler through the same latest-only snapshot path without reconciliation", async () => {
     const source = sourceDefinition("taipei-fire");
     const officialBody = JSON.stringify({ total: 2, rows: [taipeiRow(), taipeiRow()] });
