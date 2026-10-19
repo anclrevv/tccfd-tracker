@@ -49,11 +49,19 @@ export function parseDtsHtml(html: string, source: SourceDefinition): { observat
   const rows = [...oneTable(html).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/giu)].map((match) => match[1]!);
   if (rows.length < 1) throw new ParserStructureError("DTS table has no header row");
   const headers = [...rows[0]!.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/giu)].map((match) => text(match[1]!));
-  if (headers.length !== schema.headers.length || headers.some((header, index) => header !== schema.headers[index])) {
+  // Tainan's official table was observed with an additional empty column
+  // between case class and location. Only accept it while every cell is empty.
+  const tainanBlankColumn = source.id === "tainan-fire" && headers.length === 8 && headers[4] === "" &&
+    headers.filter((_, index) => index !== 4).every((header, index) => header === schema.headers[index]);
+  if (!tainanBlankColumn && (headers.length !== schema.headers.length || headers.some((header, index) => header !== schema.headers[index]))) {
     throw new ParserStructureError(`Unexpected DTS headers for ${source.id}: ${JSON.stringify(headers)}`);
   }
   const observations = rows.slice(1).map((row, index) => {
     const cells = [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/giu)].map((match) => text(match[1]!));
+    if (tainanBlankColumn) {
+      if (cells.length !== 8 || cells[4] !== "") throw new ParserStructureError(`DTS row ${index + 1} has an unexpected Tainan column`);
+      cells.splice(4, 1);
+    }
     if (cells.length !== schema.fields.length) {
       throw new ParserStructureError(`DTS row ${index + 1} has ${cells.length} fields; expected ${schema.fields.length}`);
     }

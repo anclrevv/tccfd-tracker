@@ -1,5 +1,6 @@
 import { getConfig } from "../config";
 import { reconcileCases } from "../cases/reconcile";
+import { buildLiveCaseSnapshot, liveCaseSnapshotUpsert } from "../cases/live-snapshots";
 import { acquireCrawlerLease, fenceCrawlerLease, releaseCrawlerLease } from "../crawler/lease";
 import { sourceAdapter } from "../sources/adapters";
 import { sourceDefinition } from "../sources/registry";
@@ -188,6 +189,29 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
     try {
       const parsed = adapter.parse(payload.body, source);
       const observations = parsed.observations.map((raw) => adapter.normalize(raw, source));
+      if (source.identityMode === "LIVE_UNRESOLVED") {
+        const receivedAt = new Date().toISOString();
+        const snapshot = await buildLiveCaseSnapshot(source, payload.fetched_at, observations, receivedAt);
+        const committed = await env.DB.batch([
+          fenceCrawlerLease(env.DB, lease),
+          liveCaseSnapshotUpsert(env.DB, snapshot),
+          env.DB.prepare(`UPDATE collector_observations SET status='COMPLETED',row_count=?,completed_at=?
+            WHERE observation_key=? AND owner_token=? AND EXISTS (SELECT 1 FROM live_case_snapshots
+              WHERE source_id=? AND snapshot_version=?)`).bind(observations.length, receivedAt, key, lease.ownerToken, source.id, snapshot.snapshot_version),
+          env.DB.prepare(`UPDATE crawler_runs SET finished_at=?,success=1,http_status=?,page_count=?,source_page_count=?,
+            listing_complete=1,row_count=?,ems_count=?,new_cases=0,updated_cases=0,outcome='COMPLETED',duration_ms=?
+            WHERE id=? AND outcome='RUNNING' AND EXISTS (SELECT 1 FROM live_case_snapshots
+              WHERE source_id=? AND snapshot_version=?)`).bind(receivedAt, payload.http_status, parsed.pageCount, parsed.pageCount,
+            observations.length, observations.filter((caseObservation) => caseObservation.caseClass === "緊急救護").length,
+            Date.now() - now, runId, source.id, snapshot.snapshot_version),
+        ]);
+        if (!committed[1]?.results?.length || committed[2]?.meta.changes !== 1 || committed[3]?.meta.changes !== 1) {
+          throw new Error("LIVE_SNAPSHOT_OUT_OF_ORDER_OR_AUDIT_FAILED");
+        }
+        return Response.json({ accepted: true, reconciled: false, record_kind: "LIVE_UNRESOLVED",
+          row_count: observations.length, snapshot_version: snapshot.snapshot_version }, { headers: { "Cache-Control": "no-store" } });
+      }
+      adapter.validateIdentity?.(observations, source);
       const result = await reconcileCases(env.DB, observations, new Date(now).toISOString(), {
         missingThreshold: config.missingThreshold, telegramEnabled: config.telegramEnabled,
         listingComplete: true, source,

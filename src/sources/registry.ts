@@ -1,4 +1,4 @@
-import type { CoverageValue, SourceAvailability, SourceDefinition, SourceTransport } from "./types";
+import type { CoverageValue, SourceAvailability, SourceDefinition, SourceIdentityMode, SourceTransport } from "./types";
 
 export type { CoverageValue, SourceAvailability, SourceDefinition, SourceLifecycle, SourceTransport } from "./types";
 
@@ -9,6 +9,7 @@ type Seed = {
   center: readonly [number, number]; zoom?: number; bounds: readonly [number, number, number, number];
   interval?: number; offset?: number; maxPages?: number; timeoutMs?: number; geocoding?: boolean; notes?: string;
   transport?: SourceTransport; collectorEligible?: boolean;
+  identityMode?: SourceIdentityMode;
 };
 
 const FULL = { fire: true, ems: true, rescue: "unknown" } as const;
@@ -23,7 +24,7 @@ function make(seed: Seed): SourceDefinition {
     fetchUrl: seed.fetchUrl ?? seed.url,
     allowedContentTypes: seed.allowedContentTypes ?? ["text/html", "application/xhtml+xml"],
     enabled: seed.enabled ?? false, availability: seed.availability,
-    coverage: seed.coverage ?? FULL, adapterId: seed.adapterId,
+    coverage: seed.coverage ?? FULL, adapterId: seed.adapterId, identityMode: seed.identityMode ?? "TRACKED",
     collectorEligible: seed.collectorEligible ?? false, transport: seed.transport ?? "DIRECT", timeZone: "Asia/Taipei",
     lastVerified: "2026-10-01",
     ...(seed.notes ? { notes: seed.notes } : {}),
@@ -41,7 +42,7 @@ function make(seed: Seed): SourceDefinition {
 }
 
 const SEEDS: readonly Seed[] = [
-  { id: "taipei-fire", code: "TPE", municipality: "臺北市", displayName: "臺北市119即時案件資訊", attribution: "臺北市政府消防局「119即時案件資訊網」", url: "https://service119.tfd.gov.tw/service119/accCase", fetchUrl: "https://service119.tfd.gov.tw/service119/citizenCase/caseList", allowedContentTypes: ["application/json"], adapterId: "taipei-json", collectorEligible: true, availability: "available", center: [25.0375, 121.5637], zoom: 12, bounds: [121.42, 24.95, 121.68, 25.22], notes: "官方公開 JSON POST 契約已具備 source-scoped adapter；C4 collision guard 使正式歷程維持 blocked，來源仍 disabled。" },
+  { id: "taipei-fire", code: "TPE", municipality: "臺北市", displayName: "臺北市119即時案件資訊", attribution: "臺北市政府消防局「119即時案件資訊網」", url: "https://service119.tfd.gov.tw/service119/accCase", fetchUrl: "https://service119.tfd.gov.tw/service119/citizenCase/caseList", allowedContentTypes: ["application/json"], adapterId: "taipei-json", identityMode: "LIVE_UNRESOLVED", collectorEligible: true, enabled: true, availability: "available", center: [25.0375, 121.5637], zoom: 12, bounds: [121.42, 24.95, 121.68, 25.22], notes: "官方即時列使用通用 LIVE_UNRESOLVED 快照；不建立永久案件歷程。" },
   { id: "new-taipei-fire", code: "NWT", municipality: "新北市", displayName: "新北市消防救護資訊", attribution: "新北市政府消防局公開救援資訊", url: "https://e.ntpc.gov.tw/news-info/rescue", adapterId: "new-taipei-map", availability: "unverified", coverage: UNKNOWN, center: [25.0169, 121.4628], bounds: [121.25, 24.65, 122.03, 25.33], notes: "JavaScript 地圖應用且載入 reCAPTCHA；尚未驗證穩定公開案件 API。" },
   { id: "keelung-fire", code: "KEL", municipality: "基隆市", displayName: "基隆市119即時案件資訊", attribution: "基隆市消防局「119即時案件資訊網」", url: "https://klc-dt.klfd.klcg.gov.tw/DTS/caselist/html", adapterId: "dts", collectorEligible: true, enabled: true, availability: "limited", center: [25.1276, 121.7392], zoom: 12, bounds: [121.60, 25.03, 121.90, 25.22], offset: 2, timeoutMs: 30_000, notes: "DIRECT 輪詢有間歇成功與失敗；未來可由 operator 明確切換至 Collector。" },
   { id: "taoyuan-fire", code: "TAO", municipality: "桃園市", displayName: "桃園市消防局即時災情", attribution: "桃園市政府消防局「即時災情」", url: "https://www.tyfd.gov.tw/cht/index.php?act=caselist", allowedContentTypes: ["text/html", "application/xhtml+xml", "application/vnd.tccfd.taoyuan-snapshot+json"], adapterId: "taoyuan-html", enabled: true, collectorEligible: true, availability: "limited", coverage: { fire: true, ems: true, rescue: true }, center: [24.9937, 121.301], bounds: [120.95, 24.55, 121.52, 25.16], maxPages: 10, timeoutMs: 30_000, notes: "Server-rendered six-column listing using verified GET ?act=caselist&page=N pagination. Collector must submit one validated complete multi-page bundle; unknown empty remains fail-closed and production remains Shadow." },

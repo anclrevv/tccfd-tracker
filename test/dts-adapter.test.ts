@@ -34,6 +34,15 @@ describe("DTS source family", () => {
     expect(normalizeObservation(parsed.observations[0]!, source).district).toBe("安南區");
   });
 
+  it("accepts only Tainan's observed blank extra column, failing closed if populated", () => {
+    const source = sourceDefinition("tainan-fire");
+    const variant = numbered.replace("<th>案類</th>", "<th>案類</th><th></th>")
+      .replace(/(<td>緊急救護<\/td>)/u, "$1<td></td>");
+    expect(variant).not.toBe(numbered);
+    expect(parseDtsHtml(variant, source).observations).toEqual(parseDtsHtml(numbered, source).observations);
+    expect(() => parseDtsHtml(variant.replace("<td></td>", "<td>unexpected</td>"), source)).toThrow(ParserStructureError);
+  });
+
   it("accepts a structurally valid empty listing", () => {
     expect(parseDtsHtml(empty, sourceDefinition("yilan-fire")).observations).toEqual([]);
   });

@@ -37,7 +37,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     cases:[],initialized:false,removedIds:new Set(),changes:new Map(),selectedId:null,hoveredId:null,quickStatus:"",
     geographyFilter:null,geographyHover:null,refreshing:false,hiddenAt:null,refreshFeedbackTimer:null,map:null,markerLayer:null,
     markers:new Map(),metricInitialized:false,autoRefreshTimer:null,nextRefreshAt:null,refreshMessage:null,sourceMeta:null,
-    scopeSourceId:"",mapResourceFocus:false,scopeEpoch:0,pendingScopeRefresh:false,scopeCounts:new Map(),positions:new Map(),activityEvents:[],activityTimer:null,mapActivityTimer:null,mapMotion:null,
+    scopeSourceId:"",mapResourceFocus:false,scopeEpoch:0,pendingScopeRefresh:false,scopeCounts:new Map(),positions:new Map(),activityEvents:[],activityTimer:null,mapActivityTimer:null,mapMotion:null,liveExpiryTimer:null,
     resourceLayer:null,resourceRouteLayer:null,resourceMarkers:new Map(),resourceSnapshot:null,resourceEndpointEnabled:null,resourceLastAttemptAt:0,resourceFreshnessTimer:null,selectedResourceTaskId:null,selectedResourceHospitalId:null
   };
 
@@ -273,15 +273,15 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
   function makeTag(text,className) { const tag = document.createElement("span"); tag.className = className; tag.textContent = text; return tag; }
   function createCaseItem(item) {
-    const row = document.createElement("article"); row.className = "case-item"; row.dataset.caseId = item.id; row.setAttribute("role","listitem"); row.tabIndex = 0;
+    const row = document.createElement("article"); row.className = "case-item"; row.dataset.caseId = item.id; row.setAttribute("role","listitem"); row.tabIndex = item.record_kind === "LIVE_UNRESOLVED" ? -1 : 0;
     const time = document.createElement("div"); time.className = "case-time"; const timeIcon = document.createElement("div"); timeIcon.className = "case-time-icon"; timeIcon.setAttribute("aria-hidden","true"); time.append(timeIcon,document.createElement("strong"),document.createElement("span"));
     const summary = document.createElement("div"); summary.className = "case-summary"; const title = document.createElement("div"); title.className = "case-title";
     title.append(document.createElement("strong"),document.createElement("span"));
     const location = document.createElement("div"); location.className = "case-location"; summary.append(title,location);
     const units = document.createElement("div"); units.className = "case-units"; const status = document.createElement("div"); status.className = "case-status"; const actions = document.createElement("div"); actions.className = "case-actions";
-    const detail = document.createElement("button"); detail.type = "button"; detail.className = "detail-button"; detail.textContent = "詳情"; detail.setAttribute("aria-label","查看案件詳情"); detail.addEventListener("click",(event) => { event.stopPropagation(); selectCase(item.id,{scroll:false,popup:true}); void openCaseDetails(item.id); }); actions.append(detail);
-    row.append(time,summary,units,status,actions); row.addEventListener("mouseenter",() => setHovered(item.id)); row.addEventListener("mouseleave",() => setHovered(null)); row.addEventListener("focus",() => setHovered(item.id)); row.addEventListener("blur",(event) => { if (!row.contains(event.relatedTarget)) setHovered(null); });
-    row.addEventListener("click",() => selectCase(item.id,{scroll:false,popup:true,revealMap:true})); row.addEventListener("keydown",(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectCase(item.id,{scroll:false,popup:true,revealMap:true}); } }); return row;
+    const detail = document.createElement("button"); detail.type = "button"; detail.className = "detail-button"; detail.textContent = "詳情"; detail.setAttribute("aria-label","查看案件詳情"); detail.hidden = item.record_kind === "LIVE_UNRESOLVED"; detail.addEventListener("click",(event) => { event.stopPropagation(); selectCase(item.id,{scroll:false,popup:true}); void openCaseDetails(item.id); }); actions.append(detail);
+    row.append(time,summary,units,status,actions); row.addEventListener("mouseenter",() => { if (item.record_kind !== "LIVE_UNRESOLVED") setHovered(item.id); }); row.addEventListener("mouseleave",() => setHovered(null)); row.addEventListener("focus",() => { if (item.record_kind !== "LIVE_UNRESOLVED") setHovered(item.id); }); row.addEventListener("blur",(event) => { if (!row.contains(event.relatedTarget)) setHovered(null); });
+    row.addEventListener("click",() => { if (item.record_kind !== "LIVE_UNRESOLVED") selectCase(item.id,{scroll:false,popup:true,revealMap:true}); }); row.addEventListener("keydown",(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (item.record_kind !== "LIVE_UNRESOLVED") selectCase(item.id,{scroll:false,popup:true,revealMap:true}); } }); return row;
   }
   function updateCaseItem(row,item,types) {
     row.setAttribute("aria-label",(item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + (item.raw_status || statusFor(item)[0]));
@@ -289,6 +289,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const time = row.querySelector(".case-time"); time.querySelector(".case-time-icon").replaceChildren(caseIcon(item)); time.querySelector("strong").textContent = acceptedTime(item); time.querySelector("span").textContent = relativeTime(item.accepted_at);
     const title = row.querySelector(".case-title"); title.querySelector("strong").textContent = (item.district || "未提供") + " · " + (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別"); const tagSlot = title.querySelector("span:last-child"); tagSlot.replaceChildren();
     if (!state.scopeSourceId && item.municipality) tagSlot.append(makeTag(item.municipality,"municipality-badge"));
+    if (item.record_kind === "LIVE_UNRESOLVED") tagSlot.append(makeTag(item.snapshot_freshness === "STALE" ? "官方即時資料 · 可能過期" : "官方即時資料","motion-label"));
     if (types.includes("CASE_CREATED")) { const badge = makeTag("NEW","new-badge"); tagSlot.append(badge); setTimeout(() => badge.remove(),4500); }
     if (types.includes("CASE_REAPPEARED")) tagSlot.append(makeTag("↺ 重新出現","motion-label"));
     row.querySelector(".case-location").textContent = item.location || "未提供地點"; row.querySelector(".case-units").textContent = (item.dispatch_units || []).join(" + ") || "未提供派遣分隊";
@@ -308,7 +309,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     visible.forEach((item) => { let row = feed.querySelector('[data-case-id="' + CSS.escape(item.id) + '"]'); if (!row || row.classList.contains("is-leaving")) row = createCaseItem(item); updateCaseItem(row,item,changesById.get(item.id) || []); fragment.append(row); });
     feed.querySelectorAll(".case-skeleton,.feed-empty").forEach((node) => node.remove()); feed.append(fragment); if (!visible.length) { const empty = document.createElement("p"); empty.className = "empty-copy feed-empty"; empty.textContent = state.mapResourceFocus ? "目前沒有可驗證的新北正式案件來源；地圖上的救護資源不代表事故案件。" : "沒有符合條件的即時案件"; feed.append(empty); }
     if (!reducedMotion.matches) feed.querySelectorAll(".case-item").forEach((node) => { const old = positions.get(node.dataset.caseId); if (!old) return; const next = node.getBoundingClientRect(); const dx = old.left - next.left; const dy = old.top - next.top; if (dx || dy) node.animate([{transform:"translate(" + dx + "px," + dy + "px)"},{transform:"none"}],{duration:300,easing:"cubic-bezier(.2,.8,.2,1)"}); });
-    byId("caseCount").textContent = visible.length === state.cases.length ? state.cases.length + " 筆" : visible.length + " / " + state.cases.length + " 筆"; byId("feedMessage").textContent = state.mapResourceFocus ? "僅列出新北正式案件；救護資源地圖不會加入案件列表。" : "受理時間為官方資料；相對時間表示受理至今。";
+    const liveCount = visible.filter((item) => item.record_kind === "LIVE_UNRESOLVED").length; byId("caseCount").textContent = visible.length === state.cases.length ? state.cases.length + " 筆" : visible.length + " / " + state.cases.length + " 筆"; byId("feedMessage").textContent = state.mapResourceFocus ? "僅列出新北正式案件；救護資源地圖不會加入案件列表。" : liveCount ? "官方即時資料；部分來源尚無可靠案件歷程（" + liveCount + " 筆）。" : "受理時間為官方資料；相對時間表示受理至今。";
   }
 
   function renderNwtTaskFeed() {
@@ -719,11 +720,32 @@ export const LIVE_DASHBOARD_JS = `(() => {
   }
   function applyCases(next,silent) {
     if (state.mapResourceFocus) next = next.filter((item) => item.municipality === "新北市");
-    const beforeCases = state.cases; const baselineOnly = !state.initialized || silent; const diff = detectCaseChanges(beforeCases,next,state.removedIds,baselineOnly); const cameraChanges = baselineOnly ? [] : selectMotionChanges(diff.changes,next); const boundedMotion = cameraChanges.length !== diff.changes.length; state.removedIds = diff.removedIds; state.cases = next; updateScopeCounts(next); updateFilterOptions(); renderQuickFilters(); renderFeed(diff.changes); syncMarkers(diff.changes,true); renderGeography(); populateScopeSelector();
+    const beforeCases = state.cases.filter((item) => item.record_kind !== "LIVE_UNRESOLVED"); const trackedNext = next.filter((item) => item.record_kind !== "LIVE_UNRESOLVED"); const baselineOnly = !state.initialized || silent; const diff = detectCaseChanges(beforeCases,trackedNext,state.removedIds,baselineOnly); const cameraChanges = baselineOnly ? [] : selectMotionChanges(diff.changes,trackedNext); const boundedMotion = cameraChanges.length !== diff.changes.length; state.removedIds = diff.removedIds; state.cases = next; if (state.selectedId && !next.some((item) => item.id === state.selectedId)) state.selectedId = null; scheduleLiveSnapshotExpiry(); updateScopeCounts(next); updateFilterOptions(); renderQuickFilters(); renderFeed(diff.changes); syncMarkers(diff.changes,true); renderGeography(); populateScopeSelector();
     if (!baselineOnly && diff.changes.length) { const before = new Map(beforeCases.map((item) => [item.id,item])); const after = new Map(next.map((item) => [item.id,item])); recordActivity(diff.changes,before,after); const created = cameraChanges.filter((change) => change.type === "CASE_CREATED").map((change) => change.caseId); if (state.mapMotion) state.mapMotion.enqueueCreated(created); }
     state.initialized = true; if (boundedMotion) byId("feedMessage").textContent = cameraChanges.length ? "資料變化較多，已聚焦最新觀察到的新案件" : "資料變化較多，已直接同步最新案件";
   }
   function showError(message) { const banner = byId("errorBanner"); banner.textContent = message; banner.hidden = false; }
+  function scheduleLiveSnapshotExpiry() {
+    if (state.liveExpiryTimer !== null) clearTimeout(state.liveExpiryTimer);
+    state.liveExpiryTimer = null;
+    const liveRows = state.cases.filter((item) => item.record_kind === "LIVE_UNRESOLVED" && Number.isFinite(Date.parse(item.observed_at)));
+    if (!liveRows.length) return;
+    const now = Date.now(); const nextAt = Math.min(...liveRows.map((item) => {
+      const observed = Date.parse(item.observed_at); return observed + (now - observed < 5 * 60_000 ? 5 * 60_000 : 15 * 60_000);
+    }));
+    state.liveExpiryTimer = setTimeout(() => {
+      const checkedAt = Date.now();
+      state.cases = state.cases.flatMap((item) => {
+        if (item.record_kind !== "LIVE_UNRESOLVED") return [item];
+        const age = checkedAt - Date.parse(item.observed_at);
+        if (!Number.isFinite(age) || age >= 15 * 60_000) return [];
+        if (age >= 5 * 60_000) item.snapshot_freshness = "STALE";
+        return [item];
+      });
+      if (state.selectedId && !state.cases.some((item) => item.id === state.selectedId)) state.selectedId = null;
+      updateScopeCounts(state.cases); renderFeed([]); scheduleLiveSnapshotExpiry();
+    },Math.max(0,nextAt - now));
+  }
   function pulseLiveIndicator() { const target = byId("liveIndicator"); target.classList.remove("sync-ok"); requestAnimationFrame(() => target.classList.add("sync-ok")); setTimeout(() => target.classList.remove("sync-ok"),400); }
   function updateRefreshCountdown() {
     const target = byId("lastUpdated"); if (state.refreshing) { target.textContent = state.refreshMessage || "同步中…"; return; } if (state.refreshMessage) { target.textContent = state.refreshMessage; return; } if (!Number.isFinite(state.nextRefreshAt)) { target.textContent = "準備自動同步"; return; } const seconds = Math.max(0,Math.ceil((state.nextRefreshAt - Date.now()) / 1000)); const text = "下次同步 " + String(Math.floor(seconds / 60)).padStart(2,"0") + ":" + String(seconds % 60).padStart(2,"0"); target.textContent = text; if (!state.refreshing) byId("operationsLastUpdated").textContent = text;

@@ -28,6 +28,7 @@ function serializeSource(
     availability: source.availability,
     coverage: source.coverage,
     adapter_id: source.adapterId,
+    identity_mode: source.identityMode,
     time_zone: source.timeZone,
     last_verified: source.lastVerified,
     crawl: { interval_minutes: source.crawl.intervalMinutes, offset_minutes: source.crawl.offsetMinutes },

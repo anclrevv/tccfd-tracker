@@ -3,7 +3,7 @@ import { sourceDefinition } from "../../src/sources/registry.ts";
 export const COLLECTOR_SOURCE_IDS = [
   "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "yunlin-fire",
   "tainan-fire", "kaohsiung-fire", "yilan-fire", "chiayi-city-fire", "chiayi-county-fire",
-  "taitung-fire", "taoyuan-fire",
+  "taitung-fire", "taoyuan-fire", "taipei-fire",
 ] as const;
 const COLLECTOR_IDS = new Set<string>(COLLECTOR_SOURCE_IDS);
 

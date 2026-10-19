@@ -4,6 +4,7 @@ export type SourceAvailability = "available" | "limited" | "unavailable" | "unve
 export type CoverageValue = boolean | "unknown";
 export type SourceLifecycle = "DISABLED" | "SHADOW" | "PUBLIC";
 export type SourceTransport = "DIRECT" | "COLLECTOR";
+export type SourceIdentityMode = "TRACKED" | "LIVE_UNRESOLVED";
 
 export interface SourceDefinition {
   id: string;
@@ -20,6 +21,7 @@ export interface SourceDefinition {
   availability: SourceAvailability;
   coverage: { fire: CoverageValue; ems: CoverageValue; rescue: CoverageValue };
   adapterId: string;
+  identityMode: SourceIdentityMode;
   /** Future Collector cutover is allowed, but is never implicit. */
   collectorEligible: boolean;
   transport: SourceTransport;
