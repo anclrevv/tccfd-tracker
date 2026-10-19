@@ -8,6 +8,7 @@ import { publicLocation } from "./location";
 import { parsePublicScope } from "./public-scope";
 import { sourceDefinition } from "../sources/registry";
 import { projectPublicEvents } from "./event-public-projection";
+import { taipeiDistrictCenter } from "./taipei-district-centers";
 import { LIVE_CASE_FRESH_MS, LIVE_CASE_MAX_API_BYTES, LIVE_CASE_MAX_ROWS, liveRowsSha256, parseLiveSnapshotRows, type LiveCaseRow, type LiveCaseSnapshot } from "../cases/live-snapshots";
 
 interface CaseApiRow {
@@ -171,6 +172,7 @@ function rowMatchesLiveFilters(row: LiveCaseRow, snapshot: LiveCaseSnapshot, par
 
 function serializeLiveCase(snapshot: LiveCaseSnapshot, row: LiveCaseRow, ordinal: number, nowMs: number,
   config: AppConfig): Record<string, unknown> {
+  const districtCenter = snapshot.source_id === "taipei-fire" ? taipeiDistrictCenter(row.district) : null;
   return {
     record_kind: "LIVE_UNRESOLVED", identity_state: "UNRESOLVED",
     id: `live:${snapshot.snapshot_version}:${ordinal}`, snapshot_version: snapshot.snapshot_version,
@@ -186,7 +188,10 @@ function serializeLiveCase(snapshot: LiveCaseSnapshot, row: LiveCaseRow, ordinal
     case_class: row.case_class, case_type: row.case_type, district: row.district,
     location: publicLocation(row.location, row.location, row.district, config.publicLocationPrecision),
     location_precision: config.publicLocationPrecision === "DISTRICT" ? "DISTRICT" : "FUZZY_OFFICIAL",
-    coordinates: null, coordinate_precision: null, dispatch_units: [],
+    coordinates: districtCenter, coordinate_precision: districtCenter ? "DISTRICT" : null,
+    coordinate_origin: districtCenter ? "OFFICIAL_DISTRICT_CENTER" : null,
+    map_location_note: districtCenter ? "行政區代表點，非案件發生位置" : null,
+    dispatch_units: [],
     raw_status: row.raw_status, normalized_status: row.normalized_status,
     listing_state: "LIVE_UNRESOLVED", first_seen_at: null, last_seen_at: snapshot.observed_at,
     completed_at: null, updated_at: snapshot.received_at, observed_at: snapshot.observed_at,

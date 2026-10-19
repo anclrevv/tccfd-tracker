@@ -22,6 +22,18 @@ future declaration to provide `source_crs: "WGS84"`, `public_precision`, and a
 provenance reference before validating a coordinate. The current Taipei
 adapter has no such declaration and remains `location: null`.
 
+On 2026-10-20, the official `accCase` public page was rechecked. Its JavaScript
+explicitly publishes 12 Leaflet latitude/longitude `districtCenters` as a
+fallback when a row cannot be safely placed. The same page comments that its
+case point icon is intentionally not displayed. TWFET therefore uses only
+these public *district representative points* for Taipei `LIVE_UNRESOLVED`
+map markers, through `src/api/taipei-district-centers.ts`. It does **not**
+convert or publish `csX/csY` or `fuzzyX/fuzzyY`, geocode the text location, or
+claim an incident coordinate. Unknown districts remain unlocated. The API
+marks the coordinate `DISTRICT` / `OFFICIAL_DISTRICT_CENTER`, and the map
+labels it “行政區代表點，非案件發生位置”. This is a presentation fallback, not a change
+to observation location provenance or permanent case identity.
+
 ## Pingtung (`pingtung-fire`)
 
 The official `News119` table exposes a text `發生地點` field and a

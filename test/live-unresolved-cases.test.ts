@@ -53,7 +53,9 @@ describe("generic LIVE_UNRESOLVED case pipeline", () => {
         { ...stagingEnv(), PUBLIC_LOCATION_PRECISION: precision } as unknown as Env);
       expect(response.status).toBe(200);
       const payload = await response.json() as { data: Array<Record<string, unknown>> };
-      expect(payload.data[0]).toMatchObject({ location: expected, coordinates: null });
+      expect(payload.data[0]).toMatchObject({ location: expected,
+        coordinates: { latitude: 25.0644, longitude: 121.5335 }, coordinate_precision: "DISTRICT",
+        coordinate_origin: "OFFICIAL_DISTRICT_CENTER", map_location_note: "行政區代表點，非案件發生位置" });
       if (precision !== "FULL") expect(JSON.stringify(payload)).not.toContain("123號");
     }
   });
@@ -106,7 +108,8 @@ describe("generic LIVE_UNRESOLVED case pipeline", () => {
     const first = await firstPage.json() as { data: Array<Record<string, unknown>>; next_cursor: string; meta: { live_unresolved_total: number } };
     expect(first.data).toHaveLength(1);
     expect(first.meta.live_unresolved_total).toBe(2);
-    expect(first.data[0]).toMatchObject({ record_kind: "LIVE_UNRESOLVED", identity_state: "UNRESOLVED", coordinates: null, history_available: false });
+    expect(first.data[0]).toMatchObject({ record_kind: "LIVE_UNRESOLVED", identity_state: "UNRESOLVED",
+      coordinates: { latitude: 25.0644, longitude: 121.5335 }, coordinate_precision: "DISTRICT", history_available: false });
     expect(first.data[0]?.id).toContain(first.data[0]?.snapshot_version);
     expect(first.next_cursor).toBeTruthy();
     const secondPage = await worker.fetch(new Request(BASE + "/api/v1/cases?source_id=taipei-fire&listing_state=ACTIVE&limit=1&cursor=" + encodeURIComponent(first.next_cursor)), configured);
