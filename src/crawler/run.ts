@@ -128,6 +128,10 @@ export async function runCrawler(
 
     const fetched = await adapter.fetch(effectiveSource);
     const normalized = fetched.observations.map((observation) => adapter.normalize(observation, source));
+    // Source-specific identity gates run before telemetry and reconciliation.
+    // A conservative gate may fail closed, but it must never allow the global
+    // source-key Map to silently discard a legitimate same-snapshot row.
+    adapter.validateIdentity?.(normalized, source);
     // Optional, aggregate-only observation happens before reconciliation's
     // source-key Map.  The telemetry implementation catches its own failures;
     // its result is deliberately neither read by nor passed into reconciliation.
