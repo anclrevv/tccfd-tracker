@@ -64,4 +64,6 @@ export interface SourceAdapter {
   fetch(source: SourceDefinition): Promise<SourceFetchResult>;
   parse?(body: string, source: SourceDefinition): ParsedCaselistPage;
   normalize(raw: RawCaseObservation, source: SourceDefinition): CaseObservation;
+  /** Optional source-specific identity gate. It runs before reconciliation. */
+  validateIdentity?(observations: readonly CaseObservation[], source: SourceDefinition): void;
 }
