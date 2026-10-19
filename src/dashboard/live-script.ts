@@ -176,10 +176,16 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const sources = state.sourceMeta && Array.isArray(state.sourceMeta.registered_sources) ? state.sourceMeta.registered_sources : [];
     return sources.filter((source) => source.enabled);
   }
+  function scopeSortLatitude(source) {
+    if (source.kind === "resource") return 25.0169; // New Taipei geographic center; keep its position stable as live destinations change.
+    const latitude = source.map && Array.isArray(source.map.center) ? Number(source.map.center[0]) : NaN;
+    return Number.isFinite(latitude) ? latitude : -Infinity;
+  }
   function scopeMenuEntries() {
-    const entries = [{id:"",municipality:"全台公開來源",kind:"cases"}].concat(scopeSources().map((source) => ({...source,kind:"cases"})));
-    if (state.resourceEndpointEnabled === true) entries.push({id:NWT_RESOURCE_SCOPE_ID,municipality:"新北市（地圖資源）",kind:"resource"});
-    return entries;
+    const entries = scopeSources().map((source) => ({...source,kind:"cases"}));
+    if (state.resourceEndpointEnabled === true) entries.push({id:NWT_RESOURCE_SCOPE_ID,municipality:"新北市",kind:"resource"});
+    entries.sort((a,b) => scopeSortLatitude(b) - scopeSortLatitude(a) || a.municipality.localeCompare(b.municipality,"zh-TW"));
+    return [{id:"",municipality:"全台公開來源",kind:"cases"}].concat(entries);
   }
   function selectedScopeId() { return state.mapResourceFocus ? NWT_RESOURCE_SCOPE_ID : state.scopeSourceId; }
   function scopeSource() { return scopeSources().find((source) => source.id === state.scopeSourceId) || null; }
@@ -195,7 +201,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
     else state.scopeCounts.set(state.scopeSourceId,cases.length);
   }
   function scopeCount(sourceId) {
-    if (sourceId === NWT_RESOURCE_SCOPE_ID) return state.resourceMarkers.size;
+    if (sourceId === NWT_RESOURCE_SCOPE_ID) return state.resourceSnapshot && Array.isArray(state.resourceSnapshot.hospitals)
+      ? state.resourceSnapshot.hospitals.reduce((total,hospital) => total + (Array.isArray(hospital && hospital.tasks) ? hospital.tasks.length : 0),0)
+      : state.resourceMarkers.size;
     if (!sourceId) return Array.from(state.scopeCounts.values()).reduce((sum,count) => sum + count,0) || (!state.scopeSourceId ? state.cases.length : 0);
     return state.scopeCounts.get(sourceId) || (state.scopeSourceId === sourceId ? state.cases.length : 0);
   }
@@ -215,8 +223,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     entries.forEach((source) => {
       const option = document.createElement("button"); option.type = "button"; option.className = "scope-option"; option.dataset.sourceId = source.id; option.setAttribute("role","option"); option.setAttribute("aria-selected",String(source.id === selectedScopeId())); option.tabIndex = source.id === selectedScopeId() ? 0 : -1;
       const label = document.createElement("span"); label.textContent = source.municipality;
-      if (source.kind === "resource") { const detail = document.createElement("small"); detail.className = "scope-option-detail"; detail.textContent = "只定位地圖；案件列表與統計維持全台"; label.append(detail); }
-      const count = document.createElement("strong"); count.textContent = source.kind === "resource" ? scopeCount(source.id) + " 所目的地" : scopeCount(source.id) + " 件"; option.append(label,count);
+      const count = document.createElement("strong"); count.textContent = source.kind === "resource" ? "" : scopeCount(source.id) + " 件"; option.append(label,count);
       option.addEventListener("click",() => chooseScope(source.id)); target.append(option);
     });
     if (!entries.length) { const empty = document.createElement("p"); empty.className = "empty-copy"; empty.textContent = "找不到符合的公開縣市"; target.append(empty); }
