@@ -1,0 +1,15 @@
+[Unit]
+Description=TWFET Taipei live snapshot collector (one bounded cycle)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/andrew/twfet-taipei-collector
+EnvironmentFile=/home/andrew/.config/tccfd-collector/taipei-production.env
+ExecStart=/home/andrew/.local/opt/node-current/bin/node /home/andrew/twfet-taipei-collector/collector/src/index.ts --source taipei-fire
+TimeoutStartSec=60
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+UMask=0077
