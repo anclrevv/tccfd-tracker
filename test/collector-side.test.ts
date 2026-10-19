@@ -41,6 +41,20 @@ describe("Pi collector bounded source fetch", () => {
       sourceId: "chiayi-city-fire", contentType: "text/plain; charset=utf-8",
     });
   });
+  it("fetches Taipei only through the official bounded form POST", async () => {
+    const body = JSON.stringify({ total: 1, rows: [{ inTime: "2026-10-19 10:08:00", dpKdid: "A",
+      csKindName: "緊急救護", csCodeName: "", caseStatus: "執行中", csPlaceFuzzy: "中山區",
+      fuzzyAble: "Y", fuzzyX: 300000, fuzzyY: 2770000 }] });
+    const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      expect(String(input)).toBe("https://service119.tfd.gov.tw/service119/citizenCase/caseList");
+      expect(init?.method).toBe("POST"); expect(init?.redirect).toBe("error");
+      expect(new URLSearchParams(String(init?.body)).has("t")).toBe(true);
+      return new Response(body, { status: 200, headers: { "Content-Type": "application/json; charset=utf-8" } });
+    });
+    const result = await fetchCollectorSource("taipei-fire", fetcher as typeof fetch);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ sourceId: "taipei-fire", httpStatus: 200, body: JSON.stringify(JSON.parse(body)) });
+  });
   it("fetches every declared Taoyuan page into one guarded collector snapshot", async () => {
     const last = taoPage2
       .replace(/<li class="page-item"><a title="第3頁"[\s\S]*?<\/li>/u, "")

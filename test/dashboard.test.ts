@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("列表案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=36"');
+    expect(html).toContain('src="/dashboard.js?v=37"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=36"');
+    expect(html).toContain('href="/dashboard.css?v=37"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -110,6 +110,9 @@ describe("Dashboard", () => {
     expect(js).toContain("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
     expect(js).not.toContain("https://nominatim.openstreetmap.org/search?");
     expect(js).toContain("item.coordinates");
+    expect(js).toContain('item.record_kind !== "LIVE_UNRESOLVED"');
+    expect(js).toContain('item.record_kind === "LIVE_UNRESOLVED" ? -1 : 0');
+    expect(js).toContain("function scheduleLiveSnapshotExpiry()");
     expect(js).toContain('item.coordinate_precision === "DISTRICT"');
     expect(js).toContain('types.push("MAP_POSITION_UPDATED")');
     expect(js).toContain('cache:"no-store"');

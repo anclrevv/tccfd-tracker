@@ -1,6 +1,7 @@
 import type { AppConfig } from "../config";
 import { CRAWLER_LEASE_RENEW_THRESHOLD_SECONDS } from "../config";
 import { reconcileCases, type ReconcileResult } from "../cases/reconcile";
+import { buildLiveCaseSnapshot, liveCaseSnapshotUpsert } from "../cases/live-snapshots";
 import { SourceFetchError } from "./fetch";
 import { normalizeAcceptedAt } from "./normalize";
 import type { SourceDefinition } from "../sources/registry";
@@ -128,10 +129,14 @@ export async function runCrawler(
 
     const fetched = await adapter.fetch(effectiveSource);
     const normalized = fetched.observations.map((observation) => adapter.normalize(observation, source));
+    // Source-specific identity gates run before telemetry and reconciliation.
+    // A conservative gate may fail closed, but it must never allow the global
+    // source-key Map to silently discard a legitimate same-snapshot row.
+    if (source.identityMode === "TRACKED") adapter.validateIdentity?.(normalized, source);
     // Optional, aggregate-only observation happens before reconciliation's
     // source-key Map.  The telemetry implementation catches its own failures;
     // its result is deliberately neither read by nor passed into reconciliation.
-    if (config.identityTelemetryEnabled) {
+    if (config.identityTelemetryEnabled && source.identityMode === "TRACKED") {
       const telemetry = await runPreDedupIdentityTelemetry({
         sourceId: source.id,
         snapshotId: `run-${runId}`,
@@ -169,6 +174,27 @@ export async function runCrawler(
     }
     const finishedAt = new Date().toISOString();
     const durationMs = Math.max(0, Date.now() - wallStartedAt);
+    if (source.identityMode === "LIVE_UNRESOLVED") {
+      const snapshot = await buildLiveCaseSnapshot(source, startedAt, normalized, finishedAt);
+      const committed = await db.batch([
+        fenceCrawlerLease(db, lease),
+        liveCaseSnapshotUpsert(db, snapshot),
+        db.prepare(`UPDATE crawler_runs SET finished_at=?,success=1,http_status=?,page_count=?,source_page_count=?,
+        listing_complete=?,row_count=?,ems_count=?,new_cases=0,updated_cases=0,source_last_modified_at=?,
+        outcome='COMPLETED',error_type=NULL,duration_ms=? WHERE id=? AND outcome='RUNNING' AND EXISTS
+        (SELECT 1 FROM live_case_snapshots WHERE source_id=? AND snapshot_version=?)`)
+        .bind(finishedAt, fetched.httpStatus, fetched.pageCount, fetched.sourcePageCount, fetched.listingComplete ? 1 : 0,
+          normalized.length, emsCount, sourceLastModifiedAt, durationMs, runId, source.id, snapshot.snapshot_version),
+      ]);
+      if (!committed[1]?.results?.length || committed[2]?.meta.changes !== 1) {
+        throw new Error("LIVE_SNAPSHOT_OUT_OF_ORDER_OR_AUDIT_FAILED");
+      }
+      return { runId, outcome: "COMPLETED", parserVersion: adapter.parserVersion, adapterId: adapter.id,
+        durationMs, rowCount: normalized.length, emsCount, pageCount: fetched.pageCount,
+        sourcePageCount: fetched.sourcePageCount, listingComplete: fetched.listingComplete,
+        unknownStatusCount: normalized.filter((observation) => observation.normalizedStatus === "UNKNOWN").length,
+        skippedDueToLease: false, ...EMPTY_RECONCILIATION };
+    }
     // Track every case class exposed by the validated official listing. The
     // ems_count column remains a useful source-composition diagnostic, but it
     // no longer controls which observations are persisted.

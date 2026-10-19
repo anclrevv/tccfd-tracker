@@ -1,8 +1,8 @@
 import type { AppConfig } from "../config";
-import { sourceByJurisdiction } from "../sources/registry";
+import { sourceByJurisdiction, sourceDefinition } from "../sources/registry";
 import { API_ATTRIBUTION, errorResponse, jsonResponse } from "./common";
 import { taipeiDate, taipeiDayRange, type TaipeiDayRange } from "./date";
-import { parsePublicScope, publicSourceSql } from "./public-scope";
+import { parsePublicScope } from "./public-scope";
 
 interface CountRow { count: number }
 interface GroupRow { label: string | null; count: number; jurisdiction_code?: string | null }
@@ -15,9 +15,9 @@ function parseScope(request: Request, config: Pick<AppConfig, "publicSourceIds">
 
 function scopeSql(scope: Scope, config: Pick<AppConfig, "publicSourceIds">, alias = ""): { sql: string; bindings: string[] } {
   const prefix = alias ? `${alias}.` : "";
-  const publicFilter = publicSourceSql(config, alias);
-  const conditions: string[] = [publicFilter.sql];
-  const bindings: string[] = [...publicFilter.bindings];
+  const trackedSources = config.publicSourceIds.filter((id) => sourceDefinition(id).identityMode === "TRACKED");
+  const conditions: string[] = [trackedSources.length ? `${prefix}source_id IN (${trackedSources.map(() => "?").join(",")})` : "0 = 1"];
+  const bindings: string[] = [...trackedSources];
   if (scope.sourceId) { conditions.push(`${prefix}source_id = ?`); bindings.push(scope.sourceId); }
   if (scope.jurisdiction) { conditions.push(`${prefix}jurisdiction_code = ?`); bindings.push(scope.jurisdiction); }
   return { sql: conditions.length ? ` AND ${conditions.join(" AND ")}` : "", bindings };
@@ -25,9 +25,12 @@ function scopeSql(scope: Scope, config: Pick<AppConfig, "publicSourceIds">, alia
 
 function crawlerScopeSql(scope: Scope, config: Pick<AppConfig, "publicSourceIds">): { sql: string; bindings: string[] } {
   const sourceId = scope.sourceId ?? (scope.jurisdiction ? sourceByJurisdiction(scope.jurisdiction)?.id ?? null : null);
-  if (sourceId) return { sql: " AND source_id = ?", bindings: [sourceId] };
-  const publicFilter = publicSourceSql(config);
-  return { sql: ` AND ${publicFilter.sql}`, bindings: publicFilter.bindings };
+  if (sourceId) return sourceDefinition(sourceId).identityMode === "TRACKED"
+    ? { sql: " AND source_id = ?", bindings: [sourceId] }
+    : { sql: " AND 0 = 1", bindings: [] };
+  const trackedSourceIds = config.publicSourceIds.filter((id) => sourceDefinition(id).identityMode === "TRACKED");
+  if (!trackedSourceIds.length) return { sql: " AND 0 = 1", bindings: [] };
+  return { sql: ` AND source_id IN (${trackedSourceIds.map(() => "?").join(",")})`, bindings: trackedSourceIds };
 }
 
 function scopedLabel(row: GroupRow, scope: Scope): string {

@@ -1,5 +1,6 @@
 import { getConfig } from "../config";
 import { reconcileCases } from "../cases/reconcile";
+import { buildLiveCaseSnapshot, liveCaseSnapshotUpsert } from "../cases/live-snapshots";
 import { acquireCrawlerLease, fenceCrawlerLease, releaseCrawlerLease } from "../crawler/lease";
 import { sourceAdapter } from "../sources/adapters";
 import { sourceDefinition } from "../sources/registry";
@@ -11,27 +12,35 @@ import {
   type CollectorObservation, type CollectorStatus,
 } from "./protocol";
 
-type CollectorEnv = Env & { COLLECTOR_CREDENTIALS?: string };
+type CollectorEnv = Env & { COLLECTOR_CREDENTIALS?: string; COLLECTOR_ADDITIONAL_CREDENTIALS?: string };
 type Credential = { secrets: string[]; allowed_sources: string[] };
 
 function response(code: string, status: number): Response {
   return Response.json({ error: code }, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 }
 
-function credentials(env: CollectorEnv, id: string): Credential | null {
-  if (!env.COLLECTOR_CREDENTIALS) return null;
+function credentialFromRegistry(raw: string | undefined, id: string): { present: boolean; credential: Credential | null } {
+  if (!raw) return { present: false, credential: null };
   try {
-    const registry: unknown = JSON.parse(env.COLLECTOR_CREDENTIALS);
-    if (!registry || typeof registry !== "object" || Array.isArray(registry)) return null;
+    const registry: unknown = JSON.parse(raw);
+    if (!registry || typeof registry !== "object" || Array.isArray(registry)) return { present: false, credential: null };
     const item: unknown = (registry as Record<string, unknown>)[id];
-    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    if (item === undefined) return { present: false, credential: null };
+    if (!item || typeof item !== "object" || Array.isArray(item)) return { present: true, credential: null };
     const value = item as Record<string, unknown>;
     if (typeof value.secret !== "string" || (value.next_secret !== undefined && typeof value.next_secret !== "string") ||
         !Array.isArray(value.allowed_sources) ||
-        !value.allowed_sources.every((source) => typeof source === "string")) return null;
-    return { secrets: [value.secret, ...(typeof value.next_secret === "string" ? [value.next_secret] : [])],
-      allowed_sources: value.allowed_sources as string[] };
-  } catch { return null; }
+        !value.allowed_sources.every((source) => typeof source === "string")) return { present: true, credential: null };
+    return { present: true, credential: { secrets: [value.secret, ...(typeof value.next_secret === "string" ? [value.next_secret] : [])],
+      allowed_sources: value.allowed_sources as string[] } };
+  } catch { return { present: false, credential: null }; }
+}
+
+function credentials(env: CollectorEnv, id: string): Credential | null {
+  // An additive credential registry must never override or break an existing
+  // Collector ID. Both registries use the same signed ingest protocol.
+  const primary = credentialFromRegistry(env.COLLECTOR_CREDENTIALS, id);
+  return primary.present ? primary.credential : credentialFromRegistry(env.COLLECTOR_ADDITIONAL_CREDENTIALS, id).credential;
 }
 
 async function readBounded(request: Request): Promise<Uint8Array | null> {
@@ -188,6 +197,29 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
     try {
       const parsed = adapter.parse(payload.body, source);
       const observations = parsed.observations.map((raw) => adapter.normalize(raw, source));
+      if (source.identityMode === "LIVE_UNRESOLVED") {
+        const receivedAt = new Date().toISOString();
+        const snapshot = await buildLiveCaseSnapshot(source, payload.fetched_at, observations, receivedAt);
+        const committed = await env.DB.batch([
+          fenceCrawlerLease(env.DB, lease),
+          liveCaseSnapshotUpsert(env.DB, snapshot),
+          env.DB.prepare(`UPDATE collector_observations SET status='COMPLETED',row_count=?,completed_at=?
+            WHERE observation_key=? AND owner_token=? AND EXISTS (SELECT 1 FROM live_case_snapshots
+              WHERE source_id=? AND snapshot_version=?)`).bind(observations.length, receivedAt, key, lease.ownerToken, source.id, snapshot.snapshot_version),
+          env.DB.prepare(`UPDATE crawler_runs SET finished_at=?,success=1,http_status=?,page_count=?,source_page_count=?,
+            listing_complete=1,row_count=?,ems_count=?,new_cases=0,updated_cases=0,outcome='COMPLETED',duration_ms=?
+            WHERE id=? AND outcome='RUNNING' AND EXISTS (SELECT 1 FROM live_case_snapshots
+              WHERE source_id=? AND snapshot_version=?)`).bind(receivedAt, payload.http_status, parsed.pageCount, parsed.pageCount,
+            observations.length, observations.filter((caseObservation) => caseObservation.caseClass === "緊急救護").length,
+            Date.now() - now, runId, source.id, snapshot.snapshot_version),
+        ]);
+        if (!committed[1]?.results?.length || committed[2]?.meta.changes !== 1 || committed[3]?.meta.changes !== 1) {
+          throw new Error("LIVE_SNAPSHOT_OUT_OF_ORDER_OR_AUDIT_FAILED");
+        }
+        return Response.json({ accepted: true, reconciled: false, record_kind: "LIVE_UNRESOLVED",
+          row_count: observations.length, snapshot_version: snapshot.snapshot_version }, { headers: { "Cache-Control": "no-store" } });
+      }
+      adapter.validateIdentity?.(observations, source);
       const result = await reconcileCases(env.DB, observations, new Date(now).toISOString(), {
         missingThreshold: config.missingThreshold, telegramEnabled: config.telegramEnabled,
         listingComplete: true, source,

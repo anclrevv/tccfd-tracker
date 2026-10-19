@@ -26,6 +26,34 @@ export async function fetchCollectorSource(sourceId: string, fetcher: typeof fet
   }
   const approved = new URL(source.fetchUrl);
   const started = Date.now();
+  if (sourceId === "taipei-fire") {
+    const response = await fetcher(approved, { method: "POST", redirect: "error",
+      signal: AbortSignal.timeout(source.crawl.timeoutMs),
+      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+      body: new URLSearchParams({ t: String(Math.random()) }).toString() });
+    if (!response.ok) { await response.body?.cancel(); throw new Error(`HTTP_${response.status}`); }
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!source.allowedContentTypes.some((allowed) => contentType.toLowerCase().includes(allowed))) {
+      await response.body?.cancel(); throw new Error("CONTENT_TYPE");
+    }
+    if (Number(response.headers.get("content-length")) > source.crawl.maxResponseBytes) {
+      await response.body?.cancel(); throw new Error("BODY_SIZE");
+    }
+    if (!response.body) throw new Error("EMPTY_BODY");
+    const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let bytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read(); if (done) break;
+        bytes += value.byteLength;
+        if (bytes > source.crawl.maxResponseBytes) { await reader.cancel(); throw new Error("BODY_SIZE"); }
+        chunks.push(value);
+      }
+    } finally { reader.releaseLock(); }
+    const bodyBytes = Buffer.concat(chunks);
+    return { sourceId, fetchedAt: new Date().toISOString(), httpStatus: response.status, contentType,
+      finalUrl: approved.href, body: new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bodyBytes),
+      bodySha256: createHash("sha256").update(bodyBytes).digest("hex"), bodyBytes: bytes, durationMs: Date.now() - started };
+  }
   let current = approved;
   const signal = AbortSignal.timeout(source.crawl.timeoutMs);
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
