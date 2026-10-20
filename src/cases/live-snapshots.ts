@@ -84,22 +84,33 @@ export function liveCaseSnapshotUpsert(db: D1Database, snapshot: LiveCaseSnapsho
     snapshot.expires_at, snapshot.row_count, snapshot.validated_rows_json, snapshot.rows_sha256);
 }
 
-/** Run after the latest-snapshot upsert in the same D1 batch. Archive only a
- * newly accepted, changed complete listing; identical polls do not grow history.
- * The ordinal inside validated_rows_json preserves even identical official rows. */
-export function liveCaseHistoryInsertIfChanged(db: D1Database, snapshot: LiveCaseSnapshot): D1PreparedStatement {
+/** Run after the latest-snapshot upsert in the same D1 batch. Content is
+ * de-duplicated, but every accepted observation receives its own version. */
+export function liveCaseHistoryContentInsert(db: D1Database, snapshot: LiveCaseSnapshot,
+  publicAtObservation: boolean): D1PreparedStatement {
+  return db.prepare(`
+    INSERT INTO live_case_snapshot_contents
+      (source_id, rows_sha256, row_count, validated_rows_json)
+    SELECT ?, ?, ?, ?
+    WHERE ?=1 AND EXISTS (SELECT 1 FROM live_case_snapshots
+      WHERE source_id=? AND snapshot_version=?)
+    ON CONFLICT(source_id, rows_sha256) DO NOTHING
+  `).bind(snapshot.source_id, snapshot.rows_sha256, snapshot.row_count, snapshot.validated_rows_json,
+    publicAtObservation ? 1 : 0, snapshot.source_id, snapshot.snapshot_version);
+}
+
+export function liveCaseHistoryVersionInsert(db: D1Database, snapshot: LiveCaseSnapshot,
+  publicAtObservation: boolean): D1PreparedStatement {
   return db.prepare(`
     INSERT INTO live_case_snapshot_history
-      (source_id, snapshot_version, observed_at, received_at, row_count, validated_rows_json, rows_sha256)
-    SELECT ?, ?, ?, ?, ?, ?, ?
-    WHERE EXISTS (SELECT 1 FROM live_case_snapshots
+      (source_id, snapshot_version, observed_at, received_at, row_count, rows_sha256)
+    SELECT ?, ?, ?, ?, ?, ?
+    WHERE ?=1 AND EXISTS (SELECT 1 FROM live_case_snapshots
       WHERE source_id=? AND snapshot_version=?)
-      AND (SELECT rows_sha256 FROM live_case_snapshot_history
-        WHERE source_id=? ORDER BY observed_at DESC LIMIT 1) IS NOT ?
     ON CONFLICT(source_id, snapshot_version) DO NOTHING
   `).bind(snapshot.source_id, snapshot.snapshot_version, snapshot.observed_at, snapshot.received_at,
-    snapshot.row_count, snapshot.validated_rows_json, snapshot.rows_sha256,
-    snapshot.source_id, snapshot.snapshot_version, snapshot.source_id, snapshot.rows_sha256);
+    snapshot.row_count, snapshot.rows_sha256, publicAtObservation ? 1 : 0,
+    snapshot.source_id, snapshot.snapshot_version);
 }
 
 export function parseLiveSnapshotRows(snapshot: Pick<LiveCaseSnapshot, "row_count" | "validated_rows_json">): LiveCaseRow[] {

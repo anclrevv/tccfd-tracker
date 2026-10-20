@@ -8,14 +8,18 @@ per-incident case histories.
 
 ## Storage and collision handling
 
-Migration 0015 adds only `live_case_snapshot_history` and its source/time index.
-The existing signed ingest and direct crawler both write an immutable version
-in the same D1 batch as the latest snapshot, only when the full row-list hash
-differs from the preceding archived version. Every official row remains in its
-original ordinal position, including rows with identical C4 or identical
-display fields. Reordered rows form a new version; no ordinal is reused as a
-cross-version identity. Failed, incomplete, out-of-order, or unverified-empty
-fetches cannot create an archive version.
+Migration 0015 adds only `live_case_snapshot_history`,
+`live_case_snapshot_contents`, and the source/time index. The existing signed
+ingest and direct crawler write an immutable version for **every accepted
+complete observation** in the same D1 batch as the latest snapshot. Identical
+JSON lists share one content-addressed blob, preserving each polling time
+without repeatedly storing the full payload. Every official row remains in
+its original ordinal position, including rows with identical C4 or identical
+display fields. Reordered rows have a different content hash; no ordinal is
+reused as a cross-version identity. Failed, incomplete, out-of-order, or
+unverified-empty fetches cannot create an archive version. Versions are archived
+only while the source is Public; a future Shadow-to-Public promotion cannot
+accidentally reveal earlier Shadow observations.
 
 The historical API requires a Public `LIVE_UNRESOLVED` source, uses bounded
 100-version keyset pages, validates stored row count and SHA-256, and applies
@@ -39,9 +43,9 @@ other decisive evidence becomes available. Candidate links must not create
 
 Apply 0015 only after a fresh, verified Production D1 backup and local upgrade
 test; deploy the Worker with existing variables preserved. The first subsequent
-successful changed snapshot begins the archive. Watch D1 storage and write
-volume: change-point deduplication limits redundant polling writes, but
-historical versions still grow over time and D1 has a finite size limit.
+successful complete snapshot begins the archive. Watch D1 storage and write
+volume: content-addressed JSON limits redundant payload writes, but every
+successful poll adds a small version row and D1 has a finite size limit.
 Before a storage limit is approached, move immutable archive versions to a
 separately reviewed long-term store rather than silently deleting history.
 Rollback the Worker if needed without dropping 0015 or deleting accumulated

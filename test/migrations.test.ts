@@ -21,7 +21,7 @@ describe("D1 migrations", () => {
       "monitoring_runs",
       "identity_collision_telemetry", "ops_alert_delivery_state",
       "ops_alert_delivery_outbox", "ops_alert_delivery_bootstrap",
-      "live_case_snapshots", "live_case_snapshot_history",
+      "live_case_snapshots", "live_case_snapshot_history", "live_case_snapshot_contents",
     ]));
     const outboxColumns = await env.DB.prepare("PRAGMA table_info(notification_outbox)")
       .all<{ name: string }>();

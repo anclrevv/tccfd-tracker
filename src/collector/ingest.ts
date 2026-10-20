@@ -1,6 +1,6 @@
 import { getConfig } from "../config";
 import { reconcileCases } from "../cases/reconcile";
-import { buildLiveCaseSnapshot, liveCaseHistoryInsertIfChanged, liveCaseSnapshotUpsert } from "../cases/live-snapshots";
+import { buildLiveCaseSnapshot, liveCaseHistoryContentInsert, liveCaseHistoryVersionInsert, liveCaseSnapshotUpsert } from "../cases/live-snapshots";
 import { acquireCrawlerLease, fenceCrawlerLease, releaseCrawlerLease } from "../crawler/lease";
 import { sourceAdapter } from "../sources/adapters";
 import { sourceDefinition } from "../sources/registry";
@@ -203,7 +203,8 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
         const committed = await env.DB.batch([
           fenceCrawlerLease(env.DB, lease),
           liveCaseSnapshotUpsert(env.DB, snapshot),
-          liveCaseHistoryInsertIfChanged(env.DB, snapshot),
+          liveCaseHistoryContentInsert(env.DB, snapshot, config.publicSourceIds.includes(source.id)),
+          liveCaseHistoryVersionInsert(env.DB, snapshot, config.publicSourceIds.includes(source.id)),
           env.DB.prepare(`UPDATE collector_observations SET status='COMPLETED',row_count=?,completed_at=?
             WHERE observation_key=? AND owner_token=? AND EXISTS (SELECT 1 FROM live_case_snapshots
               WHERE source_id=? AND snapshot_version=?)`).bind(observations.length, receivedAt, key, lease.ownerToken, source.id, snapshot.snapshot_version),
@@ -214,7 +215,7 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
             observations.length, observations.filter((caseObservation) => caseObservation.caseClass === "緊急救護").length,
             Date.now() - now, runId, source.id, snapshot.snapshot_version),
         ]);
-        if (!committed[1]?.results?.length || committed[3]?.meta.changes !== 1 || committed[4]?.meta.changes !== 1) {
+        if (!committed[1]?.results?.length || committed[4]?.meta.changes !== 1 || committed[5]?.meta.changes !== 1) {
           throw new Error("LIVE_SNAPSHOT_OUT_OF_ORDER_OR_AUDIT_FAILED");
         }
         return Response.json({ accepted: true, reconciled: false, record_kind: "LIVE_UNRESOLVED",

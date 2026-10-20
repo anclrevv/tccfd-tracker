@@ -56,9 +56,10 @@ export async function getLiveHistoryVersion(request: Request, db: D1Database, co
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(version)) {
     return errorResponse(400, "INVALID_VERSION", "Invalid snapshot version");
   }
-  const snapshot = await db.prepare(`SELECT source_id, snapshot_version, observed_at, received_at,
-    row_count, validated_rows_json, rows_sha256 FROM live_case_snapshot_history
-    WHERE source_id=? AND snapshot_version=? LIMIT 1`).bind(sourceId, version).first<ArchivedSnapshot>();
+  const snapshot = await db.prepare(`SELECT h.source_id, h.snapshot_version, h.observed_at, h.received_at,
+    h.row_count, c.validated_rows_json, h.rows_sha256 FROM live_case_snapshot_history h
+    JOIN live_case_snapshot_contents c ON c.source_id=h.source_id AND c.rows_sha256=h.rows_sha256
+    WHERE h.source_id=? AND h.snapshot_version=? LIMIT 1`).bind(sourceId, version).first<ArchivedSnapshot>();
   if (!snapshot) return errorResponse(404, "NOT_FOUND", "History version not found");
   if (new TextEncoder().encode(snapshot.validated_rows_json).byteLength > LIVE_CASE_MAX_API_BYTES ||
       await liveRowsSha256(snapshot.validated_rows_json) !== snapshot.rows_sha256) {
