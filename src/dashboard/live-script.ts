@@ -546,8 +546,9 @@ export const LIVE_DASHBOARD_JS = `(() => {
       if (leaving && fromRefresh && !reducedMotion.matches) { const shell = record.marker.getElement() && record.marker.getElement().querySelector(".case-marker-shell"); if (shell) shell.classList.add("is-leaving"); record.removeTimer = setTimeout(remove,720); } else remove();
     });
     if (fromRefresh) { const nextPositions = new Map(); state.cases.forEach((item) => { const coordinates = safeCoordinates(item); nextPositions.set(item.id,coordinates ? [coordinates.latitude,coordinates.longitude,item.coordinate_precision] : null); }); state.positions = nextPositions; }
-    const waitingCount = Math.max(0,mappable.length - wanted.size); byId("mapCount").textContent = wanted.size + " / " + mappable.length + " 已定位" + (approximateCount ? " · " + approximateCount + " 約略" : "") + (waitingCount ? " · " + waitingCount + " 定位中" : "");
-    if (!wanted.size && !state.resourceMarkers.size) { setMapMessage(mappable.length ? "等待背景定位" : "目前沒有符合條件的進行中案件",mappable.length ? "背景排程會持續處理地址；案件資料仍可在列表查看。" : "調整篩選條件即可重新顯示案件。"); }
+    const liveWithoutDistrict = mappable.filter((item) => item.record_kind === "LIVE_UNRESOLVED" && !safeCoordinates(item)).length;
+    const waitingCount = Math.max(0,mappable.length - wanted.size - liveWithoutDistrict); byId("mapCount").textContent = wanted.size + " / " + mappable.length + " 已定位" + (approximateCount ? " · " + approximateCount + " 約略" : "") + (waitingCount ? " · " + waitingCount + " 定位中" : "") + (liveWithoutDistrict ? " · " + liveWithoutDistrict + " 無可用行政區定位" : "");
+    if (!wanted.size && !state.resourceMarkers.size) { const onlyUnlocatedLive = mappable.length > 0 && liveWithoutDistrict === mappable.length; setMapMessage(onlyUnlocatedLive ? "目前無可用行政區定位" : mappable.length ? "等待背景定位" : "目前沒有符合條件的進行中案件",onlyUnlocatedLive ? "官方資料未提供可安全定位的行政區；即時資料仍可在列表查看。" : mappable.length ? "背景排程會持續處理地址；案件資料仍可在列表查看。" : "調整篩選條件即可重新顯示案件。"); }
     else { byId("mapEmpty").hidden = true; state.map.invalidateSize(); }
     if (fromRefresh && state.mapMotion && !state.mapMotion.scopeBaselineFromCases && !state.mapMotion.userView && !state.mapMotion.focusId && Date.now() >= state.mapMotion.userActiveUntil) {
       const scopeBounds = activeMapCases().map(safeCoordinates).filter(Boolean).map((coordinates) => [coordinates.latitude,coordinates.longitude]);

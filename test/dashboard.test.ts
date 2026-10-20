@@ -119,6 +119,7 @@ describe("Dashboard", () => {
     expect(js).toContain('filteredCases().filter((item) => item.listing_state === "ACTIVE" || item.record_kind === "LIVE_UNRESOLVED")');
     expect(js).toContain('syncMarkers([],false); scheduleLiveSnapshotExpiry()');
     expect(js).toContain('item.map_location_note');
+    expect(js).toContain('無可用行政區定位');
     expect(css).toContain('.case-marker-shell.is-live-unresolved .case-marker{border-radius:12px}');
     expect(js).toContain('tiles.on("tileerror"');
     expect(js).toContain('crawler_run_stalled:"後台同步中斷"');
