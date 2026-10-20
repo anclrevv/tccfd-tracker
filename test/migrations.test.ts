@@ -21,6 +21,7 @@ describe("D1 migrations", () => {
       "monitoring_runs",
       "identity_collision_telemetry", "ops_alert_delivery_state",
       "ops_alert_delivery_outbox", "ops_alert_delivery_bootstrap",
+      "live_case_snapshots", "live_case_snapshot_history", "live_case_snapshot_contents",
     ]));
     const outboxColumns = await env.DB.prepare("PRAGMA table_info(notification_outbox)")
       .all<{ name: string }>();
@@ -60,6 +61,7 @@ describe("D1 migrations", () => {
       "idx_identity_collision_telemetry_source_recorded",
       "idx_ops_alert_delivery_state_status", "idx_ops_alert_delivery_outbox_due",
       "idx_ops_alert_delivery_outbox_lease",
+      "idx_live_case_history_source_time",
     ]));
   });
 
@@ -279,5 +281,27 @@ describe("D1 migrations", () => {
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM case_events").first()).toEqual({ n: 1 });
     expect(await env.DB.prepare("SELECT observation_key FROM collector_observations").first()).toEqual({ observation_key: "obs-stable" });
     expect(await tableNames()).toContain("collector_rejection_metrics");
+  });
+
+  it("upgrades a populated 0014 database without rewriting latest snapshots or tracked cases", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 14));
+    const at = "2026-10-20T00:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO live_case_snapshots
+        (source_id,snapshot_version,observed_at,received_at,expires_at,row_count,validated_rows_json,rows_sha256)
+        VALUES ('taipei-fire','legacy',?,?,?,0,'[]','legacy-hash')`)
+        .bind(at, at, new Date(Date.parse(at) + 900_000).toISOString()),
+      env.DB.prepare(`INSERT INTO cases (id,source_id,jurisdiction_code,source_key,accepted_at,case_class,
+        dispatch_units_json,normalized_status,first_seen_at,last_seen_at,created_at,updated_at)
+        VALUES ('tracked','taichung-fire','TXG','synthetic:stable',?,'緊急救護','[]','DISPATCHED',?,?,?,?)`)
+        .bind(at, at, at, at, at),
+    ]);
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[14]!]);
+    expect(await env.DB.prepare("SELECT snapshot_version,row_count FROM live_case_snapshots WHERE source_id='taipei-fire'").first())
+      .toEqual({ snapshot_version: "legacy", row_count: 0 });
+    expect(await env.DB.prepare("SELECT id,source_key FROM cases WHERE id='tracked'").first())
+      .toEqual({ id: "tracked", source_key: "synthetic:stable" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM live_case_snapshot_history").first()).toEqual({ n: 0 });
   });
 });
