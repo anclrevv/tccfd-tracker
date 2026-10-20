@@ -5,6 +5,7 @@ import { health, systemStatus } from "./health";
 import { statsAnalytics, statsDaily, statsSummary } from "./stats";
 import { apiMetadata } from "./meta";
 import { routeNwtResources } from "../resources/new-taipei";
+import { getLiveHistoryVersion, listLiveHistory } from "./live-history";
 
 export async function routeApi(request: Request, db: D1Database, config: AppConfig): Promise<Response> {
   const nwtResources = await routeNwtResources(request, config.nwtResourceMapEnabled, fetch, db);
@@ -14,6 +15,9 @@ export async function routeApi(request: Request, db: D1Database, config: AppConf
   if (path === "/health") return health(db, config);
   if (path === "/api/v1/meta" || path === "/api/v1/sources") return apiMetadata(config);
   if (path === "/api/v1/cases") return listCases(request, db, config);
+  if (path === "/api/v1/cases/live-history") return listLiveHistory(request, db, config);
+  const liveHistoryMatch = /^\/api\/v1\/cases\/live-history\/([^/]+)$/u.exec(path);
+  if (liveHistoryMatch?.[1]) return getLiveHistoryVersion(request, db, config, liveHistoryMatch[1]);
   if (path === "/api/v1/stats/summary") return statsSummary(request, db, undefined, config);
   if (path === "/api/v1/stats/daily") return statsDaily(request, db, config);
   if (path === "/api/v1/stats/analytics") return statsAnalytics(request, db, new Date(), config);

@@ -56,6 +56,9 @@ export async function buildLiveCaseSnapshot(
       receivedMs < observedMs || receivedMs - observedMs > 5 * 60_000) throw new Error("LIVE_SNAPSHOT_TIMESTAMP_INVALID");
   const rows = liveRowsFromObservations(observations);
   const validatedRowsJson = JSON.stringify(rows);
+  if (new TextEncoder().encode(validatedRowsJson).byteLength > LIVE_CASE_MAX_API_BYTES) {
+    throw new Error("LIVE_SNAPSHOT_TOO_LARGE");
+  }
   const rowsSha256 = await liveRowsSha256(validatedRowsJson);
   const snapshot: LiveCaseSnapshot = {
     source_id: source.id, snapshot_version: crypto.randomUUID(), observed_at: observedAt,
@@ -81,7 +84,25 @@ export function liveCaseSnapshotUpsert(db: D1Database, snapshot: LiveCaseSnapsho
     snapshot.expires_at, snapshot.row_count, snapshot.validated_rows_json, snapshot.rows_sha256);
 }
 
-export function parseLiveSnapshotRows(snapshot: LiveCaseSnapshot): LiveCaseRow[] {
+/** Run after the latest-snapshot upsert in the same D1 batch. Archive only a
+ * newly accepted, changed complete listing; identical polls do not grow history.
+ * The ordinal inside validated_rows_json preserves even identical official rows. */
+export function liveCaseHistoryInsertIfChanged(db: D1Database, snapshot: LiveCaseSnapshot): D1PreparedStatement {
+  return db.prepare(`
+    INSERT INTO live_case_snapshot_history
+      (source_id, snapshot_version, observed_at, received_at, row_count, validated_rows_json, rows_sha256)
+    SELECT ?, ?, ?, ?, ?, ?, ?
+    WHERE EXISTS (SELECT 1 FROM live_case_snapshots
+      WHERE source_id=? AND snapshot_version=?)
+      AND (SELECT rows_sha256 FROM live_case_snapshot_history
+        WHERE source_id=? ORDER BY observed_at DESC LIMIT 1) IS NOT ?
+    ON CONFLICT(source_id, snapshot_version) DO NOTHING
+  `).bind(snapshot.source_id, snapshot.snapshot_version, snapshot.observed_at, snapshot.received_at,
+    snapshot.row_count, snapshot.validated_rows_json, snapshot.rows_sha256,
+    snapshot.source_id, snapshot.snapshot_version, snapshot.source_id, snapshot.rows_sha256);
+}
+
+export function parseLiveSnapshotRows(snapshot: Pick<LiveCaseSnapshot, "row_count" | "validated_rows_json">): LiveCaseRow[] {
   const rows: unknown = JSON.parse(snapshot.validated_rows_json);
   if (!Array.isArray(rows) || rows.length !== snapshot.row_count || rows.length > LIVE_CASE_MAX_ROWS ||
       !rows.every((row) => row && typeof row === "object" && !Array.isArray(row) &&

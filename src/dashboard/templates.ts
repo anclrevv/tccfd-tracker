@@ -1,5 +1,5 @@
 const DASHBOARD_ASSET_VERSION = "39";
-const HISTORY_ASSET_VERSION = "5";
+const HISTORY_ASSET_VERSION = "6";
 const ANALYTICS_ASSET_VERSION = "3";
 const SYSTEM_HEALTH_ASSET_VERSION = "2";
 
@@ -157,20 +157,26 @@ export const HISTORY_HTML = `<!doctype html>
       <form id="dateForm" class="date-form"><label>資料範圍<select id="historyScope"><option value="">全台公開來源</option></select></label><label>統計日期<input id="historyDate" type="date" required></label><button class="button button-primary" type="submit">載入日期</button></form>
     </section>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
-    <section class="stat-grid" aria-label="指定日期案件摘要">
+    <section id="liveHistoryControls" class="chart-panel" aria-label="官方清單歷史版本" hidden>
+      <div class="panel-heading"><div><p class="section-kicker">OBSERVED LIST HISTORY</p><h2>臺北官方清單紀錄</h2><p>選擇本系統觀察到的完整官方清單版本。這是當時的清單，不代表已確認的逐案永久身分或消防局內部事件時間；內容相同的兩列仍分開保留。</p></div></div>
+      <label>觀測版本<select id="liveHistoryVersion"></select></label>
+      <button id="liveHistoryOlder" class="button button-secondary" type="button" hidden>載入更早版本</button>
+      <p id="liveHistoryObserved" role="status"></p>
+    </section>
+    <section id="trackedHistorySummary" class="stat-grid" aria-label="指定日期案件摘要">
       <article class="stat-card stat-accent"><span>當日案件</span><strong id="historyTotal">—</strong><small id="historyDateLabel">Asia/Taipei</small></article>
       <article class="stat-card"><span>歸檔案件</span><strong id="historyArchived">—</strong><small>目前來源未見</small></article>
       <article class="stat-card"><span>出勤最多分隊</span><strong id="historyTopUnit">—</strong><small id="historyTopUnitCount">當日統計</small></article>
       <article class="stat-card"><span>案件最多行政區</span><strong id="historyTopDistrict">—</strong><small id="historyTopDistrictCount">當日統計</small></article>
     </section>
-    <section class="history-grid" aria-label="每日分布統計">
+    <section id="trackedHistoryCharts" class="history-grid" aria-label="每日分布統計">
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">DISTRICT</p><h2>行政區分布</h2></div></div><div id="historyDistrictChart" class="bar-list"></div></article>
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">CASE CLASS</p><h2>案類分布</h2></div></div><div id="historyClassChart" class="bar-list"></div></article>
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">CASE TYPE</p><h2>案別分布</h2></div></div><div id="historyTypeChart" class="bar-list"></div></article>
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">STATUS</p><h2>觀察到的最新狀態</h2></div></div><div id="historyStatusChart" class="bar-list"></div></article>
     </section>
     <section class="case-panel history-table-panel">
-      <div class="panel-heading"><div><p class="section-kicker">FULL DAY</p><h2>當日案件歸檔</h2></div><span id="historyCaseCount" class="count-pill">0 筆</span></div>
+      <div class="panel-heading"><div><p class="section-kicker">FULL DAY</p><h2 id="historyTableTitle">當日案件歸檔</h2></div><span id="historyCaseCount" class="count-pill">0 筆</span></div>
       <div class="table-wrap"><table id="historyTable"><caption class="sr-only">指定日期的案件歸檔</caption><thead><tr><th scope="col">受理時間</th><th scope="col">縣市</th><th scope="col">行政區／案類／案別</th><th scope="col">地點</th><th scope="col">派遣分隊</th><th scope="col">狀態</th><th scope="col">歸檔狀態</th></tr></thead><tbody id="historyRows"></tbody></table></div>
       <div class="panel-footer"><span>事件時間為系統觀察時間，不代表消防局內部精確事件時間。</span><div class="pager"><button id="historyPrevious" class="button button-quiet" type="button">上一頁</button><span id="historyPageIndicator">1 / 1</span><button id="historyNext" class="button button-secondary" type="button">下一頁</button></div></div>
     </section>

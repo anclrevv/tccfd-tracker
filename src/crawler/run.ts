@@ -1,7 +1,7 @@
 import type { AppConfig } from "../config";
 import { CRAWLER_LEASE_RENEW_THRESHOLD_SECONDS } from "../config";
 import { reconcileCases, type ReconcileResult } from "../cases/reconcile";
-import { buildLiveCaseSnapshot, liveCaseSnapshotUpsert } from "../cases/live-snapshots";
+import { buildLiveCaseSnapshot, liveCaseHistoryInsertIfChanged, liveCaseSnapshotUpsert } from "../cases/live-snapshots";
 import { SourceFetchError } from "./fetch";
 import { normalizeAcceptedAt } from "./normalize";
 import type { SourceDefinition } from "../sources/registry";
@@ -179,6 +179,7 @@ export async function runCrawler(
       const committed = await db.batch([
         fenceCrawlerLease(db, lease),
         liveCaseSnapshotUpsert(db, snapshot),
+        liveCaseHistoryInsertIfChanged(db, snapshot),
         db.prepare(`UPDATE crawler_runs SET finished_at=?,success=1,http_status=?,page_count=?,source_page_count=?,
         listing_complete=?,row_count=?,ems_count=?,new_cases=0,updated_cases=0,source_last_modified_at=?,
         outcome='COMPLETED',error_type=NULL,duration_ms=? WHERE id=? AND outcome='RUNNING' AND EXISTS
@@ -186,7 +187,7 @@ export async function runCrawler(
         .bind(finishedAt, fetched.httpStatus, fetched.pageCount, fetched.sourcePageCount, fetched.listingComplete ? 1 : 0,
           normalized.length, emsCount, sourceLastModifiedAt, durationMs, runId, source.id, snapshot.snapshot_version),
       ]);
-      if (!committed[1]?.results?.length || committed[2]?.meta.changes !== 1) {
+      if (!committed[1]?.results?.length || committed[3]?.meta.changes !== 1) {
         throw new Error("LIVE_SNAPSHOT_OUT_OF_ORDER_OR_AUDIT_FAILED");
       }
       return { runId, outcome: "COMPLETED", parserVersion: adapter.parserVersion, adapterId: adapter.id,

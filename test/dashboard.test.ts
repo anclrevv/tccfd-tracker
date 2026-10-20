@@ -299,13 +299,16 @@ describe("Dashboard", () => {
     expect(html).toContain("歷史統計");
     expect(html).toContain("當日案件歸檔");
     expect(html).toContain('type="date"');
-    expect(html).toContain('src="/history.js?v=5"');
+    expect(html).toContain('src="/history.js?v=6"');
+    expect(html).toContain('id="liveHistoryVersion"');
+    expect(html).toContain("內容相同的兩列仍分開保留");
     expect(html).toContain("案類分布");
     expect(html).toContain("行政區／案類／案別");
     expect(html).toContain('id="historyScope"');
     expect(js).toContain('"/api/v1/stats/daily?" + scopedParams({ date }).toString()');
     expect(js).toContain('renderBars("historyClassChart",data.by_class)');
     expect(js).toContain('scopedParams({ date, limit:"100" })');
+    expect(js).toContain('"/api/v1/cases/live-history?"');
     expect(js).toContain('textCell("縣市",item.municipality');
     expect(js).toContain('cell.dataset.label = label');
     expect(js).not.toContain("innerHTML");

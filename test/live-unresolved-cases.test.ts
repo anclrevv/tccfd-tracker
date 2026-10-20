@@ -39,6 +39,67 @@ function stagingEnv(): Env {
 }
 
 describe("generic LIVE_UNRESOLVED case pipeline", () => {
+  it("archives complete changed listings, preserves collisions, and never invents per-case history", async () => {
+    const configured = stagingEnv();
+    const base = Date.now() - 20_000;
+    const at = (offset: number) => new Date(base + offset).toISOString();
+    const duplicateBody = JSON.stringify({ total: 2, rows: [taipeiRow(), taipeiRow()] });
+    const first = await worker.fetch(await signedRequest(duplicateBody, at(0)), configured);
+    expect(first.status).toBe(200);
+    const unchanged = await worker.fetch(await signedRequest(duplicateBody, at(1_000)), configured);
+    expect(unchanged.status).toBe(200);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM live_case_snapshot_history WHERE source_id='taipei-fire'").first())
+      .toMatchObject({ n: 1 });
+    const changedBody = JSON.stringify({ total: 1, rows: [taipeiRow({ caseStatus: "到達現場" })] });
+    expect((await worker.fetch(await signedRequest(changedBody, at(2_000)), configured)).status).toBe(200);
+    // Returning to the original listing is a new change point, not a duplicate of version 1.
+    expect((await worker.fetch(await signedRequest(duplicateBody, at(3_000)), configured)).status).toBe(200);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM live_case_snapshot_history WHERE source_id='taipei-fire'").first())
+      .toMatchObject({ n: 3 });
+    expect((await worker.fetch(await signedRequest(changedBody, at(-1_000)), configured)).status).toBe(409);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM live_case_snapshot_history WHERE source_id='taipei-fire'").first())
+      .toMatchObject({ n: 3 });
+
+    const day = new Date(base + 8 * 60 * 60 * 1_000).toISOString().slice(0, 10);
+    const listing = await worker.fetch(new Request(BASE + "/api/v1/cases/live-history?source_id=taipei-fire&date=" + day), configured);
+    expect(listing.status).toBe(200);
+    const versions = await listing.json() as { data: Array<{ snapshot_version: string; row_count: number }> };
+    expect(versions.data.map((item) => item.row_count)).toEqual([2, 1, 2]);
+    const oldestVersion = versions.data[2]!.snapshot_version;
+    for (const [precision, expected] of [["DISTRICT", "中山區"], ["ROAD", "中山區"]] as const) {
+      const response = await worker.fetch(new Request(BASE + "/api/v1/cases/live-history/" + oldestVersion + "?source_id=taipei-fire"),
+        { ...configured, PUBLIC_LOCATION_PRECISION: precision } as unknown as Env);
+      expect(response.status).toBe(200);
+      const body = await response.json() as { data: Array<Record<string, unknown>>; meta: Record<string, unknown> };
+      expect(body.data).toHaveLength(2);
+      expect(body.data[0]?.location).toBe(expected);
+      expect(body.data[0]?.id).not.toBe(body.data[1]?.id);
+      expect(body.data[0]?.history_available).toBe(false);
+      expect(body.meta.permanent_case_identity).toBe(false);
+    }
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM cases WHERE source_id='taipei-fire'").first()).toMatchObject({ n: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM case_events").first()).toMatchObject({ n: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_outbox").first()).toMatchObject({ n: 0 });
+    expect((await worker.fetch(new Request(BASE + "/api/v1/cases/live-history?source_id=chiayi-city-fire&date=" + day), configured)).status).toBe(404);
+  });
+
+  it("filters historical public locations at read time and rejects corrupt archived rows", async () => {
+    const configured = stagingEnv();
+    const rawAddress = "臺北市中山區南京東路三段123號";
+    const body = JSON.stringify({ total: 1, rows: [taipeiRow({ csPlaceFuzzy: rawAddress })] });
+    expect((await worker.fetch(await signedRequest(body, new Date(Date.now() - 1_000).toISOString()), configured)).status).toBe(200);
+    const version = await env.DB.prepare("SELECT snapshot_version FROM live_case_snapshot_history WHERE source_id='taipei-fire'")
+      .first<{ snapshot_version: string }>();
+    expect(version).toBeTruthy();
+    const url = BASE + "/api/v1/cases/live-history/" + version!.snapshot_version + "?source_id=taipei-fire";
+    const publicResponse = await worker.fetch(new Request(url), { ...configured, PUBLIC_LOCATION_PRECISION: "ROAD" } as unknown as Env);
+    expect(publicResponse.status).toBe(200);
+    const publicBody = JSON.stringify(await publicResponse.json());
+    expect(publicBody).toContain("南京東路三段");
+    expect(publicBody).not.toContain("123號");
+    await env.DB.prepare("UPDATE live_case_snapshot_history SET validated_rows_json='[]' WHERE source_id='taipei-fire'").run();
+    expect((await worker.fetch(new Request(url), configured)).status).toBe(503);
+  });
   it("applies public location precision to unresolved live rows before API delivery", async () => {
     const fuzzyPlace = "臺北市中山區南京東路三段123號";
     const officialBody = JSON.stringify({ total: 1, rows: [taipeiRow({ csPlaceFuzzy: fuzzyPlace })] });
