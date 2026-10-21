@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("列表案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=40"');
+    expect(html).toContain('src="/dashboard.js?v=41"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=40"');
+    expect(html).toContain('href="/dashboard.css?v=41"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -249,7 +249,9 @@ describe("Dashboard", () => {
     const js = await (await request("/dashboard.js")).text();
     expect(js).toContain('municipality:"新北市",kind:"resource"');
     expect(js).not.toContain("新北市（地圖資源）");
-    expect(js).toContain('source.kind === "resource" ? "" : scopeCount(source.id) + " 件"');
+    expect(js).toContain('const taskCount = nwtResourceTaskCount(state.resourceSnapshot)');
+    expect(js).toContain('taskCount === null ? "資料待驗證" : taskCount + " 筆救護任務"');
+    expect(js).not.toContain('scopeCount(NWT_RESOURCE_SCOPE_ID) + " 件即時"');
     expect(js).toContain("return rightCenter - leftCenter || left.municipality.localeCompare(right.municipality,\"zh-TW\")");
     expect(js).toContain('if (state.mapResourceFocus) next = next.filter((item) => item.municipality === "新北市")');
     expect(js).toContain("目前沒有可驗證的新北正式案件來源");

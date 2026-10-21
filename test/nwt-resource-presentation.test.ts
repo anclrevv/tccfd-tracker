@@ -4,6 +4,7 @@ import {
   NWT_RESOURCE_POLL_INTERVAL_MS,
   NWT_RESOURCE_STALE_TTL_MS,
   nwtResourceFreshness,
+  nwtResourceTaskCount,
   nwtFreshnessDelay,
   shouldPollNwtResources,
 } from "../src/dashboard/nwt-resource-presentation";
@@ -28,6 +29,16 @@ describe("NWT resource map presentation guard", () => {
     expect(shouldPollNwtResources(0, observedAtMs)).toBe(true);
     expect(shouldPollNwtResources(observedAtMs, observedAtMs + NWT_RESOURCE_POLL_INTERVAL_MS - 1)).toBe(false);
     expect(shouldPollNwtResources(observedAtMs, observedAtMs + NWT_RESOURCE_POLL_INTERVAL_MS)).toBe(true);
+  });
+
+  it("counts tasks rather than hospitals and distinguishes empty from unavailable", () => {
+    const snapshot = { observed_at: observedAt, stale: false,
+      hospitals: [{ tasks: [{}, {}] }, { tasks: [{}] }] };
+    expect(nwtResourceTaskCount(snapshot, observedAtMs)).toBe(3);
+    expect(nwtResourceTaskCount({ ...snapshot, hospitals: [] }, observedAtMs)).toBe(0);
+    expect(nwtResourceTaskCount({ ...snapshot, stale: true }, observedAtMs)).toBe(3);
+    expect(nwtResourceTaskCount(snapshot, observedAtMs + NWT_RESOURCE_STALE_TTL_MS + 1)).toBeNull();
+    expect(nwtResourceTaskCount(null, observedAtMs)).toBeNull();
   });
 
   it("schedules exact freshness boundaries with a fake clock", () => {

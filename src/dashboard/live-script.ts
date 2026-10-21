@@ -206,7 +206,6 @@ export const LIVE_DASHBOARD_JS = `(() => {
     else state.scopeCounts.set(state.scopeSourceId,cases.length);
   }
   function scopeCount(sourceId) {
-    if (sourceId === NWT_RESOURCE_SCOPE_ID) return state.cases.length;
     if (!sourceId) return Array.from(state.scopeCounts.values()).reduce((sum,count) => sum + count,0) || (!state.scopeSourceId ? state.cases.length : 0);
     return state.scopeCounts.get(sourceId) || (state.scopeSourceId === sourceId ? state.cases.length : 0);
   }
@@ -214,7 +213,8 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const selected = scopeSource();
     if (state.mapResourceFocus) {
       byId("scopeButtonLabel").textContent = "新北市";
-      byId("scopeButtonCount").textContent = scopeCount(NWT_RESOURCE_SCOPE_ID) + " 件即時";
+      const taskCount = nwtResourceTaskCount(state.resourceSnapshot);
+      byId("scopeButtonCount").textContent = taskCount === null ? "資料待驗證" : taskCount + " 筆救護任務";
       return;
     }
     const label = selected ? selected.municipality : "全台公開來源"; const count = scopeCount(state.scopeSourceId);
@@ -226,7 +226,10 @@ export const LIVE_DASHBOARD_JS = `(() => {
     entries.forEach((source) => {
       const option = document.createElement("button"); option.type = "button"; option.className = "scope-option"; option.dataset.sourceId = source.id; option.setAttribute("role","option"); option.setAttribute("aria-selected",String(source.id === selectedScopeId())); option.tabIndex = source.id === selectedScopeId() ? 0 : -1;
       const label = document.createElement("span"); label.textContent = source.municipality;
-      const count = document.createElement("strong"); count.textContent = source.kind === "resource" ? "" : scopeCount(source.id) + " 件"; option.append(label,count);
+      const count = document.createElement("strong");
+      if (source.kind === "resource") { const taskCount = nwtResourceTaskCount(state.resourceSnapshot); count.textContent = taskCount === null ? "資料待驗證" : taskCount + " 筆救護任務"; }
+      else count.textContent = scopeCount(source.id) + " 件";
+      option.append(label,count);
       option.addEventListener("click",() => chooseScope(source.id)); target.append(option);
     });
     if (!entries.length) { const empty = document.createElement("p"); empty.className = "empty-copy"; empty.textContent = "找不到符合的公開縣市"; target.append(empty); }

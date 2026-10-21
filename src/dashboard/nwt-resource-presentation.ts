@@ -27,6 +27,17 @@ export function shouldPollNwtResources(lastAttemptAt: number, now = Date.now()):
   return !Number.isFinite(lastAttemptAt) || lastAttemptAt <= 0 || now - lastAttemptAt >= NWT_RESOURCE_POLL_INTERVAL_MS;
 }
 
+/** Count visible tasks, not hospital markers or formal incident cases. */
+export function nwtResourceTaskCount(
+  snapshot: { observed_at: string; stale: boolean; hospitals: readonly { tasks: readonly unknown[] }[] } | null,
+  now = Date.now(),
+): number | null {
+  if (!snapshot || nwtResourceFreshness(snapshot.observed_at, snapshot.stale, now) === "expired" ||
+      !Array.isArray(snapshot.hospitals)) return null;
+  return snapshot.hospitals.reduce((count, hospital) =>
+    count + (hospital && Array.isArray(hospital.tasks) ? hospital.tasks.length : 0), 0);
+}
+
 /** Schedule the next freshness boundary, not a periodic approximation of it. */
 export function nwtFreshnessDelay(observedAt: string, declaredStale: boolean, now = Date.now()): number {
   const timestamp = Date.parse(observedAt);
@@ -54,6 +65,12 @@ export const NWT_RESOURCE_PRESENTATION_JS = `
   }
   function shouldPollNwtResources(lastAttemptAt,now = Date.now()) {
     return !Number.isFinite(lastAttemptAt) || lastAttemptAt <= 0 || now - lastAttemptAt >= NWT_RESOURCE_POLL_INTERVAL_MS;
+  }
+  function nwtResourceTaskCount(snapshot,now = Date.now()) {
+    if (!snapshot || nwtResourceFreshness(snapshot.observed_at,snapshot.stale,now) === "expired" ||
+        !Array.isArray(snapshot.hospitals)) return null;
+    return snapshot.hospitals.reduce((count,hospital) =>
+      count + (hospital && Array.isArray(hospital.tasks) ? hospital.tasks.length : 0),0);
   }
   function nwtFreshnessDelay(observedAt,declaredStale,now = Date.now()) {
     const timestamp = Date.parse(observedAt);
