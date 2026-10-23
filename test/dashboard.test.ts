@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("列表案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=41"');
+    expect(html).toContain('src="/dashboard.js?v=42"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=41"');
+    expect(html).toContain('href="/dashboard.css?v=42"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -99,7 +99,7 @@ describe("Dashboard", () => {
     expect(css).toContain("#historyTable td:before{content:attr(data-label)");
     expect(js).toContain("/api/v1/cases");
     expect(js).not.toContain("/__scenario");
-    expect(js).toContain('getJson("/api/v1/meta")');
+    expect(js).toContain('getJson("/api/v1/meta",true)');
     expect(js).toContain("function mapConfigForScope()");
     expect(js).toContain("enabled.length === 1");
     expect(js).toContain('if (sourceId) params.set("source_id",sourceId)');

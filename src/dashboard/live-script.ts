@@ -1,12 +1,36 @@
 import { HEALTH_PRESENTATION_JS } from "./health-presentation.ts";
 import { NWT_RESOURCE_PRESENTATION_JS } from "./nwt-resource-presentation.ts";
 
+export const LIVE_REFRESH_CADENCES_MS = Object.freeze({
+  cases: 60_000,
+  stats: 3 * 60_000,
+  health: 60_000,
+  nwt: 5 * 60_000,
+});
+export const LIVE_REFRESH_JITTER_MS = 5_000;
+export const LIVE_REFRESH_MAX_BACKOFF_MS = 5 * 60_000;
+export const LIVE_RECOVERY_COOLDOWN_MS = 15_000;
+
+/** Deterministic when randomValue is supplied, so browser scheduling can be fake-clock tested. */
+export function calculateLiveRefreshDelay(baseMs: number, failureCount: number, randomValue = Math.random()): number {
+  const failures = Math.max(0, Math.floor(failureCount));
+  const exponential = failures > 0 ? baseMs * (2 ** Math.max(0, failures - 1)) : baseMs;
+  const boundedRandom = Math.min(1, Math.max(0, Number.isFinite(randomValue) ? randomValue : 0));
+  const jitter = Math.floor(boundedRandom * LIVE_REFRESH_JITTER_MS);
+  return failures > 0 ? Math.min(LIVE_REFRESH_MAX_BACKOFF_MS, exponential + jitter) : baseMs + jitter;
+}
+
 export const LIVE_DASHBOARD_JS = `(() => {
   "use strict";
   ${HEALTH_PRESENTATION_JS}
   ${NWT_RESOURCE_PRESENTATION_JS}
   const byId = (id) => document.getElementById(id);
-  const POLL_INTERVAL_MS = 60000;
+  const REFRESH_CADENCES_MS = Object.freeze({cases:${LIVE_REFRESH_CADENCES_MS.cases},stats:${LIVE_REFRESH_CADENCES_MS.stats},health:${LIVE_REFRESH_CADENCES_MS.health},nwt:${LIVE_REFRESH_CADENCES_MS.nwt}});
+  const REFRESH_KINDS = Object.freeze(["cases","stats","health","nwt"]);
+  const LIVE_REFRESH_JITTER_MS = ${LIVE_REFRESH_JITTER_MS};
+  const LIVE_REFRESH_MAX_BACKOFF_MS = ${LIVE_REFRESH_MAX_BACKOFF_MS};
+  const LIVE_RECOVERY_COOLDOWN_MS = ${LIVE_RECOVERY_COOLDOWN_MS};
+  ${calculateLiveRefreshDelay.toString()}
   const COUNTDOWN_TICK_MS = 1000;
   const LONG_RESUME_MS = 120000;
   const MAX_API_PAGES = 5;
@@ -37,24 +61,25 @@ export const LIVE_DASHBOARD_JS = `(() => {
     cases:[],initialized:false,removedIds:new Set(),changes:new Map(),selectedId:null,hoveredId:null,quickStatus:"",
     geographyFilter:null,geographyHover:null,refreshing:false,hiddenAt:null,refreshFeedbackTimer:null,map:null,markerLayer:null,
     markers:new Map(),metricInitialized:false,autoRefreshTimer:null,nextRefreshAt:null,refreshMessage:null,sourceMeta:null,
-    scopeSourceId:"",mapResourceFocus:false,scopeEpoch:0,pendingScopeRefresh:false,scopeCounts:new Map(),positions:new Map(),activityEvents:[],activityTimer:null,mapActivityTimer:null,mapMotion:null,liveExpiryTimer:null,
+    scopeSourceId:"",mapResourceFocus:false,scopeEpoch:0,pendingRefreshKinds:new Set(),pendingRefreshManual:false,pendingRefreshSilent:false,lastRecoveryRefreshAt:null,refreshPlans:Object.fromEntries(Object.entries(REFRESH_CADENCES_MS).map(([kind,intervalMs]) => [kind,{intervalMs,dueAt:0,failures:0}])),scopeCounts:new Map(),positions:new Map(),activityEvents:[],activityTimer:null,mapActivityTimer:null,mapMotion:null,liveExpiryTimer:null,
     resourceLayer:null,resourceRouteLayer:null,resourceMarkers:new Map(),resourceSnapshot:null,resourceEndpointEnabled:null,resourceLastAttemptAt:0,resourceFreshnessTimer:null,selectedResourceTaskId:null,selectedResourceHospitalId:null
   };
 
-  async function getJson(url) {
-    const response = await fetch(url,{cache:"no-store",headers:{Accept:"application/json"}});
+  async function getJson(url,edgeCache) {
+    const options = edgeCache ? {headers:{Accept:"application/json"}} : {cache:"no-store",headers:{Accept:"application/json"}};
+    const response = await fetch(url,options);
     const body = await response.json();
     if (!response.ok) throw new Error(body && body.error ? body.error.message : "資料讀取失敗");
     return body;
   }
   async function getHealth() {
-    const response = await fetch("/health",{cache:"no-store",headers:{Accept:"application/json"}});
+    const response = await fetch("/api/v1/health/compact",{headers:{Accept:"application/json"}});
     const body = await response.json();
     if (!body || typeof body.status !== "string") throw new Error("系統狀態讀取失敗");
     return body;
   }
   async function getNwtResources() {
-    const response = await fetch("/api/resources/new-taipei",{cache:"no-store",headers:{Accept:"application/json"}});
+    const response = await fetch("/api/resources/new-taipei",{headers:{Accept:"application/json"}});
     if (response.status === 404) return {enabled:false};
     if (!response.ok) throw new Error("新北救護資源暫時無法驗證");
     let body;
@@ -255,12 +280,12 @@ export const LIVE_DASHBOARD_JS = `(() => {
       state.markers.forEach((record) => { if (record.removeTimer) clearTimeout(record.removeTimer); if (record.glideFrame) cancelAnimationFrame(record.glideFrame); }); if (state.markerLayer) state.markerLayer.clearLayers(); state.markers.clear(); clearTimeout(state.mapActivityTimer); byId("mapActivity").querySelector("span").textContent = "監看中"; byId("mapActivity").classList.remove("has-event"); byId("clearGeography").hidden = true; renderActivity(); renderGeography(); renderFeed([]);
       const points = Array.from(state.resourceMarkers.values()).map((record) => record.marker.getLatLng());
       if (points.length && state.map) state.map.fitBounds(points,{padding:[34,34],maxZoom:11,animate:!reducedMotion.matches});
-      closeScopeMenu(true); updateScopeButton(); renderScopeOptions(byId("scopeSearch").value); refreshNow(false,true); return;
+      closeScopeMenu(true); updateScopeButton(); renderScopeOptions(byId("scopeSearch").value); refreshNow(false,true,["cases","stats","health"]); return;
     }
     if (sourceId === state.scopeSourceId && !state.mapResourceFocus) { closeScopeMenu(true); return; }
     state.mapResourceFocus = false;
     state.scopeEpoch += 1; state.scopeSourceId = sourceId; byId("scopeSelector").value = sourceId; state.cases = []; state.removedIds = new Set(); state.positions = new Map(); state.initialized = false; state.selectedId = null; state.hoveredId = null; state.geographyFilter = null; state.activityEvents = [];
-    closeScopeMenu(true); if (byId("caseDialog").open) byId("caseDialog").close(); clearNwtResourceRoute(); if (state.mapMotion) state.mapMotion.resetForScope(mapConfigForScope()); state.markers.forEach((record) => { if (record.removeTimer) clearTimeout(record.removeTimer); if (record.glideFrame) cancelAnimationFrame(record.glideFrame); }); if (state.markerLayer) state.markerLayer.clearLayers(); state.markers.clear(); clearTimeout(state.mapActivityTimer); byId("mapActivity").querySelector("span").textContent = "監看中"; byId("mapActivity").classList.remove("has-event"); byId("clearGeography").hidden = true; renderActivity(); renderGeography(); renderFeed([]); refreshNow(false,true);
+    closeScopeMenu(true); if (byId("caseDialog").open) byId("caseDialog").close(); clearNwtResourceRoute(); if (state.mapMotion) state.mapMotion.resetForScope(mapConfigForScope()); state.markers.forEach((record) => { if (record.removeTimer) clearTimeout(record.removeTimer); if (record.glideFrame) cancelAnimationFrame(record.glideFrame); }); if (state.markerLayer) state.markerLayer.clearLayers(); state.markers.clear(); clearTimeout(state.mapActivityTimer); byId("mapActivity").querySelector("span").textContent = "監看中"; byId("mapActivity").classList.remove("has-event"); byId("clearGeography").hidden = true; renderActivity(); renderGeography(); renderFeed([]); refreshNow(false,true,["cases","stats","health"]);
   }
 
   function renderQuickFilters() {
@@ -758,26 +783,54 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const target = byId("lastUpdated"); if (state.refreshing) { target.textContent = state.refreshMessage || "同步中…"; return; } if (state.refreshMessage) { target.textContent = state.refreshMessage; return; } if (!Number.isFinite(state.nextRefreshAt)) { target.textContent = "準備自動同步"; return; } const seconds = Math.max(0,Math.ceil((state.nextRefreshAt - Date.now()) / 1000)); const text = "下次同步 " + String(Math.floor(seconds / 60)).padStart(2,"0") + ":" + String(seconds % 60).padStart(2,"0"); target.textContent = text; if (!state.refreshing) byId("operationsLastUpdated").textContent = text;
   }
   function setRefreshPresentation(active,message) { const button = byId("refreshButton"); button.disabled = active; button.classList.toggle("is-refreshing",active); button.setAttribute("aria-busy",String(active)); byId("refreshButtonLabel").textContent = active ? "同步中…" : "立即同步"; clearTimeout(state.refreshFeedbackTimer); state.refreshFeedbackTimer = null; state.refreshMessage = message || null; if (message) { const target = byId("lastUpdated"); const feedback = byId("refreshFeedback"); feedback.textContent = message; byId("operationsLastUpdated").textContent = message; target.classList.remove("updated"); if (!active) requestAnimationFrame(() => target.classList.add("updated")); } updateRefreshCountdown(); if (!active && message) state.refreshFeedbackTimer = setTimeout(() => { state.refreshMessage = null; byId("lastUpdated").classList.remove("updated"); updateRefreshCountdown(); },2200); }
-  async function refreshAll(manual,silent) {
-    if (state.refreshing) return; state.refreshing = true; const started = Date.now(); const scopeEpoch = state.scopeEpoch; const sourceId = state.scopeSourceId; let failed = false; let casesUpdated = false; if (manual) { clearTimeout(state.refreshFeedbackTimer); setRefreshPresentation(true,"正在讀取最新資料…"); } else updateRefreshCountdown();
+  function dueRefreshKinds(now = Date.now()) { return REFRESH_KINDS.filter((kind) => state.refreshPlans[kind].dueAt <= now); }
+  function recordRefreshResult(kind,succeeded,now = Date.now(),randomValue = Math.random()) {
+    const plan = state.refreshPlans[kind]; plan.failures = succeeded ? 0 : plan.failures + 1;
+    plan.dueAt = now + calculateLiveRefreshDelay(plan.intervalMs,plan.failures,randomValue);
+  }
+  async function refreshAll(manual,silent,requestedKinds) {
+    if (state.refreshing) return; state.refreshing = true; const started = Date.now(); const scopeEpoch = state.scopeEpoch; const sourceId = state.scopeSourceId; const requested = new Set(requestedKinds); let failed = false; let casesUpdated = false; if (manual) { clearTimeout(state.refreshFeedbackTimer); setRefreshPresentation(true,"正在讀取最新資料…"); } else updateRefreshCountdown();
     try {
-      const metadata = state.sourceMeta ? Promise.resolve({data:state.sourceMeta}) : getJson("/api/v1/meta"); const params = new URLSearchParams(); if (sourceId) params.set("source_id",sourceId); const summaryUrl = "/api/v1/stats/summary" + (params.size ? "?" + params.toString() : "");
+      const params = new URLSearchParams(); if (sourceId) params.set("source_id",sourceId); const summaryUrl = "/api/v1/stats/summary" + (params.size ? "?" + params.toString() : ""); const tasks = {};
+      if (requested.has("cases")) tasks.cases = loadAllActiveCases(sourceId);
+      if (requested.has("stats")) tasks.stats = getJson(summaryUrl,true);
+      if (requested.has("health")) tasks.health = getHealth();
+      if (!state.sourceMeta) tasks.meta = getJson("/api/v1/meta",true);
       enforceNwtResourceFreshness();
-      const shouldRefreshResources = shouldPollNwtResources(state.resourceLastAttemptAt); if (shouldRefreshResources) state.resourceLastAttemptAt = Date.now();
-      const results = await Promise.allSettled([loadAllActiveCases(sourceId),getJson(summaryUrl),getHealth(),metadata,shouldRefreshResources ? getNwtResources() : Promise.resolve(null)]);
+      const shouldRefreshResources = requested.has("nwt") && shouldPollNwtResources(state.resourceLastAttemptAt); if (shouldRefreshResources) { state.resourceLastAttemptAt = Date.now(); tasks.nwt = getNwtResources(); }
+      const entries = Object.entries(tasks); const settled = await Promise.allSettled(entries.map((entry) => entry[1])); const results = Object.fromEntries(entries.map((entry,index) => [entry[0],settled[index]]));
       if (scopeEpoch !== state.scopeEpoch) return;
-      if (results[3].status === "fulfilled") { state.sourceMeta = results[3].value.data; populateScopeSelector(); }
-      if (results[0].status === "fulfilled") { applyCases(results[0].value,silent); casesUpdated = true; byId("errorBanner").hidden = true; pulseLiveIndicator(); } else { failed = true; showError(results[0].reason instanceof Error ? results[0].reason.message : "即時案件讀取失敗"); }
-      if (results[1].status === "fulfilled") applySummary(results[1].value.data); else failed = true;
-      if (results[2].status === "fulfilled") applyHealth(results[2].value); else { byId("systemState").textContent = "狀態無法取得"; document.querySelector(".live-dot").classList.add("degraded"); }
-      if (results[4].status === "fulfilled" && results[4].value) { const resource = results[4].value; if (!resource.enabled) { state.resourceEndpointEnabled = false; hideNwtResourcePresentation(); } else syncNwtResources(resource.snapshot); } else if (results[4].status === "rejected") showNwtResourceProblem();
+      REFRESH_KINDS.forEach((kind) => { if (results[kind]) recordRefreshResult(kind,results[kind].status === "fulfilled"); });
+      if (results.meta && results.meta.status === "fulfilled") { state.sourceMeta = results.meta.value.data; populateScopeSelector(); }
+      if (results.cases && results.cases.status === "fulfilled") { applyCases(results.cases.value,silent); casesUpdated = true; byId("errorBanner").hidden = true; pulseLiveIndicator(); }
+      else if (results.cases) { failed = true; showError(results.cases.reason instanceof Error ? results.cases.reason.message : "即時案件讀取失敗"); }
+      if (results.stats && results.stats.status === "fulfilled") applySummary(results.stats.value.data); else if (results.stats) failed = true;
+      if (results.health && results.health.status === "fulfilled") applyHealth(results.health.value); else if (results.health) { failed = true; byId("systemState").textContent = "狀態無法取得"; document.querySelector(".live-dot").classList.add("degraded"); }
+      if (results.nwt && results.nwt.status === "fulfilled") { const resource = results.nwt.value; if (!resource.enabled) { state.resourceEndpointEnabled = false; hideNwtResourcePresentation(); } else syncNwtResources(resource.snapshot); } else if (results.nwt) { failed = true; showNwtResourceProblem(); }
       if (silent && casesUpdated && !state.mapResourceFocus) byId("feedMessage").textContent = "已同步最新案件";
     }
-    catch (error) { failed = true; showError(error instanceof Error ? error.message : "畫面更新失敗，系統將在下一輪重試"); }
+    catch (error) { failed = true; requested.forEach((kind) => recordRefreshResult(kind,false)); showError(error instanceof Error ? error.message : "畫面更新失敗，系統將在下一輪重試"); }
     finally { try { if (manual) { const delay = Math.max(0,450 - (Date.now() - started)); if (delay) await new Promise((resolve) => setTimeout(resolve,delay)); setRefreshPresentation(false,failed ? "部分資料同步失敗" : "已同步最新案件"); } } finally { state.refreshing = false; updateRefreshCountdown(); } }
   }
-  function scheduleAutoRefresh() { if (state.autoRefreshTimer !== null) clearTimeout(state.autoRefreshTimer); state.nextRefreshAt = Date.now() + POLL_INTERVAL_MS; updateRefreshCountdown(); state.autoRefreshTimer = setTimeout(() => { state.autoRefreshTimer = null; state.nextRefreshAt = null; if (document.hidden) { scheduleAutoRefresh(); return; } refreshNow(false,false); },POLL_INTERVAL_MS); }
-  function refreshNow(manual,silent) { if (state.autoRefreshTimer !== null) clearTimeout(state.autoRefreshTimer); state.autoRefreshTimer = null; state.nextRefreshAt = null; updateRefreshCountdown(); if (state.refreshing) { state.pendingScopeRefresh = state.pendingScopeRefresh || silent; return; } void refreshAll(manual,silent).finally(() => { if (state.pendingScopeRefresh) { state.pendingScopeRefresh = false; refreshNow(false,true); } else scheduleAutoRefresh(); }); }
+  function scheduleAutoRefresh() {
+    if (state.autoRefreshTimer !== null) clearTimeout(state.autoRefreshTimer); state.autoRefreshTimer = null;
+    state.nextRefreshAt = Math.min(...REFRESH_KINDS.map((kind) => state.refreshPlans[kind].dueAt)); updateRefreshCountdown();
+    if (document.hidden) return;
+    const delay = Math.max(0,state.nextRefreshAt - Date.now()); state.autoRefreshTimer = setTimeout(() => { state.autoRefreshTimer = null; state.nextRefreshAt = null; if (!document.hidden) refreshNow(false,false); },delay);
+  }
+  function refreshNow(manual,silent,requestedKinds) {
+    if (state.autoRefreshTimer !== null) clearTimeout(state.autoRefreshTimer); state.autoRefreshTimer = null; state.nextRefreshAt = null; updateRefreshCountdown();
+    const requested = requestedKinds ? requestedKinds.slice() : manual ? REFRESH_KINDS.slice() : dueRefreshKinds(); if (!requested.length) { scheduleAutoRefresh(); return; }
+    if (state.refreshing) { requested.forEach((kind) => state.pendingRefreshKinds.add(kind)); state.pendingRefreshManual = state.pendingRefreshManual || manual; state.pendingRefreshSilent = state.pendingRefreshSilent || silent; return; }
+    void refreshAll(manual,silent,requested).finally(() => {
+      if (state.pendingRefreshKinds.size) { const pending = Array.from(state.pendingRefreshKinds); const pendingManual = state.pendingRefreshManual; const pendingSilent = state.pendingRefreshSilent; state.pendingRefreshKinds.clear(); state.pendingRefreshManual = false; state.pendingRefreshSilent = false; refreshNow(pendingManual,pendingSilent,pending); }
+      else scheduleAutoRefresh();
+    });
+  }
+  function refreshAfterRecovery(silent) {
+    if (document.hidden) return; const now = Date.now(); if (Number.isFinite(state.lastRecoveryRefreshAt) && now - state.lastRecoveryRefreshAt < LIVE_RECOVERY_COOLDOWN_MS) { if (!state.refreshing) scheduleAutoRefresh(); return; } state.lastRecoveryRefreshAt = now;
+    refreshNow(false,silent,Array.from(new Set(["cases","health",...dueRefreshKinds(now)])));
+  }
   function closeFilters(returnFocus) { const details = byId("advancedFilters"); details.open = false; byId("filterBackdrop").hidden = true; if (returnFocus) details.querySelector("summary").focus(); }
 
   byId("filterForm").addEventListener("submit",(event) => event.preventDefault()); byId("keywordFilter").addEventListener("input",renderFilteredView);
@@ -800,6 +853,6 @@ export const LIVE_DASHBOARD_JS = `(() => {
   byId("closeDialog").addEventListener("click",() => byId("caseDialog").close()); byId("caseDialog").addEventListener("click",(event) => { if (event.target === byId("caseDialog")) byId("caseDialog").close(); }); byId("caseDialog").addEventListener("close",() => { if (state.mapMotion) state.mapMotion.clearFocus(true); });
   function trapFocus(container,event) { const focusable = Array.from(container.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter((node) => !node.hidden); if (!focusable.length) return; const first = focusable[0]; const last = focusable[focusable.length - 1]; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } }
   document.addEventListener("keydown",(event) => { if (event.key === "Tab") { if (!byId("scopePopover").hidden) trapFocus(byId("scopePopover"),event); else if (byId("advancedFilters").open && window.matchMedia("(max-width:700px)").matches) trapFocus(byId("advancedFilterPanel"),event); return; } if (event.key !== "Escape") return; if (!byId("scopePopover").hidden) { event.preventDefault(); closeScopeMenu(true); } else if (byId("advancedFilters").open) { event.preventDefault(); closeFilters(true); } });
-  document.addEventListener("visibilitychange",() => { if (document.hidden) { state.hiddenAt = Date.now(); return; } enforceNwtResourceFreshness(); const silent = state.hiddenAt !== null && Date.now() - state.hiddenAt >= LONG_RESUME_MS; state.hiddenAt = null; refreshNow(false,silent); }); window.addEventListener("pageshow",() => { enforceNwtResourceFreshness(); }); window.addEventListener("online",() => refreshNow(false,true)); window.addEventListener("resize",() => { if (state.map) state.map.invalidateSize(); });
-  setInterval(updateRefreshCountdown,COUNTDOWN_TICK_MS); setInterval(() => { enforceNwtResourceFreshness(); document.querySelectorAll(".case-item").forEach((row) => { const item = state.cases.find((entry) => entry.id === row.dataset.caseId); if (item) row.querySelector(".case-time span").textContent = relativeTime(item.accepted_at); }); renderActivity(); },60000); refreshNow(false,false);
+  document.addEventListener("visibilitychange",() => { if (document.hidden) { state.hiddenAt = Date.now(); if (state.autoRefreshTimer !== null) clearTimeout(state.autoRefreshTimer); state.autoRefreshTimer = null; return; } enforceNwtResourceFreshness(); const silent = state.hiddenAt !== null && Date.now() - state.hiddenAt >= LONG_RESUME_MS; state.hiddenAt = null; refreshAfterRecovery(silent); }); window.addEventListener("pageshow",() => { enforceNwtResourceFreshness(); }); window.addEventListener("online",() => refreshAfterRecovery(true)); window.addEventListener("resize",() => { if (state.map) state.map.invalidateSize(); });
+  setInterval(updateRefreshCountdown,COUNTDOWN_TICK_MS); setInterval(() => { enforceNwtResourceFreshness(); document.querySelectorAll(".case-item").forEach((row) => { const item = state.cases.find((entry) => entry.id === row.dataset.caseId); if (item) row.querySelector(".case-time span").textContent = relativeTime(item.accepted_at); }); renderActivity(); },60000); refreshNow(false,false,REFRESH_KINDS);
 })();`;
