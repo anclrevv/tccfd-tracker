@@ -1,10 +1,12 @@
 import type { AppConfig } from "../config";
 import { sourceByJurisdiction, sourceDefinition } from "../sources/registry";
+import { publicCachePolicy } from "./cache-policy";
 import { API_ATTRIBUTION, errorResponse, jsonResponse } from "./common";
 import { taipeiDate, taipeiDayRange, type TaipeiDayRange } from "./date";
 import { parsePublicScope } from "./public-scope";
 
-interface CountRow { count: number }
+interface DailyAggregateRow { total: number; returned: number; archived: number }
+interface ActiveAggregateRow { active: number; current_dispatch: number }
 interface GroupRow { label: string | null; count: number; jurisdiction_code?: string | null }
 interface Scope { sourceId: string | null; jurisdiction: string | null; nationwide: boolean }
 const ANALYTICS_PERIODS = new Set([7, 30, 90]);
@@ -47,9 +49,10 @@ async function loadDailyStats(db: D1Database, range: TaipeiDayRange, scope: Scop
   const bind = (...values: string[]) => [...values, ...filter.bindings];
   const base = `accepted_at >= ? AND accepted_at < ?${filter.sql}`;
   const results = await db.batch([
-    db.prepare(`SELECT COUNT(*) count FROM cases WHERE ${base}`).bind(...bind(range.start, range.end)),
-    db.prepare(`SELECT COUNT(*) count FROM cases WHERE ${base} AND normalized_status='RETURNED'`).bind(...bind(range.start, range.end)),
-    db.prepare(`SELECT COUNT(*) count FROM cases WHERE ${base} AND listing_state='NOT_LISTED'`).bind(...bind(range.start, range.end)),
+    db.prepare(`SELECT COUNT(*) total,
+      COALESCE(SUM(normalized_status='RETURNED'),0) returned,
+      COALESCE(SUM(listing_state='NOT_LISTED'),0) archived
+      FROM cases WHERE ${base}`).bind(...bind(range.start, range.end)),
     db.prepare(`SELECT case_class label, COUNT(*) count FROM cases WHERE ${base} GROUP BY case_class ORDER BY count DESC`).bind(...bind(range.start, range.end)),
     db.prepare(`SELECT case_type label, COUNT(*) count FROM cases WHERE ${base} GROUP BY case_type ORDER BY count DESC`).bind(...bind(range.start, range.end)),
     db.prepare(`SELECT jurisdiction_code, district label, COUNT(*) count FROM cases WHERE ${base} GROUP BY jurisdiction_code,district ORDER BY count DESC`).bind(...bind(range.start, range.end)),
@@ -60,19 +63,20 @@ async function loadDailyStats(db: D1Database, range: TaipeiDayRange, scope: Scop
       .bind(range.start, range.end, ...scopeSql(scope, config, "c").bindings),
     db.prepare(`SELECT jurisdiction_code label, COUNT(*) count FROM cases WHERE ${base} GROUP BY jurisdiction_code ORDER BY count DESC`).bind(...bind(range.start, range.end)),
   ]);
-  const districts = (results[5]?.results ?? []) as GroupRow[];
-  const topUnit = (results[7]?.results[0] as GroupRow | undefined) ?? null;
+  const aggregates = (results[0]?.results[0] as DailyAggregateRow | undefined) ?? { total: 0, returned: 0, archived: 0 };
+  const districts = (results[3]?.results ?? []) as GroupRow[];
+  const topUnit = (results[5]?.results[0] as GroupRow | undefined) ?? null;
   const topDistrict = districts[0] ?? null;
   return {
     date: range.date,
-    total: (results[0]?.results[0] as CountRow | undefined)?.count ?? 0,
-    returned: (results[1]?.results[0] as CountRow | undefined)?.count ?? 0,
-    archived: (results[2]?.results[0] as CountRow | undefined)?.count ?? 0,
-    by_class: grouped((results[3]?.results ?? []) as GroupRow[], scope),
-    by_type: grouped((results[4]?.results ?? []) as GroupRow[], scope),
+    total: aggregates.total ?? 0,
+    returned: aggregates.returned ?? 0,
+    archived: aggregates.archived ?? 0,
+    by_class: grouped((results[1]?.results ?? []) as GroupRow[], scope),
+    by_type: grouped((results[2]?.results ?? []) as GroupRow[], scope),
     by_district: grouped(districts, scope, true),
-    by_status: grouped((results[6]?.results ?? []) as GroupRow[], scope),
-    by_jurisdiction: grouped((results[8]?.results ?? []) as GroupRow[], scope),
+    by_status: grouped((results[4]?.results ?? []) as GroupRow[], scope),
+    by_jurisdiction: grouped((results[6]?.results ?? []) as GroupRow[], scope),
     top_dispatch_unit: topUnit ? { name: scopedLabel(topUnit, scope), count: topUnit.count } : null,
     top_district: topDistrict ? { name: scopedLabel(topDistrict, scope), count: topDistrict.count } : null,
     timezone: "Asia/Taipei",
@@ -96,12 +100,13 @@ export async function statsSummary(
   const scope = parseScope(request, effectiveConfig); if (scope instanceof Response) return scope;
   const range = taipeiDayRange(taipeiDate(now)); if (!range) throw new Error("Could not calculate Taipei day range");
   const filter = scopeSql(scope, effectiveConfig);
-  const [daily, dispatch, active] = await Promise.all([
+  const [daily, active] = await Promise.all([
     loadDailyStats(db, range, scope, effectiveConfig),
-    db.prepare(`SELECT COUNT(*) count FROM cases WHERE listing_state='ACTIVE' AND normalized_status<>'RETURNED'${filter.sql}`).bind(...filter.bindings).first<CountRow>(),
-    db.prepare(`SELECT COUNT(*) count FROM cases WHERE listing_state='ACTIVE'${filter.sql}`).bind(...filter.bindings).first<CountRow>(),
+    db.prepare(`SELECT COUNT(*) active,
+      COALESCE(SUM(normalized_status<>'RETURNED'),0) current_dispatch
+      FROM cases WHERE listing_state='ACTIVE'${filter.sql}`).bind(...filter.bindings).first<ActiveAggregateRow>(),
   ]);
-  return jsonResponse({ data: { ...daily, today_total: daily.total, current_dispatch: dispatch?.count ?? 0, active: active?.count ?? 0 }, meta: { ...API_ATTRIBUTION, scope } }, 200, "public, max-age=30, stale-while-revalidate=60");
+  return jsonResponse({ data: { ...daily, today_total: daily.total, current_dispatch: active?.current_dispatch ?? 0, active: active?.active ?? 0 }, meta: { ...API_ATTRIBUTION, scope } }, 200, publicCachePolicy(request, "stats-summary"));
 }
 
 export async function statsDaily(request: Request, db: D1Database, config: Pick<AppConfig, "publicSourceIds"> = { publicSourceIds: ["taichung-fire"] }): Promise<Response> {
@@ -110,7 +115,7 @@ export async function statsDaily(request: Request, db: D1Database, config: Pick<
   if (!date) return errorResponse(400, "MISSING_DATE", "date is required");
   const range = taipeiDayRange(date);
   if (!range) return errorResponse(400, "INVALID_DATE", "date must be a valid YYYY-MM-DD date in Asia/Taipei");
-  return jsonResponse({ data: await loadDailyStats(db, range, scope, config), meta: { ...API_ATTRIBUTION, scope } }, 200, "public, max-age=60, stale-while-revalidate=120");
+  return jsonResponse({ data: await loadDailyStats(db, range, scope, config), meta: { ...API_ATTRIBUTION, scope } }, 200, publicCachePolicy(request, "stats-daily"));
 }
 
 function dateDaysBefore(date: string, days: number): string {
@@ -170,5 +175,5 @@ export async function statsAnalytics(request: Request, db: D1Database, now = new
     events: grouped((results[9]?.results ?? []) as GroupRow[], scope),
     quality: results[10]?.results[0] ?? {}, source_quality: results[11]?.results ?? [],
     reliability: results[12]?.results[0] ?? {}, source_reliability: results[13]?.results ?? [],
-  }, meta: { ...API_ATTRIBUTION, scope } }, 200, "public, max-age=120, stale-while-revalidate=300");
+  }, meta: { ...API_ATTRIBUTION, scope } }, 200, publicCachePolicy(request, "stats-analytics"));
 }

@@ -6,6 +6,7 @@ import { statsAnalytics, statsDaily, statsSummary } from "./stats";
 import { apiMetadata } from "./meta";
 import { routeNwtResources } from "../resources/new-taipei";
 import { getLiveHistoryVersion, listLiveHistory } from "./live-history";
+import { compactHealth } from "./compact-health";
 
 export async function routeApi(request: Request, db: D1Database, config: AppConfig): Promise<Response> {
   const nwtResources = await routeNwtResources(request, config.nwtResourceMapEnabled, fetch, db);
@@ -13,6 +14,7 @@ export async function routeApi(request: Request, db: D1Database, config: AppConf
   if (request.method !== "GET") return errorResponse(405, "METHOD_NOT_ALLOWED", "Only GET is supported");
   const path = new URL(request.url).pathname;
   if (path === "/health") return health(db, config);
+  if (path === "/api/v1/health/compact") return compactHealth(request, db, config);
   if (path === "/api/v1/meta" || path === "/api/v1/sources") return apiMetadata(config);
   if (path === "/api/v1/cases") return listCases(request, db, config);
   if (path === "/api/v1/cases/live-history") return listLiveHistory(request, db, config);

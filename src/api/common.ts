@@ -6,10 +6,13 @@ export const API_ATTRIBUTION = {
 } as const;
 
 export function jsonResponse(data: unknown, status = 200, cacheControl = "no-store"): Response {
+  // A caller can opt a successful public response into caching, but an error
+  // must never inherit that policy through a refactor or conditional branch.
+  const effectiveCacheControl = status >= 200 && status < 300 ? cacheControl : "no-store";
   return Response.json(data, {
     status,
     headers: {
-      "Cache-Control": cacheControl,
+      "Cache-Control": effectiveCacheControl,
       "Content-Type": "application/json; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
     },
