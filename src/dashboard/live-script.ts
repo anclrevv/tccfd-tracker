@@ -331,8 +331,11 @@ export const LIVE_DASHBOARD_JS = `(() => {
     byId("caseFeedTitle").textContent = "即時案件";
     byId("caseFeedDescription").textContent = "目前仍出現在消防局即時災情列表中的案件";
     byId("quickFilters").hidden = false; byId("filterForm").hidden = false; byId("caseHistoryLink").hidden = false;
-    byId("caseHistoryLink").href = state.scopeSourceId === "taipei-fire" ? "/history?source_id=taipei-fire" : "/history";
-    byId("caseHistoryLink").textContent = state.scopeSourceId === "taipei-fire" ? "查看官方清單紀錄 →" : "查看今日全部案件 →";
+    const scopedSource = state.sourceMeta && Array.isArray(state.sourceMeta.registered_sources)
+      ? state.sourceMeta.registered_sources.find((source) => source.id === state.scopeSourceId) : null;
+    const liveScope = scopedSource && scopedSource.identity_mode === "LIVE_UNRESOLVED";
+    byId("caseHistoryLink").href = liveScope ? "/history?source_id=" + encodeURIComponent(state.scopeSourceId) : "/history";
+    byId("caseHistoryLink").textContent = liveScope ? "查看官方清單紀錄 →" : "查看今日全部案件 →";
     byId("feedColumnLabels").replaceChildren(...["受理","案類／案件／地點","派遣","狀態"].map((text) => { const label = document.createElement("span"); label.textContent = text; return label; }));
     const feed = byId("caseFeed"); feed.setAttribute("aria-busy","false"); const positions = new Map(Array.from(feed.querySelectorAll(".case-item")).map((node) => [node.dataset.caseId,node.getBoundingClientRect()])); const changesById = changeMap(changes); state.changes = changesById;
     changes.filter((change) => change.type === "CASE_NOT_LISTED").forEach((change) => { const row = feed.querySelector('[data-case-id="' + CSS.escape(change.caseId) + '"]'); if (!row) return; row.classList.add("is-leaving"); const tagSlot = row.querySelector(".case-title span:last-child"); tagSlot.replaceChildren(makeTag("離開即時列表","motion-label")); setTimeout(() => row.remove(),reducedMotion.matches ? 80 : 700); });

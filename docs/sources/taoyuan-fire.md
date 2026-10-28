@@ -13,6 +13,10 @@
 - identity quality：兩個 `IDENTITY_AMBIGUITY` event（2026-10-04 23:00 UTC）已完成根因稽核。兩筆都是同一分鐘的「緊急救護／車禍」，但分別位於中壢區中園路與洽溪路／民權路四段、派遣分隊亦不同；該輪由 7 rows 正常變為 8 rows，後續快照維持 8 rows。現有 source-namespaced synthetic key 含地點，因此兩筆 key 不同、沒有 duplicate 或重複寫入。警示來自 shared ambiguity detector 的較粗 `time + class + type` 對照，不代表 parser 漂移或將兩案合併。歷史 raw HTML 不保留於 production，故只能以 canonical event snapshot 與 observation metadata 交叉驗證；對應 regression fixture 已加入。
 - availability／coverage／enabled：limited；火災、EMS 與災害搶救；staging 與 production Collector Shadow 完成。Public 仍受真實 empty contract未證實、沒有官方 stable ID 與需要更長期的自然 identity evidence 阻擋，維持 Shadow。
 
+## Public live-list strategy (2026-10-28)
+
+The `TRACKED` promotion gate above remains blocked. The separate `LIVE_UNRESOLVED` mode can publish only each complete, recent official listing in the existing case feed. It preserves separate rows, uses snapshot-scoped IDs, expires after 15 minutes, and never writes per-case events, permanent case identities, statistics, or incident notifications. A failed page or unknown empty listing does not replace the last valid snapshot. Historical Shadow `cases` and `case_events` remain in D1 but are not projected as public tracked cases after the mode change. List-version history begins only with observations made while public; earlier Shadow content is not backfilled. This is a live-list promotion, not proof of permanent case identity or a change to the existing reconciliation algorithm.
+
 ## 2026-10-12 multi-page contract recovery
 
 官方列表在案件超過單頁容量時會產生真實分頁。舊 parser 的單頁 guard 因而正確拋出 `ParserStructureError`，沒有把第一頁誤標為完整清單，也沒有在失敗期間產生 `CASE_NOT_LISTED`；代價是多頁期間整份 Shadow observation 都未寫入，因此第一頁更新及第二頁案件均未被 Shadow 觀察。

@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("列表案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=42"');
+    expect(html).toContain('src="/dashboard.js?v=43"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=42"');
+    expect(html).toContain('href="/dashboard.css?v=43"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -301,7 +301,7 @@ describe("Dashboard", () => {
     expect(html).toContain("歷史統計");
     expect(html).toContain("當日案件歸檔");
     expect(html).toContain('type="date"');
-    expect(html).toContain('src="/history.js?v=6"');
+    expect(html).toContain('src="/history.js?v=7"');
     expect(html).toContain('id="liveHistoryVersion"');
     expect(html).toContain("內容相同的兩列仍分開保留");
     expect(html).toContain("案類分布");

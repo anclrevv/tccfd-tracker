@@ -55,6 +55,7 @@ const reviewedPublicPromotionOrder = [
   "taichung-fire", "nantou-fire", "changhua-fire", "tainan-fire",
   "kaohsiung-fire", "yilan-fire", "keelung-fire", "hsinchu-city-fire",
   "miaoli-fire", "yunlin-fire", "chiayi-county-fire", "taitung-fire", "taipei-fire",
+  "taoyuan-fire", "chiayi-city-fire",
 ];
 const publicSourceIds = (vars.PUBLIC_SOURCE_IDS ?? "").split(",").map((source) => source.trim()).filter(Boolean);
 const expectedPublicPrefix = reviewedPublicPromotionOrder.slice(0, publicSourceIds.length);
@@ -64,6 +65,11 @@ if (publicSourceIds.length < 2 || publicSourceIds.join(",") !== expectedPublicPr
 if (publicSourceIds.some((source) => !ingestSourceIds.includes(source))) fail("Public sources must also be ingest-enabled");
 if (publicSourceIds.includes("taipei-fire") && !collectorSourceIds.includes("taipei-fire")) {
   fail("Public Taipei requires the reviewed Collector transport");
+}
+for (const source of ["taoyuan-fire", "chiayi-city-fire"]) {
+  if (publicSourceIds.includes(source) && !collectorSourceIds.includes(source)) {
+    fail(`Public ${source} requires the reviewed Collector transport`);
+  }
 }
 if (!/^\d+$/u.test(vars.MAX_SOURCES_PER_INVOCATION ?? "") || Number(vars.MAX_SOURCES_PER_INVOCATION) > 3) {
   fail("MAX_SOURCES_PER_INVOCATION must be a bounded integer no greater than 3");

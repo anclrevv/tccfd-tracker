@@ -78,7 +78,7 @@ export async function getLiveHistoryVersion(request: Request, db: D1Database, co
     case_class: row.case_class, case_type: row.case_type, district: row.district,
     location: publicLocation(row.location, row.location, row.district, config.publicLocationPrecision),
     raw_status: row.raw_status, normalized_status: row.normalized_status,
-    dispatch_units: [], history_available: false,
+    dispatch_units: row.dispatch_units ?? [], history_available: false,
   })), meta: { source_id: sourceId, snapshot_version: version, observed_at: snapshot.observed_at,
     received_at: snapshot.received_at, row_count: snapshot.row_count,
     historical_listing_version: true, permanent_case_identity: false } });

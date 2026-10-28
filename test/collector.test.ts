@@ -10,6 +10,7 @@ import {
 } from "../src/collector/protocol";
 import normal from "./fixtures/sources/dts-numbered-normal.html?raw";
 import chiayiCityEmpty from "./fixtures/sources/chiayi-city/valid-empty.html?raw";
+import chiayiCityNormal from "./fixtures/sources/chiayi-city/normal.html?raw";
 import taoPage1 from "./fixtures/sources/taoyuan/multipage-page1.html?raw";
 import taoPage2Raw from "./fixtures/sources/taoyuan/multipage-page2.html?raw";
 import { TAOYUAN_BUNDLE_FORMAT, TAOYUAN_BUNDLE_MEDIA_TYPE } from "../src/sources/adapters/taoyuan";
@@ -73,7 +74,7 @@ describe("collector authenticated local D1 integration", () => {
     const malformed = { ...configured, COLLECTOR_ADDITIONAL_CREDENTIALS: "{" } as Env;
     expect((await worker.fetch(await signedRequest(existing), malformed)).status).toBe(200);
   });
-  it("ingests one complete Taoyuan multipage snapshot while preserving Shadow and failure safety", async () => {
+  it("ingests one complete Taoyuan multipage snapshot without reconciling unresolved rows", async () => {
     const configured = {
       ...collectorEnv(), COLLECTOR_SOURCE_IDS: "taoyuan-fire",
       INGEST_SOURCE_IDS: "taichung-fire,taoyuan-fire", PUBLIC_SOURCE_IDS: "taichung-fire",
@@ -92,22 +93,43 @@ describe("collector authenticated local D1 integration", () => {
         { page: 2, url: "https://www.tyfd.gov.tw/cht/index.php?act=caselist&page=2", html: taoPage2 },
       ] });
     const payload = { protocol_version: 1, collector_id: "pi5-test", source_id: "taoyuan-fire",
-      fetched_at: new Date().toISOString(), http_status: 200, content_type: TAOYUAN_BUNDLE_MEDIA_TYPE,
+      fetched_at: new Date(Date.now() - 2_000).toISOString(), http_status: 200, content_type: TAOYUAN_BUNDLE_MEDIA_TYPE,
       body_encoding: "utf-8", body, body_sha256: await sha256Hex(new TextEncoder().encode(body)),
       final_url: "https://www.tyfd.gov.tw/cht/index.php?act=caselist", fetch_duration_ms: 220 };
     const accepted = await worker.fetch(await signedRequest(payload), configured);
     expect(accepted.status).toBe(200);
-    expect(await accepted.json()).toMatchObject({ row_count: 2, new_cases: 2 });
+    expect(await accepted.json()).toMatchObject({ row_count: 2, reconciled: false, record_kind: "LIVE_UNRESOLVED" });
     expect(await env.DB.prepare("SELECT page_count,source_page_count,listing_complete,row_count FROM crawler_runs WHERE source_id='taoyuan-fire' ORDER BY id DESC LIMIT 1").first())
       .toMatchObject({ page_count: 2, source_page_count: 2, listing_complete: 1, row_count: 2 });
     expect((await worker.fetch(new Request(BASE + "/api/v1/cases?source_id=taoyuan-fire"), configured)).status).toBe(404);
+    expect(await env.DB.prepare("SELECT row_count FROM live_case_snapshots WHERE source_id='taoyuan-fire'").first())
+      .toMatchObject({ row_count: 2 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM cases WHERE source_id='taoyuan-fire'").first())
+      .toMatchObject({ n: 0 });
+
+    const publicConfig = { ...configured, PUBLIC_SOURCE_IDS: "taichung-fire,taoyuan-fire",
+      PUBLIC_LOCATION_PRECISION: "DISTRICT" } as unknown as Env;
+    const published = { ...payload, fetched_at: new Date(Date.now() - 1_000).toISOString() };
+    expect((await worker.fetch(await signedRequest(published), publicConfig)).status).toBe(200);
+    const listing = await worker.fetch(new Request(BASE + "/api/v1/cases?source_id=taoyuan-fire"), publicConfig);
+    expect(listing.status).toBe(200);
+    const listingBody = await listing.json() as { data: Array<Record<string, unknown>> };
+    expect(listingBody.data).toHaveLength(2);
+    expect(listingBody.data[0]).toMatchObject({ record_kind: "LIVE_UNRESOLVED", history_available: false,
+      coordinates: null, dispatch_units: expect.any(Array) });
+    expect(JSON.stringify(listingBody)).not.toContain("桃園市桃園區甲路");
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM live_case_snapshot_history WHERE source_id='taoyuan-fire'").first())
+      .toMatchObject({ n: 1 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM cases WHERE source_id='taoyuan-fire'").first())
+      .toMatchObject({ n: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_outbox").first()).toMatchObject({ n: 0 });
 
     const partial = JSON.stringify({ ...JSON.parse(body), pages: [JSON.parse(body).pages[0]] });
     const rejected = { ...payload, fetched_at: new Date(Date.now() + 1000).toISOString(), body: partial,
       body_sha256: await sha256Hex(new TextEncoder().encode(partial)) };
     expect((await worker.fetch(await signedRequest(rejected), configured)).status).toBe(422);
-    expect(await env.DB.prepare("SELECT MAX(missing_streak) AS n FROM cases WHERE source_id='taoyuan-fire'").first())
-      .toMatchObject({ n: 0 });
+    expect(await env.DB.prepare("SELECT row_count FROM live_case_snapshots WHERE source_id='taoyuan-fire'").first())
+      .toMatchObject({ row_count: 2 });
   });
 
   it("defaults closed and prevents unsigned public access", async () => {
@@ -209,8 +231,48 @@ describe("collector authenticated local D1 integration", () => {
     };
     const response = await worker.fetch(await signedRequest(payload), configured);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ accepted: true, row_count: 0, new_cases: 0 });
+    expect(await response.json()).toMatchObject({ accepted: true, row_count: 0, reconciled: false,
+      record_kind: "LIVE_UNRESOLVED" });
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM cases").first()).toMatchObject({ n: 0 });
+    expect(await env.DB.prepare("SELECT row_count FROM live_case_snapshots WHERE source_id='chiayi-city-fire'").first())
+      .toMatchObject({ row_count: 0 });
+  });
+
+  it("publishes only Chiayi City's verified fire listing as unresolved rows without tracked history", async () => {
+    const configured = { ...collectorEnv(), COLLECTOR_SOURCE_IDS: "chiayi-city-fire",
+      INGEST_SOURCE_IDS: "taichung-fire,chiayi-city-fire",
+      PUBLIC_SOURCE_IDS: "taichung-fire,chiayi-city-fire", PUBLIC_LOCATION_PRECISION: "DISTRICT",
+      COLLECTOR_CREDENTIALS: JSON.stringify({ "pi5-test": { secret: SECRET, allowed_sources: ["chiayi-city-fire"] } }),
+    } as unknown as Env;
+    const payload = { protocol_version: 1, collector_id: "pi5-test", source_id: "chiayi-city-fire",
+      fetched_at: new Date().toISOString(), http_status: 200, content_type: "text/html; charset=utf-8",
+      body_encoding: "utf-8", body: chiayiCityNormal,
+      body_sha256: await sha256Hex(new TextEncoder().encode(chiayiCityNormal)),
+      final_url: "https://cyfd.chiayi.gov.tw/Common/Getfdcaselist.ashx?mode=Page", fetch_duration_ms: 120 };
+    expect((await worker.fetch(await signedRequest(payload), configured)).status).toBe(200);
+    const response = await worker.fetch(new Request(BASE + "/api/v1/cases?source_id=chiayi-city-fire"), configured);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { data: Array<Record<string, unknown>> };
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0]).toMatchObject({ record_kind: "LIVE_UNRESOLVED", case_class: "火災",
+      coordinates: null, dispatch_units: ["第一分隊"], history_available: false });
+    expect(JSON.stringify(body)).not.toContain("嘉義市東區測試路");
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM cases WHERE source_id='chiayi-city-fire'").first())
+      .toMatchObject({ n: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM case_events").first()).toMatchObject({ n: 0 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_outbox").first()).toMatchObject({ n: 0 });
+    const summary = await worker.fetch(new Request(BASE + "/api/v1/stats/summary?source_id=chiayi-city-fire"), configured);
+    expect(summary.status).toBe(200);
+    expect(await summary.json()).toMatchObject({ data: { active: 0, today_total: 0 } });
+    const date = new Date(Date.now() + 8 * 60 * 60_000).toISOString().slice(0, 10);
+    const versions = await worker.fetch(new Request(BASE + "/api/v1/cases/live-history?source_id=chiayi-city-fire&date=" + date), configured);
+    expect(versions.status).toBe(200);
+    const history = await versions.json() as { data: Array<{ snapshot_version: string }> };
+    expect(history.data).toHaveLength(1);
+    const archived = await worker.fetch(new Request(BASE + "/api/v1/cases/live-history/" + history.data[0]!.snapshot_version +
+      "?source_id=chiayi-city-fire"), configured);
+    expect(await archived.json()).toMatchObject({ data: [expect.objectContaining({ dispatch_units: ["第一分隊"],
+      history_available: false })], meta: { permanent_case_identity: false } });
   });
 
   it("rejects an older signed snapshot instead of reverting a newer source state", async () => {
