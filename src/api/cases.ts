@@ -191,7 +191,7 @@ function serializeLiveCase(snapshot: LiveCaseSnapshot, row: LiveCaseRow, ordinal
     coordinates: districtCenter, coordinate_precision: districtCenter ? "DISTRICT" : null,
     coordinate_origin: districtCenter ? "OFFICIAL_DISTRICT_CENTER" : null,
     map_location_note: districtCenter ? "行政區代表點，非案件發生位置" : null,
-    dispatch_units: [],
+    dispatch_units: row.dispatch_units ?? [],
     raw_status: row.raw_status, normalized_status: row.normalized_status,
     listing_state: "LIVE_UNRESOLVED", first_seen_at: null, last_seen_at: snapshot.observed_at,
     completed_at: null, updated_at: snapshot.received_at, observed_at: snapshot.observed_at,

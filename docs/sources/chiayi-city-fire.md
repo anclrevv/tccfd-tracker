@@ -12,6 +12,10 @@
 - production Shadow：截至 2026-10-05 已有 772 次 Collector observations，全部 `COMPLETED`、0 failures；751 次為官方合法 empty marker，21 次為 1 row。D1 僅累積 1 case／1 distinct source key，事件為 1 `CASE_CREATED`、1 `STATUS_CHANGED`、1 `CASE_NOT_LISTED`，沒有 reappearance 或 units update，outbox 0。
 - availability／coverage／registry-ready：limited；fire=true、ems=false、rescue=unknown。合法 empty 已證實且 fail-closed contract 正常，但目前只有單一案件的 active evidence，不足以驗證長期 identity／更新完整性；維持 Collector Shadow，不進 PUBLIC。
 
+## Public live-list strategy (2026-10-28)
+
+The `TRACKED` promotion gate above remains blocked. The separate `LIVE_UNRESOLVED` mode can publish a verified current fire-only listing, including the official valid-empty marker, without inferring a permanent identity across observations. Rows have snapshot-scoped IDs and a 15-minute expiry. They do not enter per-case history, tracked statistics, reconciliation, or incident notifications. Historical Shadow `cases` and `case_events` stay in D1 but are not projected as public tracked cases after the mode change. List-version history starts only from observations made while public. This does not imply EMS coverage or validate the synthetic identity.
+
 ## 2026-10-11 Public readiness recheck
 
 Collector Shadow 已累積 7,105 observations，全部 completed、0 failed；168 次 non-empty、6,937 次官方合法 empty，8 個 distinct source keys、duplicate 0。雖已觀察 3 次 status changes 與 2 次 NOT_LISTED，`max_rows` 仍只有 1，沒有兩件案件同時存在的自然資料可驗證 synthetic identity 在並存情境下是否可區分。

@@ -4,7 +4,7 @@ export const HISTORY_DASHBOARD_JS = `(() => {
   "use strict";
   ${HEALTH_PRESENTATION_JS}
   const byId = (id) => document.getElementById(id); const PAGE_SIZE = 20;
-  const state = { cases: [], page: 0, loading: false, sourceId: "", versions: [], nextBefore: null };
+  const state = { cases: [], page: 0, loading: false, sourceId: "", versions: [], nextBefore: null, liveSourceIds: new Set() };
   const statusLabels = { DISPATCHED:"已出動",ARRIVED_SCENE:"已到達",TRANSPORTING:"送醫中",LEFT_HOSPITAL:"已離院",RETURNING:"返隊中",RETURNED:"已返隊",UNKNOWN:"未知" };
   const statusClasses = { DISPATCHED:"status-dispatched",ARRIVED_SCENE:"status-arrived",TRANSPORTING:"status-transporting",LEFT_HOSPITAL:"status-left",RETURNING:"status-returning",RETURNED:"status-returned",UNKNOWN:"status-unknown" };
   const formatter = new Intl.DateTimeFormat("zh-TW", { timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23" });
@@ -24,9 +24,9 @@ export const HISTORY_DASHBOARD_JS = `(() => {
   }
   function renderBars(targetId, values) { const target = byId(targetId); target.replaceChildren(); const entries = Object.entries(values || {}).sort((a,b) => b[1] - a[1]); const max = entries.reduce((value,entry) => Math.max(value,Number(entry[1])),0); if (!entries.length) { const empty = document.createElement("p"); empty.className = "empty-copy"; empty.textContent = "此日尚無資料"; target.append(empty); return; } entries.forEach(([label,count]) => { const row = document.createElement("div"); row.className = "bar-row"; const name = document.createElement("span"); name.textContent = statusLabels[label] || label; const bar = document.createElement("progress"); bar.max = max || 1; bar.value = Number(count); bar.setAttribute("aria-label", name.textContent + " " + count + " 件"); const value = document.createElement("span"); value.className = "bar-value"; value.textContent = count + " 件"; row.append(name,bar,value); target.append(row); }); }
   function scopedParams(values) { const params = new URLSearchParams(values); if (state.sourceId) params.set("source_id",state.sourceId); return params; }
-  async function populateSources() { const meta = await getJson("/api/v1/meta"); const select = byId("historyScope"); const fragment = document.createDocumentFragment(); const all = document.createElement("option"); all.value = ""; all.textContent = "全台公開來源"; fragment.append(all); (meta.data.registered_sources || []).filter((source) => source.enabled).forEach((source) => { const option = document.createElement("option"); option.value = source.id; option.textContent = source.municipality; fragment.append(option); }); select.replaceChildren(fragment); }
+  async function populateSources() { const meta = await getJson("/api/v1/meta"); const select = byId("historyScope"); const fragment = document.createDocumentFragment(); const all = document.createElement("option"); all.value = ""; all.textContent = "全台公開來源"; fragment.append(all); const sources = (meta.data.registered_sources || []).filter((source) => source.enabled); state.liveSourceIds = new Set(sources.filter((source) => source.identity_mode === "LIVE_UNRESOLVED").map((source) => source.id)); sources.forEach((source) => { const option = document.createElement("option"); option.value = source.id; option.textContent = source.municipality; fragment.append(option); }); select.replaceChildren(fragment); }
   async function loadAllCases(date) { let cursor = null; const cases = []; for (let page = 0; page < 10; page += 1) { const params = scopedParams({ date, limit:"100" }); if (cursor) params.set("cursor",cursor); const result = await getJson("/api/v1/cases?" + params.toString()); cases.push(...result.data); cursor = result.next_cursor; if (!cursor) break; } return cases; }
-  function liveHistoryMode() { return state.sourceId === "taipei-fire"; }
+  function liveHistoryMode() { return state.liveSourceIds.has(state.sourceId); }
   async function loadLiveVersion(version) {
     const result = await getJson("/api/v1/cases/live-history/" + encodeURIComponent(version) + "?source_id=" + encodeURIComponent(state.sourceId));
     state.cases = result.data; state.page = 0; renderCases();

@@ -13,6 +13,7 @@ export interface LiveCaseRow {
   case_type: string | null;
   district: string | null;
   location: string;
+  dispatch_units?: string[];
   raw_status: string;
   normalized_status: CaseObservation["normalizedStatus"];
 }
@@ -32,7 +33,8 @@ export function liveRowsFromObservations(observations: readonly CaseObservation[
   if (observations.length > LIVE_CASE_MAX_ROWS) throw new Error("LIVE_SNAPSHOT_ROW_COUNT_INVALID");
   return observations.map((row) => ({
     accepted_at: row.acceptedAt, case_class: row.caseClass, case_type: row.caseType,
-    district: row.district, location: row.locationRaw, raw_status: row.rawStatus,
+    district: row.district, location: row.locationRaw, dispatch_units: row.dispatchUnits,
+    raw_status: row.rawStatus,
     normalized_status: row.normalizedStatus,
   }));
 }
@@ -120,8 +122,10 @@ export function parseLiveSnapshotRows(snapshot: Pick<LiveCaseSnapshot, "row_coun
         typeof row.accepted_at === "string" && Number.isFinite(Date.parse(row.accepted_at)) &&
         typeof row.case_class === "string" && (row.case_type === null || typeof row.case_type === "string") &&
         (row.district === null || typeof row.district === "string") && typeof row.location === "string" &&
+        (row.dispatch_units === undefined || (Array.isArray(row.dispatch_units) &&
+          row.dispatch_units.length <= 64 && row.dispatch_units.every((unit: unknown) => typeof unit === "string" && unit.length <= 256))) &&
         typeof row.raw_status === "string" && typeof row.normalized_status === "string" && isNormalizedStatus(row.normalized_status) &&
-        Object.keys(row).every((key) => ["accepted_at", "case_class", "case_type", "district", "location", "raw_status", "normalized_status"].includes(key)))) {
+        Object.keys(row).every((key) => ["accepted_at", "case_class", "case_type", "district", "location", "dispatch_units", "raw_status", "normalized_status"].includes(key)))) {
     throw new Error("LIVE_SNAPSHOT_STORAGE_CORRUPT");
   }
   return rows as LiveCaseRow[];
