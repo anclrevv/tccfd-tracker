@@ -1,5 +1,5 @@
-const DASHBOARD_ASSET_VERSION = "43";
-const HISTORY_ASSET_VERSION = "7";
+const DASHBOARD_ASSET_VERSION = "44";
+const HISTORY_ASSET_VERSION = "8";
 const ANALYTICS_ASSET_VERSION = "3";
 const SYSTEM_HEALTH_ASSET_VERSION = "2";
 
@@ -153,7 +153,7 @@ export const HISTORY_HTML = `<!doctype html>
   ${header(false)}
   <main>
     <section class="hero history-hero" aria-labelledby="historyTitle">
-      <div><p class="section-kicker">${BRAND_SHORT} · DAILY ARCHIVE</p><h1 id="historyTitle">${BRAND_ZH} · 歷史統計</h1><p class="hero-copy">依 Asia/Taipei 日期檢視當日完整案件。歷史資料保留於資料庫，不因離開官方即時列表而刪除。</p></div>
+      <div><p class="section-kicker">${BRAND_SHORT} · DAILY ARCHIVE</p><h1 id="historyTitle">${BRAND_ZH} · 歷史統計</h1><p class="hero-copy">先設定資料範圍與日期，再按「載入日期」查詢。歷史資料保留於資料庫；逐案事件只呈現系統實際觀察到的變更。</p></div>
       <form id="dateForm" class="date-form"><label>資料範圍<select id="historyScope"><option value="">全台公開來源</option></select></label><label>統計日期<input id="historyDate" type="date" required></label><button class="button button-primary" type="submit">載入日期</button></form>
     </section>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
@@ -177,7 +177,7 @@ export const HISTORY_HTML = `<!doctype html>
     </section>
     <section class="case-panel history-table-panel">
       <div class="panel-heading"><div><p class="section-kicker">FULL DAY</p><h2 id="historyTableTitle">當日案件歸檔</h2></div><span id="historyCaseCount" class="count-pill">0 筆</span></div>
-      <div class="table-wrap"><table id="historyTable"><caption class="sr-only">指定日期的案件歸檔</caption><thead><tr><th scope="col">受理時間</th><th scope="col">縣市</th><th scope="col">行政區／案類／案別</th><th scope="col">地點</th><th scope="col">派遣分隊</th><th scope="col">狀態</th><th scope="col">歸檔狀態</th></tr></thead><tbody id="historyRows"></tbody></table></div>
+      <div class="table-wrap"><table id="historyTable"><caption class="sr-only">指定日期的案件歸檔</caption><thead><tr><th scope="col">受理時間</th><th scope="col">縣市</th><th scope="col">行政區／案類／案別</th><th scope="col">地點</th><th scope="col">派遣分隊</th><th scope="col">狀態</th><th scope="col">歸檔狀態</th><th scope="col">事件歷程</th></tr></thead><tbody id="historyRows"></tbody></table></div>
       <div class="panel-footer"><span>事件時間為系統觀察時間，不代表消防局內部精確事件時間。</span><div class="pager"><button id="historyPrevious" class="button button-quiet" type="button">上一頁</button><span id="historyPageIndicator">1 / 1</span><button id="historyNext" class="button button-secondary" type="button">下一頁</button></div></div>
     </section>
   </main>
