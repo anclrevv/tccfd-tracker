@@ -35,3 +35,9 @@ export function scheduledSources(config: AppConfig, scheduledTime: Date): readon
   }
   return selected;
 }
+
+/** Keep bounded geocoding progressing when every ingest source uses Collector. */
+export function shouldRunBackgroundGeocoding(completedDirectRuns: number, dueDirectRuns: number, scheduledTime: Date): boolean {
+  return completedDirectRuns > 0 ||
+    (dueDirectRuns === 0 && Math.floor(scheduledTime.getTime() / 60_000) % 5 === 0);
+}

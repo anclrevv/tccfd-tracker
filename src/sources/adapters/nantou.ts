@@ -83,6 +83,12 @@ async function fetchNantou(source: SourceDefinition): Promise<SourceFetchResult>
 
 export const nantouAdapter: SourceAdapter = {
   id: "nantou-html", parserVersion: NANTOU_PARSER_VERSION, fetch: fetchNantou,
-  parse: (body) => ({ ...parseNantouHtml(body), paginationUrls: [], pageCount: 1, sourceLastModifiedRaw: null }),
+  parse: (body) => {
+    const parsed = parseNantouHtml(body);
+    if (parsed.validEmpty && !isVerifiedNantouEmpty(body)) {
+      throw new ParserStructureError("Nantou zero-row listing has no verified official empty contract");
+    }
+    return { ...parsed, paginationUrls: [], pageCount: 1, sourceLastModifiedRaw: null };
+  },
   normalize: normalizeObservation,
 };

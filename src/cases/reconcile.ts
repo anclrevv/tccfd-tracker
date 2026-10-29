@@ -401,6 +401,19 @@ export async function reconcileCases(
     return { observation, caseId: identity.caseId, sourceKey: identity.sourceKey };
   }));
 
+  // An identical synthetic key with different published content can represent
+  // two distinct official rows.  Fail before any case write instead of letting
+  // Map's last-row-wins behavior turn that ambiguity into a false merge.
+  const syntheticContent = new Map<string, string>();
+  for (const item of identified) {
+    if (!item.sourceKey.startsWith("synthetic:")) continue;
+    const content = JSON.stringify(item.observation);
+    const previous = syntheticContent.get(item.sourceKey);
+    if (previous !== undefined && previous !== content) {
+      throw new Error("AMBIGUOUS_SYNTHETIC_IDENTITY_IN_SNAPSHOT");
+    }
+    syntheticContent.set(item.sourceKey, content);
+  }
   // Deduplicate overlap between source pages before making any database mutations.
   const unique = [...new Map(identified.map((item) => [item.sourceKey, item])).values()];
   const [activeResult, exactCases] = await Promise.all([

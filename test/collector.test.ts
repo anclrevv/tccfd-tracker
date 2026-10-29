@@ -54,6 +54,22 @@ async function observation(html = normal, fetchedAt = new Date().toISOString()) 
 }
 
 describe("collector authenticated local D1 integration", () => {
+  it("records aggregate pre-dedup telemetry for a tracked Collector source when enabled", async () => {
+    const configured = { ...collectorEnv(), IDENTITY_TELEMETRY_ENABLED: "true" } as unknown as Env;
+    const accepted = await worker.fetch(await signedRequest(await observation()), configured);
+    expect(accepted.status).toBe(200);
+    const telemetry = await env.DB.prepare(`SELECT source_id, snapshot_id, candidates_seen,
+      duplicate_source_key_groups, finding_counts_json FROM identity_collision_telemetry
+      WHERE source_id = 'tainan-fire' ORDER BY id DESC LIMIT 1`).first<{
+        source_id: string; snapshot_id: string; candidates_seen: number;
+        duplicate_source_key_groups: number; finding_counts_json: string;
+      }>();
+    expect(telemetry).toMatchObject({ source_id: "tainan-fire", candidates_seen: 1,
+      duplicate_source_key_groups: 0 });
+    expect(telemetry?.snapshot_id).toMatch(/^run-\d+$/u);
+    expect(telemetry?.finding_counts_json).not.toContain("2026");
+  });
+
   it("keeps existing credentials authoritative while allowing a separate source-scoped registry", async () => {
     const secondarySecret = "b7".repeat(32);
     const configured = {

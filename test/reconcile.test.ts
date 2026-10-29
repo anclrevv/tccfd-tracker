@@ -29,6 +29,14 @@ async function scalar(sql: string): Promise<number> {
 }
 
 describe("D1 reconciliation", () => {
+  it("fails closed on divergent same-key synthetic rows before case mutation", async () => {
+    const conflicting = { ...base, rawStatus: "已到達", normalizedStatus: "ARRIVED_SCENE" as const };
+    await expect(reconcileCases(env.DB, [base, conflicting], t1, config))
+      .rejects.toThrow("AMBIGUOUS_SYNTHETIC_IDENTITY_IN_SNAPSHOT");
+    expect(await scalar("SELECT COUNT(*) AS count FROM cases")).toBe(0);
+    expect(await scalar("SELECT COUNT(*) AS count FROM case_events")).toBe(0);
+  });
+
   it("preserves cases and events without creating outbox work while Telegram is disabled", async () => {
     await reconcileCases(env.DB, [base], t1, { missingThreshold: 3, telegramEnabled: false });
     await reconcileCases(env.DB, [{

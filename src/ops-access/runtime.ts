@@ -127,7 +127,9 @@ export function createProtectedOperationsApi(options: OperationsApiOptions): (re
     if ("response" in auth) return auth.response;
     try {
       const response = await options.handler({ request, claims: auth.claims });
-      return new Response(response.body, { status: response.status, statusText: response.statusText, headers: { ...response.headers, "cache-control": "no-store" } });
+      const headers = new Headers(response.headers);
+      headers.set("cache-control", "no-store");
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     } catch {
       return serverErrorResponse();
     }

@@ -4,12 +4,17 @@ import { getConfig } from "../src/config";
 import { generateCaseIdentity } from "../src/crawler/identity";
 import { acquireCrawlerLease, releaseCrawlerLease } from "../src/crawler/lease";
 import { normalizeObservation } from "../src/crawler/normalize";
-import { activeTransport, scheduledSources } from "../src/sources/scheduler";
+import { activeTransport, scheduledSources, shouldRunBackgroundGeocoding } from "../src/sources/scheduler";
 import { enabledSources, registeredSources, sourceDefinition } from "../src/sources/registry";
 import { health } from "../src/api/health";
 import { apiMetadata } from "../src/api/meta";
 
 describe("multi-source architecture", () => {
+  it("continues bounded geocoding on Collector-only cron ticks", () => {
+    expect(shouldRunBackgroundGeocoding(0, 0, new Date("2026-10-30T00:05:00.000Z"))).toBe(true);
+    expect(shouldRunBackgroundGeocoding(0, 0, new Date("2026-10-30T00:06:00.000Z"))).toBe(false);
+    expect(shouldRunBackgroundGeocoding(1, 1, new Date("2026-10-30T00:06:00.000Z"))).toBe(true);
+  });
   beforeEach(async () => {
     await env.DB.exec("DELETE FROM crawler_leases");
   });

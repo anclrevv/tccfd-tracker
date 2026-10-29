@@ -2,8 +2,8 @@
 Description=TCFD external source collector (one bounded cycle)
 After=network-online.target
 Wants=network-online.target
-# Permit the expected once-per-minute timer starts plus bounded on-failure
-# retries without tripping the service start limiter during normal operation.
+# Permit the expected once-per-minute timer starts without tripping the
+# service start limiter during normal operation.
 StartLimitIntervalSec=180
 StartLimitBurst=6
 
@@ -14,8 +14,9 @@ WorkingDirectory=CHANGE_ME_REPOSITORY_PATH
 EnvironmentFile=/etc/tccfd-collector.env
 ExecStart=CHANGE_ME_NODE_PATH CHANGE_ME_REPOSITORY_PATH/collector/src/index.ts --run-once
 TimeoutStartSec=240
-Restart=on-failure
-RestartSec=30
+# A failed source must wait for the next timer tick. Restarting this oneshot
+# would replay every source, including sources already fetched successfully.
+Restart=no
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

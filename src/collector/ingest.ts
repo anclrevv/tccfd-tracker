@@ -5,6 +5,7 @@ import { acquireCrawlerLease, fenceCrawlerLease, releaseCrawlerLease } from "../
 import { sourceAdapter } from "../sources/adapters";
 import { sourceDefinition } from "../sources/registry";
 import { recordCollectorRejection, type CollectorRejection } from "./rejections";
+import { createD1IdentityTelemetrySink, runPreDedupIdentityTelemetry } from "../telemetry";
 import {
   canonicalSignature, COLLECTOR_CLOCK_SKEW_MS, COLLECTOR_NONCE_RETENTION_MS,
   COLLECTOR_OBSERVATION_PATH, COLLECTOR_PROTOCOL_VERSION, COLLECTOR_STATUS_PATH,
@@ -222,6 +223,26 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
           row_count: observations.length, snapshot_version: snapshot.snapshot_version }, { headers: { "Cache-Control": "no-store" } });
       }
       adapter.validateIdentity?.(observations, source);
+      // Match the direct crawler's optional pre-dedup observation path.  The
+      // diagnostic result never changes the authoritative reconciliation flow.
+      if (config.identityTelemetryEnabled) {
+        const telemetry = await runPreDedupIdentityTelemetry({
+          sourceId: source.id,
+          snapshotId: `run-${runId}`,
+          observations,
+        }, {
+          enabled: true,
+          persistenceSink: createD1IdentityTelemetrySink(env.DB),
+        });
+        console.log(JSON.stringify({
+          event: "identity_collision_telemetry",
+          source_id: source.id,
+          run_id: runId,
+          outcome: telemetry.status,
+          safe: telemetry.safe,
+          persisted: telemetry.persistence?.status ?? "NOT_CONFIGURED",
+        }));
+      }
       const result = await reconcileCases(env.DB, observations, new Date(now).toISOString(), {
         missingThreshold: config.missingThreshold, telegramEnabled: config.telegramEnabled,
         listingComplete: true, source,

@@ -10,7 +10,7 @@ import { processBackgroundGeocoding } from "./geocoding/background";
 import { processNotificationOutbox } from "./telegram/outbox";
 import { runScheduledMonitoringSafely } from "./monitoring/runtime";
 import { sourceAdapter } from "./sources/adapters";
-import { scheduledSources } from "./sources/scheduler";
+import { scheduledSources, shouldRunBackgroundGeocoding } from "./sources/scheduler";
 
 function safeLogError(error: unknown, secret?: string): string {
   let message = error instanceof Error ? error.message : "Unknown error";
@@ -60,7 +60,7 @@ async function scheduledRun(env: Env, scheduledTime = new Date()): Promise<Retur
     configured: config.ingestSources.length, duration_ms: Math.max(0, Date.now() - scheduledStartedAt),
   }));
 
-  if (completed > 0) {
+  if (shouldRunBackgroundGeocoding(completed, dueSources.length, scheduledTime)) {
     try {
       const result = await processBackgroundGeocoding(env.DB, config);
       console.log(JSON.stringify({ event: "background_geocoding", outcome: "COMPLETED", ...result }));

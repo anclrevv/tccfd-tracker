@@ -84,6 +84,12 @@ async function fetchChanghua(source: SourceDefinition): Promise<SourceFetchResul
 
 export const changhuaAdapter: SourceAdapter = {
   id: "changhua-list", parserVersion: CHANGHUA_PARSER_VERSION, fetch: fetchChanghua,
-  parse: (body) => ({ ...parseChanghuaHtml(body), paginationUrls: [], pageCount: 1, sourceLastModifiedRaw: null }),
+  parse: (body) => {
+    const parsed = parseChanghuaHtml(body);
+    if (parsed.validEmpty && !isVerifiedChanghuaEmpty(body)) {
+      throw new ParserStructureError("Changhua zero-row listing has no verified official empty contract");
+    }
+    return { ...parsed, paginationUrls: [], pageCount: 1, sourceLastModifiedRaw: null };
+  },
   normalize: normalizeObservation,
 };

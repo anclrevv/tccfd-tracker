@@ -90,13 +90,14 @@ describe("Cloudflare Access JWKS cache and protected runtime", () => {
         if (token !== "good") throw new AccessJwtVerificationError("INVALID_SIGNATURE");
         return { iss: issuer, aud: "aud", exp: 2_000, sub: "operator" };
       },
-      handler: async ({ claims }) => new Response(JSON.stringify({ sub: claims.sub })),
+      handler: async ({ claims }) => new Response(JSON.stringify({ sub: claims.sub }), { headers: { "content-type": "application/custom+json" } }),
     });
     expect((await protectedApi(new Request("https://example.test/ops"))).status).toBe(401);
     expect((await protectedApi(new Request("https://example.test/ops", { headers: { "CF-Access-JWT-Assertion": "bad" } }))).status).toBe(403);
     const ok = await protectedApi(new Request("https://example.test/ops", { headers: { "CF-Access-JWT-Assertion": "good" } }));
     expect(ok.status).toBe(200);
     expect(ok.headers.get("cache-control")).toBe("no-store");
+    expect(ok.headers.get("content-type")).toBe("application/custom+json");
     expect(await ok.json()).toEqual({ sub: "operator" });
   });
 

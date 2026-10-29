@@ -7,6 +7,10 @@ import { fetchTaoyuanSnapshot, taoyuanAdapter, isVerifiedTaoyuanEmpty, parseTaoy
   parseTaoyuanPageHtml, parseTaoyuanSnapshotBody, TAOYUAN_BUNDLE_FORMAT,
   TAOYUAN_BUNDLE_MEDIA_TYPE } from "../src/sources/adapters/taoyuan";
 import { chiayiCityAdapter, parseChiayiCityHtml, parseChiayiCountyHtml } from "../src/sources/adapters/chiayi";
+import { changhuaAdapter } from "../src/sources/adapters/changhua";
+import { nantouAdapter } from "../src/sources/adapters/nantou";
+import changhuaEmpty from "./fixtures/sources/changhua/valid-empty.html?raw";
+import nantouEmpty from "./fixtures/sources/nantou/valid-empty.html?raw";
 import taoNormal from "./fixtures/sources/taoyuan/normal.html?raw";
 import taoUnknown from "./fixtures/sources/taoyuan/unknown-status.html?raw";
 import taoEmpty from "./fixtures/sources/taoyuan/valid-empty.html?raw";
@@ -25,6 +29,15 @@ import countyUnknown from "./fixtures/sources/chiayi-county/unknown-status.html?
 import countyInvalid from "./fixtures/sources/chiayi-county/schema-mismatch.html?raw";
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("collector parser empty-list parity", () => {
+  it("rejects unverified Changhua and Nantou empty fixtures", () => {
+    expect(() => changhuaAdapter.parse!(changhuaEmpty, sourceDefinition("changhua-fire")))
+      .toThrow("no verified official empty contract");
+    expect(() => nantouAdapter.parse!(nantouEmpty, sourceDefinition("nantou-fire")))
+      .toThrow("no verified official empty contract");
+  });
+});
 
 interface IdentityTransitionFixture {
   provenance: string;
