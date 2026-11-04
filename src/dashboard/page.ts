@@ -1,6 +1,6 @@
 import { ANALYTICS_JS, DASHBOARD_JS, HISTORY_JS, SYSTEM_HEALTH_JS } from "./scripts";
 import { DASHBOARD_CSS } from "./styles";
-import { ANALYTICS_HTML, DASHBOARD_HTML, HISTORY_HTML, SYSTEM_HEALTH_HTML } from "./templates";
+import { ANALYTICS_AUTH_HTML, ANALYTICS_HTML, DASHBOARD_HTML, HISTORY_AUTH_HTML, HISTORY_HTML, SYSTEM_HEALTH_HTML } from "./templates";
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -17,17 +17,17 @@ function staticResponse(body: string, contentType: string, request: Request, cac
   });
 }
 
-export function routeDashboard(request: Request): Response | null {
+export function routeDashboard(request: Request, archiveAuthenticated = false): Response | null {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const path = new URL(request.url).pathname;
   if (path === "/" || path === "/dashboard") {
     return staticResponse(DASHBOARD_HTML, "text/html; charset=utf-8", request, "public, max-age=60");
   }
   if (path === "/history") {
-    return staticResponse(HISTORY_HTML, "text/html; charset=utf-8", request, "public, max-age=60");
+    return staticResponse(archiveAuthenticated ? HISTORY_AUTH_HTML : HISTORY_HTML, "text/html; charset=utf-8", request, archiveAuthenticated ? "no-store" : "public, max-age=60");
   }
   if (path === "/analytics") {
-    return staticResponse(ANALYTICS_HTML, "text/html; charset=utf-8", request, "public, max-age=60");
+    return staticResponse(archiveAuthenticated ? ANALYTICS_AUTH_HTML : ANALYTICS_HTML, "text/html; charset=utf-8", request, archiveAuthenticated ? "no-store" : "public, max-age=60");
   }
   if (path === "/system-health") {
     return staticResponse(SYSTEM_HEALTH_HTML, "text/html; charset=utf-8", request, "public, max-age=60");

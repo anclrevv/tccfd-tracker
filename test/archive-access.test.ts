@@ -1,0 +1,139 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { env } from "cloudflare:workers";
+import worker from "../src/index";
+import { reconcileCases } from "../src/cases/reconcile";
+import { routeArchiveAccess } from "../src/archive-access/router";
+import type { ArchiveLoginEnv } from "../src/archive-access/auth";
+
+const BASE = "https://tracker.example";
+const PASSWORD = "correct-fixture-password";
+let secured: Env & ArchiveLoginEnv;
+
+beforeAll(async () => {
+  const salt = Uint8Array.from({ length: 16 }, (_, index) => index + 1);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(PASSWORD), "PBKDF2", false, ["deriveBits"]);
+  const hash = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210_000 }, key, 256));
+  const toHex = (value: Uint8Array) => Array.from(value, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  secured = { ...env, ARCHIVE_LOGIN_ENABLED: "true", ARCHIVE_LOGIN_USERNAME: "admin",
+    ARCHIVE_LOGIN_PASSWORD_HASH: `pbkdf2-sha256$210000$${toHex(salt)}$${toHex(hash)}`,
+    ARCHIVE_LOGIN_RATE_KEY: "ab".repeat(32) } as Env & ArchiveLoginEnv;
+});
+
+async function seedCase(): Promise<void> {
+  await reconcileCases(env.DB, [{
+    acceptedAt: "2026-09-16T07:05:45.000Z", caseClass: "緊急救護", caseType: "急病",
+    district: "豐原區", locationRaw: "豐原區中正路123號", locationNormalized: "豐原區中正路123號",
+    dispatchUnits: ["第一分隊"], rawStatus: "已出動", normalizedStatus: "DISPATCHED", sourceCaseId: null,
+  }], "2026-09-16T07:06:00.000Z", { missingThreshold: 3, telegramEnabled: false });
+}
+
+function request(path: string, cookie?: string): Request {
+  return new Request(BASE + path, cookie ? { headers: { Cookie: cookie } } : undefined);
+}
+
+function login(password = PASSWORD, next = "/history", origin = BASE): Request {
+  return new Request(BASE + "/archive/login", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: origin,
+      "CF-Connecting-IP": "203.0.113.42" },
+    body: new URLSearchParams({ username: "admin", password, next }),
+  });
+}
+
+async function cookie(): Promise<string> {
+  const response = await worker.fetch(login(), secured);
+  expect(response.status).toBe(303);
+  return response.headers.get("set-cookie")!.split(";", 1)[0]!;
+}
+
+describe("archive password login", () => {
+  it("preserves the existing public behavior while disabled", async () => {
+    await seedCase();
+    const [page, listing, analytics, loginPage] = await Promise.all([
+      worker.fetch(request("/history"), env),
+      worker.fetch(request("/api/v1/archive/cases?date=2026-09-16&limit=1"), env),
+      worker.fetch(request("/api/v1/archive/stats/analytics?days=7"), env),
+      worker.fetch(request("/archive/login"), env),
+    ]);
+    expect(page.status).toBe(200);
+    expect(listing.status).toBe(200);
+    expect(analytics.status).toBe(200);
+    expect((await listing.json() as { data: unknown[] }).data).toHaveLength(1);
+    expect(loginPage.status).toBe(404);
+  });
+
+  it("fails closed if credentials are not configured", async () => {
+    const incomplete = { ...env, ARCHIVE_LOGIN_ENABLED: "true", ARCHIVE_LOGIN_USERNAME: "admin" } as Env & ArchiveLoginEnv;
+    for (const path of ["/history", "/archive/login", "/api/v1/archive/cases?date=2026-09-16",
+      "/api/v1/cases?date=2026-09-16"]) {
+      const response = await worker.fetch(request(path), incomplete);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect((await worker.fetch(request("/api/v1/cases?listing_state=ACTIVE&limit=1"), incomplete)).status).toBe(200);
+  });
+
+  it("shows a responsive login form and checks authentication before archive queries", async () => {
+    const page = await worker.fetch(request("/archive/login?next=/analytics"), secured);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    expect(page.headers.get("content-security-policy")).toContain("form-action 'self'");
+    const html = await page.text();
+    expect(html).toContain('autocomplete="current-password"');
+    expect(html).toContain('name="next" value="/analytics"');
+    expect(html).toContain("width:min(100%,440px)");
+    const noQueryDb = new Proxy(env.DB, { get(target, name) {
+      if (name === "prepare") throw new Error("D1 queried before missing session was checked");
+      return Reflect.get(target, name);
+    } }) as D1Database;
+    const response = await routeArchiveAccess(request("/api/v1/archive/cases?date=2026-09-16"), noQueryDb, secured);
+    expect(response?.status).toBe(401);
+    const history = await routeArchiveAccess(request("/history"), noQueryDb, secured);
+    expect(history?.status).toBe(303);
+    expect(history?.headers.get("location")).toBe("/archive/login?next=%2Fhistory");
+  });
+
+  it("serves authenticated pages and archived data without a shared cache", async () => {
+    await seedCase();
+    const session = await cookie();
+    const page = await worker.fetch(request("/history", session), secured);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    expect(await page.text()).toContain('action="/archive/logout"');
+    const listing = await worker.fetch(request("/api/v1/archive/cases?date=2026-09-16&limit=1", session), secured);
+    expect(listing.status).toBe(200);
+    expect(listing.headers.get("cache-control")).toBe("no-store");
+    expect((await listing.json() as { data: unknown[] }).data).toHaveLength(1);
+    expect((await worker.fetch(request("/api/v1/archive/stats/daily?date=2026-09-16", session), secured)).status).toBe(200);
+  });
+
+  it("rejects wrong passwords, forged sessions and excessive attempts", async () => {
+    const invalid = await worker.fetch(login("wrong"), secured);
+    expect(invalid.status).toBe(401);
+    expect(invalid.headers.get("set-cookie")).toBeNull();
+    expect((await worker.fetch(request("/api/v1/archive/cases", "__Host-twfet_archive=" + "f".repeat(64)), secured)).status).toBe(401);
+    for (let index = 0; index < 5; index++) expect((await worker.fetch(login("wrong"), secured)).status).toBe(401);
+    expect((await worker.fetch(login(), secured)).status).toBe(429);
+  });
+
+  it("rejects cross-site login and open redirects, and revokes logout sessions", async () => {
+    expect((await worker.fetch(login(PASSWORD, "/history", "https://attacker.example"), secured)).status).toBe(403);
+    const response = await worker.fetch(login(PASSWORD, "https://attacker.example/"), secured);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/history");
+    const session = response.headers.get("set-cookie")!.split(";", 1)[0]!;
+    const logout = await worker.fetch(new Request(BASE + "/archive/logout", { method: "POST", headers: { Origin: BASE, Cookie: session } }), secured);
+    expect(logout.status).toBe(303);
+    expect(logout.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect((await worker.fetch(request("/history", session), secured)).status).toBe(303);
+  });
+
+  it("expires sessions and redirects legacy heavy queries while keeping live cases public", async () => {
+    const session = await cookie();
+    await env.DB.prepare("UPDATE archive_login_sessions SET expires_at = 0").run();
+    expect((await worker.fetch(request("/api/v1/archive/stats/analytics?days=30", session), secured)).status).toBe(401);
+    const oldListing = await worker.fetch(request("/api/v1/cases?date=2026-09-16&limit=1"), secured);
+    expect(oldListing.status).toBe(307);
+    expect(oldListing.headers.get("location")).toBe(`${BASE}/api/v1/archive/cases?date=2026-09-16&limit=1`);
+    expect((await worker.fetch(request("/api/v1/cases?listing_state=ACTIVE&limit=1"), secured)).status).toBe(200);
+  });
+});

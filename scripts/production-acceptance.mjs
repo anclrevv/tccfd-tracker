@@ -261,7 +261,7 @@ const scopeRows = await query(database, args.config, `SELECT source_id,COUNT(*) 
 const shadowCase = shadowSourceIds.length ? (await query(database, args.config, `SELECT id,source_id,jurisdiction_code FROM cases WHERE source_id IN (${shadowSql}) ORDER BY updated_at DESC LIMIT 1`))[0] ?? null : null;
 report.scope = { configured_shadow_source_ids: shadowSourceIds, d1_case_counts: scopeRows, sample_shadow_case: shadowCase };
 if (args.baseUrl) {
-  const apiCases = await workerGet(args.baseUrl, "/api/v1/cases?limit=100");
+  const apiCases = await workerGet(args.baseUrl, "/api/v1/cases?listing_state=ACTIVE&limit=100");
   const apiSystem = await workerGet(args.baseUrl, "/api/v1/system/status");
   const apiHealth = await workerGet(args.baseUrl, "/health");
   const publicRows = Array.isArray(apiCases.body?.data) ? apiCases.body.data : [];
@@ -272,8 +272,8 @@ if (args.baseUrl) {
   check("public-system-status-scope", apiSystem.status === 200 && systemSources.every((id) => publicSourceIds.includes(id)) && publicSourceIds.every((id) => systemSources.includes(id)), `status=${apiSystem.status} sources=${systemSources.join(",")}`, report);
   check("health-scope-semantics", apiHealth.status >= 200 && apiHealth.status < 600 && healthSources.every((id) => publicSourceIds.includes(id)) && ingestSourceIds.every((id) => ingestionSources.includes(id)), `status=${apiHealth.status} public_sources=${healthSources.join(",")} ingestion_sources=${ingestionSources.join(",")}`, report);
   if (shadowCase) {
-    const shadowSourceResponse = await workerGet(args.baseUrl, `/api/v1/cases?source_id=${encodeURIComponent(shadowCase.source_id)}`);
-    const shadowJurisdictionResponse = await workerGet(args.baseUrl, `/api/v1/cases?jurisdiction=${encodeURIComponent(shadowCase.jurisdiction_code)}`);
+    const shadowSourceResponse = await workerGet(args.baseUrl, `/api/v1/cases?listing_state=ACTIVE&source_id=${encodeURIComponent(shadowCase.source_id)}`);
+    const shadowJurisdictionResponse = await workerGet(args.baseUrl, `/api/v1/cases?listing_state=ACTIVE&jurisdiction=${encodeURIComponent(shadowCase.jurisdiction_code)}`);
     const shadowCaseResponse = await workerGet(args.baseUrl, `/api/v1/cases/${encodeURIComponent(shadowCase.id)}`);
     const shadowEventsResponse = await workerGet(args.baseUrl, `/api/v1/cases/${encodeURIComponent(shadowCase.id)}/events`);
     const blocked = [shadowSourceResponse, shadowJurisdictionResponse, shadowCaseResponse, shadowEventsResponse];

@@ -10,7 +10,9 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
   const state = { loading:false, sourceId:"" };
 
   async function getJson(url) {
-    const response = await fetch(url,{ cache:"no-store",headers:{ Accept:"application/json" } });
+    const response = await fetch(url,{ headers:{ Accept:"application/json", "X-Requested-With":"XMLHttpRequest" } });
+    if (response.status === 401 || response.status === 403) throw new Error("登入已逾時，請重新整理頁面以重新登入。");
+    if (!(response.headers.get("content-type") || "").includes("application/json")) throw new Error("登入狀態無法確認，請重新整理頁面。");
     const body = await response.json();
     if (!response.ok) throw new Error(body && body.error ? body.error.message : "分析資料讀取失敗");
     return body;
@@ -55,7 +57,7 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
   }
   async function loadAnalytics() {
     if (state.loading) return; state.loading = true; byId("errorBanner").hidden = true; const button = byId("analyticsForm").querySelector("button"); button.disabled = true;
-    try { const result = await getJson("/api/v1/stats/analytics?" + scopedParams({ days:byId("analyticsDays").value }).toString()); const data = result.data; setSummary(data); renderTrend(data); renderHours(data.by_hour || {}); renderBars("weekdayChart",data.by_weekday,weekdayLabels); renderBars("analyticsClassChart",data.by_class); renderBars("analyticsDistrictChart",data.by_district); renderBars("analyticsTypeChart",data.by_type); renderBars("analyticsUnitChart",data.by_unit); renderBars("analyticsStatusChart",data.by_status,statusLabels); renderBars("analyticsEventChart",data.events,eventLabels); renderQuality(data); }
+    try { const result = await getJson("/api/v1/archive/stats/analytics?" + scopedParams({ days:byId("analyticsDays").value }).toString()); const data = result.data; setSummary(data); renderTrend(data); renderHours(data.by_hour || {}); renderBars("weekdayChart",data.by_weekday,weekdayLabels); renderBars("analyticsClassChart",data.by_class); renderBars("analyticsDistrictChart",data.by_district); renderBars("analyticsTypeChart",data.by_type); renderBars("analyticsUnitChart",data.by_unit); renderBars("analyticsStatusChart",data.by_status,statusLabels); renderBars("analyticsEventChart",data.events,eventLabels); renderQuality(data); }
     catch (error) { showError(error); }
     finally { state.loading = false; button.disabled = false; }
   }

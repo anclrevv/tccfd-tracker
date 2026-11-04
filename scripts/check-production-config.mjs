@@ -83,6 +83,15 @@ if (vars.TELEGRAM_ENABLED !== "false") fail("TELEGRAM_ENABLED must remain false 
 if (vars.MONITORING_EVALUATION_ENABLED !== undefined && !["true", "false"].includes(vars.MONITORING_EVALUATION_ENABLED)) {
   fail("MONITORING_EVALUATION_ENABLED must be true or false when configured");
 }
+if (vars.ARCHIVE_LOGIN_ENABLED !== undefined && vars.ARCHIVE_LOGIN_ENABLED !== "false" && vars.ARCHIVE_LOGIN_ENABLED !== "true") {
+  fail("ARCHIVE_LOGIN_ENABLED must be true or false when configured");
+}
+if (vars.ARCHIVE_LOGIN_ENABLED === "true" && !/^[a-zA-Z0-9_.-]{3,64}$/u.test(vars.ARCHIVE_LOGIN_USERNAME ?? "")) {
+  fail("ARCHIVE_LOGIN_USERNAME must be a reviewed account name");
+}
+if (Object.hasOwn(vars, "ARCHIVE_LOGIN_PASSWORD_HASH") || Object.hasOwn(vars, "ARCHIVE_LOGIN_RATE_KEY")) {
+  fail("Archive password verifier and rate key must be Wrangler Secrets, not vars");
+}
 if (!['ROAD', 'DISTRICT'].includes(vars.PUBLIC_LOCATION_PRECISION)) {
   fail("PUBLIC_LOCATION_PRECISION must be ROAD or DISTRICT for the public deployment baseline");
 }
