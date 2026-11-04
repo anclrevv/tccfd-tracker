@@ -7,7 +7,7 @@ small, server-side account check when `ARCHIVE_LOGIN_ENABLED=true`.
 ## Safe default
 
 The flag defaults to off. Existing public behavior stays unchanged until the
-additive `0016_archive_login.sql` migration is applied, the two secrets are
+additive `0017_archive_login.sql` migration is applied, the two secrets are
 installed, and the feature is explicitly enabled. The tracked production
 example keeps the flag false. This change does not use Cloudflare Access.
 
@@ -70,7 +70,7 @@ source visibility rules remain inside the existing API functions.
 
 1. Review the login code, local migration upgrade, complete tests, and current
    production health. Verify a fresh production D1 backup before migration.
-2. Apply only migration 0016 to the verified production D1. Compare existing
+2. Apply only migration 0017 to the verified production D1. Compare existing
    case, event, collector, and notification tables before and after.
 3. Deploy the reviewed Worker with `ARCHIVE_LOGIN_ENABLED=false` and preserve
    all existing vars and secrets.
