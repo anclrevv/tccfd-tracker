@@ -92,6 +92,9 @@ const MAX_SCHEDULER_HORIZON_MINUTES = 7 * 24 * 60;
 const DEFAULT_MAX_RUNS_PER_SOURCE = 180;
 const DEFAULT_MAX_COLLECTOR_OBSERVATIONS_PER_SOURCE = 180;
 const MAX_ROWS_PER_SOURCE = 1_000;
+// Production D1 rejects the 15-source UNION as too many compound SELECT terms.
+// Keep each statement below its observed limit without issuing one query per source.
+const MAX_SOURCES_PER_QUERY = 4;
 
 function validateMinutes(value: number, label: string, maximum: number): number {
   if (!Number.isFinite(value) || value <= 0 || value > maximum) throw new Error(`${label} must be between 0 and ${maximum} minutes`);
@@ -327,16 +330,20 @@ export async function readMonitoringData(
     SELECT ${observationColumns} FROM collector_observations
     WHERE source_id = ? AND fetched_at >= ?
     ORDER BY fetched_at DESC, observation_key DESC LIMIT ?)`;
-  const [runResult, observationResult, statusResult] = await Promise.all([
-    db.prepare(ids.map(() => runBranch).join(" UNION ALL "))
-      .bind(...ids.flatMap((source) => [source.id, since, maxRunsPerSource])).all<DbRow>(),
-    db.prepare(ids.map(() => observationBranch).join(" UNION ALL "))
-      .bind(...ids.flatMap((source) => [source.id, since, maxCollectorObservationsPerSource])).all<DbRow>(),
+  const sourceGroups: SourceDefinition[][] = [];
+  for (let index = 0; index < ids.length; index += MAX_SOURCES_PER_QUERY) {
+    sourceGroups.push(ids.slice(index, index + MAX_SOURCES_PER_QUERY));
+  }
+  const [runResults, observationResults, statusResult] = await Promise.all([
+    Promise.all(sourceGroups.map((group) => db.prepare(group.map(() => runBranch).join(" UNION ALL "))
+      .bind(...group.flatMap((source) => [source.id, since, maxRunsPerSource])).all<DbRow>())),
+    Promise.all(sourceGroups.map((group) => db.prepare(group.map(() => observationBranch).join(" UNION ALL "))
+      .bind(...group.flatMap((source) => [source.id, since, maxCollectorObservationsPerSource])).all<DbRow>())),
     db.prepare(`SELECT collector_id,source_id,last_seen_at,last_kind,last_fetch_error
       FROM collector_status WHERE source_id IN (${list}) ORDER BY source_id,last_seen_at DESC`).bind(...ids.map((source) => source.id)).all<DbRow>(),
   ]);
-  const runs = runResult.results ?? [];
-  const observations = observationResult.results ?? [];
+  const runs = runResults.flatMap((result) => result.results ?? []);
+  const observations = observationResults.flatMap((result) => result.results ?? []);
   const statuses = statusResult.results ?? [];
   return {
     generatedAt: now.toISOString(),

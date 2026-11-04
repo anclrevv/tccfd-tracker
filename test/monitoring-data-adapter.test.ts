@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
 import { getConfig } from "../src/config";
 import { readMonitoringData } from "../src/monitoring/data-adapter";
-import { sourceDefinition } from "../src/sources/registry";
+import { enabledSources, sourceDefinition } from "../src/sources/registry";
 
 describe("monitoring data adapter", () => {
   beforeEach(async () => {
@@ -27,6 +27,30 @@ describe("monitoring data adapter", () => {
       failureCounts: { parser: 0, schema: 0, reconciliation: 0, total: 0 },
       collector: { configured: false },
     });
+  });
+
+  it("splits a production-sized source set before D1's compound SELECT limit", async () => {
+    const sources = enabledSources().slice(0, 15);
+    expect(sources).toHaveLength(15);
+    const config = {
+      ...getConfig(env), sources, ingestSources: sources,
+      ingestSourceIds: sources.map((source) => source.id),
+      publicSources: [], publicSourceIds: [], collectorEnabled: false, collectorSourceIds: [],
+    };
+    const statements: string[] = [];
+    const guardedDb = {
+      prepare(sql: string) {
+        statements.push(sql);
+        if ((sql.match(/UNION ALL/gu) ?? []).length > 3) throw new Error("compound SELECT limit exceeded");
+        return env.DB.prepare(sql);
+      },
+    } as unknown as D1Database;
+    const projection = await readMonitoringData(guardedDb, config, {
+      now: new Date("2026-10-13T00:00:00.000Z"), schedulerHorizonMinutes: 10,
+    });
+    expect(projection.sources).toHaveLength(15);
+    expect(statements.filter((sql) => sql.includes("FROM crawler_runs"))).toHaveLength(4);
+    expect(statements.filter((sql) => sql.includes("FROM collector_observations"))).toHaveLength(4);
   });
 
   it("uses the actual bounded direct scheduler rotation to derive effective cadence", async () => {

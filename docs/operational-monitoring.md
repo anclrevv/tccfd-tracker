@@ -20,8 +20,10 @@ to `true` to preserve existing deployments.
 
 `migrations/0016_monitoring_query_indexes.sql` adds only indexes for recent
 per-source crawler and collector reads. The monitoring adapter applies the
-per-source row limit inside indexed subqueries before combining sources. A
-fresh verified production backup is required before applying the migration.
+per-source row limit inside indexed subqueries before combining sources.
+Production D1 rejected a 15-source compound SELECT, so the adapter combines
+at most four sources per statement. A fresh verified production backup is
+required before applying the migration.
 Reverting the Worker does not remove these additive indexes; do not drop them
 during an incident. Verify query plans and D1 rows-read in an isolated database
 before rollout, then compare D1 Insights and collector errors during natural
