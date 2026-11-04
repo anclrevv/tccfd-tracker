@@ -60,4 +60,39 @@ describe("full health quality window", () => {
       },
     });
   });
+
+  it("counts recent events by source without including older events", async () => {
+    const tainan = sourceDefinition("tainan-fire");
+    const taichung = sourceDefinition("taichung-fire");
+    const now = new Date("2026-10-13T12:00:00.000Z");
+    const recent = "2026-10-13T11:00:00.000Z";
+    const old = "2026-10-11T11:00:00.000Z";
+    const caseInsert = env.DB.prepare(`INSERT INTO cases
+      (id,source_id,source_key,accepted_at,case_class,normalized_status,first_seen_at,last_seen_at,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`);
+    const eventInsert = env.DB.prepare(`INSERT INTO case_events
+      (case_id,event_type,observed_at,created_at) VALUES (?,?,?,?)`);
+    await env.DB.batch([
+      caseInsert.bind("health-index-tainan", tainan.id, "health-index-tainan", recent, "FIRE", "UNKNOWN", recent, recent, recent, recent),
+      caseInsert.bind("health-index-taichung", taichung.id, "health-index-taichung", recent, "FIRE", "UNKNOWN", recent, recent, recent, recent),
+      eventInsert.bind("health-index-tainan", "STATUS_CHANGED", recent, recent),
+      eventInsert.bind("health-index-tainan", "UNITS_CHANGED", recent, recent),
+      eventInsert.bind("health-index-tainan", "CASE_CREATED", old, old),
+      eventInsert.bind("health-index-taichung", "STATUS_CHANGED", recent, recent),
+    ]);
+
+    const config = {
+      ...getConfig(env),
+      sources: [tainan, taichung],
+      ingestSources: [tainan, taichung],
+      ingestSourceIds: [tainan.id, taichung.id],
+      publicSources: [],
+      publicSourceIds: [],
+    };
+    const body = await (await health(env.DB, config, now)).json() as Record<string, any>;
+    expect(body.ingestion_sources[tainan.id].quality.events).toMatchObject({ STATUS_CHANGED: 1, UNITS_CHANGED: 1 });
+    expect(body.ingestion_sources[tainan.id].quality.events.CASE_CREATED ?? 0).toBe(0);
+    expect(body.ingestion_sources[taichung.id].quality.events).toMatchObject({ STATUS_CHANGED: 1 });
+    expect(body.ingestion_sources[taichung.id].quality.events.UNITS_CHANGED ?? 0).toBe(0);
+  });
 });
