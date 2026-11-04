@@ -34,9 +34,15 @@ async function temporaryDirectory(name) {
   return directory;
 }
 
+// Keep fixture retention independent of the machine's current date.
+const TEST_NOW = Date.parse("2026-10-12T01:03:00.000Z");
+function captureEvidence(directory, item, options = {}) {
+  return captureIdentityEvidence(directory, item, { now: TEST_NOW, ...options });
+}
+
 test("captures bounded evidence with private permissions", async () => {
   const directory = await temporaryDirectory("capture");
-  const result = await captureIdentityEvidence(directory, record());
+  const result = await captureEvidence(directory, record());
   assert.equal(result.status, "CAPTURED");
   assert.equal((await stat(directory)).mode & 0o777, 0o700);
   assert.equal((await stat(join(directory, result.file))).mode & 0o777, 0o600);
@@ -49,7 +55,7 @@ test("captures bounded evidence with private permissions", async () => {
 
 test("deduplicates identical evidence and serializes concurrent captures", async () => {
   const directory = await temporaryDirectory("duplicate");
-  const results = await Promise.all(Array.from({ length: 8 }, () => captureIdentityEvidence(directory, record())));
+  const results = await Promise.all(Array.from({ length: 8 }, () => captureEvidence(directory, record())));
   assert.equal(results.filter((item) => item.status === "CAPTURED").length, 1);
   assert.equal(results.filter((item) => item.status === "DUPLICATE").length, 7);
   assert.equal((await summarizeIdentityEvidence(directory)).files, 1);
@@ -57,7 +63,7 @@ test("deduplicates identical evidence and serializes concurrent captures", async
 
 test("rejects secrets and raw response bodies without leaving a partial file", async () => {
   const directory = await temporaryDirectory("unsafe");
-  const result = await captureIdentityEvidence(directory, record({ evidence: { authorization: "secret" } }));
+  const result = await captureEvidence(directory, record({ evidence: { authorization: "secret" } }));
   assert.equal(result.status, "FAILED");
   assert.match(result.error, /unsafe diagnostic field/);
   assert.deepEqual(await readdir(directory).catch(() => []), []);
@@ -67,13 +73,13 @@ test("rejects missing or unknown provenance", async () => {
   const directory = await temporaryDirectory("provenance");
   const missing = { ...record() };
   delete missing.provenance;
-  assert.equal((await captureIdentityEvidence(directory, missing)).status, "FAILED");
-  assert.equal((await captureIdentityEvidence(directory, record({ provenance: "ASSUMED" }))).status, "FAILED");
+  assert.equal((await captureEvidence(directory, missing)).status, "FAILED");
+  assert.equal((await captureEvidence(directory, record({ provenance: "ASSUMED" }))).status, "FAILED");
 });
 
 test("removes expired, corrupt and partial evidence", async () => {
   const directory = await temporaryDirectory("cleanup");
-  const old = await captureIdentityEvidence(directory, record({ captured_at: "2026-09-01T00:00:00.000Z" }), {
+  const old = await captureEvidence(directory, record({ captured_at: "2026-09-01T00:00:00.000Z" }), {
     now: Date.parse("2026-09-01T00:00:00.000Z"),
   });
   assert.equal(old.status, "CAPTURED");
@@ -88,7 +94,7 @@ test("removes expired, corrupt and partial evidence", async () => {
 test("enforces file count and byte limits oldest-first", async () => {
   const directory = await temporaryDirectory("limits");
   for (let index = 0; index < 4; index += 1) {
-    const result = await captureIdentityEvidence(directory, record({
+    const result = await captureEvidence(directory, record({
       captured_at: `2026-10-12T01:02:0${index}.000Z`,
       snapshot_after_id: `after-${index}`,
     }), { maxFiles: 2, maxBytes: 1_000_000 });
@@ -100,7 +106,7 @@ test("enforces file count and byte limits oldest-first", async () => {
 
 test("restart-safe summaries do not rely on process memory", async () => {
   const directory = await temporaryDirectory("restart");
-  await captureIdentityEvidence(directory, record());
+  await captureEvidence(directory, record());
   const first = await summarizeIdentityEvidence(directory);
   const second = await summarizeIdentityEvidence(directory);
   assert.deepEqual(second, first);
@@ -109,10 +115,10 @@ test("restart-safe summaries do not rely on process memory", async () => {
 
 test("capture failures are isolated and do not overwrite prior evidence", async () => {
   const directory = await temporaryDirectory("failure");
-  const first = await captureIdentityEvidence(directory, record());
+  const first = await captureEvidence(directory, record());
   assert.equal(first.status, "CAPTURED");
   await chmod(directory, 0o500);
-  const invalid = await captureIdentityEvidence(directory, record({ trigger_type: "NOT_ALLOWED" }));
+  const invalid = await captureEvidence(directory, record({ trigger_type: "NOT_ALLOWED" }));
   assert.equal(invalid.status, "FAILED");
   await chmod(directory, 0o700);
   assert.equal((await summarizeIdentityEvidence(directory)).files, 1);
@@ -120,7 +126,7 @@ test("capture failures are isolated and do not overwrite prior evidence", async 
 
 test("an interrupted atomic write removes its partial file", async () => {
   const directory = await temporaryDirectory("partial-write");
-  const result = await captureIdentityEvidence(directory, record(), {
+  const result = await captureEvidence(directory, record(), {
     beforeRename: async () => { throw new Error("simulated interruption"); },
   });
   assert.equal(result.status, "FAILED");
@@ -130,7 +136,7 @@ test("an interrupted atomic write removes its partial file", async () => {
 
 test("cleanup failures are reported and retained rather than hidden", async () => {
   const directory = await temporaryDirectory("cleanup-failure");
-  const captured = await captureIdentityEvidence(directory, record(), {
+  const captured = await captureEvidence(directory, record(), {
     now: Date.parse("2026-10-12T01:02:03.000Z"),
   });
   assert.equal(captured.status, "CAPTURED");

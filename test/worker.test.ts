@@ -9,6 +9,18 @@ afterEach(() => {
 });
 
 describe("Worker scheduled integration", () => {
+  it("keeps ingestion running when monitoring evaluation is disabled", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(normalHtml, {
+      status: 200, headers: { "Content-Type": "text/html; charset=utf-8" },
+    })));
+    const disabled = { ...env, MONITORING_EVALUATION_ENABLED: "false" } as Env;
+    await worker.scheduled({} as ScheduledController, disabled);
+    expect(await env.DB.prepare("SELECT outcome FROM crawler_runs ORDER BY id DESC LIMIT 1").first())
+      .toEqual({ outcome: "COMPLETED" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM monitoring_runs").first())
+      .toEqual({ count: 0 });
+  });
+
   it("runs the scheduled ingestion against local D1 and emits bounded structured logs", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
       const url = String(input);

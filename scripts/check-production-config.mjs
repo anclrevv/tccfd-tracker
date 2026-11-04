@@ -80,6 +80,9 @@ if (!Number.isInteger(config.limits?.cpu_ms) || config.limits.cpu_ms < 100 || co
   fail("limits.cpu_ms must be an explicit 100-1000ms production safety ceiling");
 }
 if (vars.TELEGRAM_ENABLED !== "false") fail("TELEGRAM_ENABLED must remain false for this deployment phase");
+if (vars.MONITORING_EVALUATION_ENABLED !== undefined && !["true", "false"].includes(vars.MONITORING_EVALUATION_ENABLED)) {
+  fail("MONITORING_EVALUATION_ENABLED must be true or false when configured");
+}
 if (!['ROAD', 'DISTRICT'].includes(vars.PUBLIC_LOCATION_PRECISION)) {
   fail("PUBLIC_LOCATION_PRECISION must be ROAD or DISTRICT for the public deployment baseline");
 }

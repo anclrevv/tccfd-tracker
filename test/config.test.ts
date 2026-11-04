@@ -18,6 +18,7 @@ describe("configuration", () => {
       telegramMaxAttempts: 5,
       publicLocationPrecision: "FULL",
       crawlerLeaseSeconds: 120,
+      monitoringEvaluationEnabled: true,
       nwtResourceMapEnabled: false,
     });
   });
@@ -35,6 +36,14 @@ describe("configuration", () => {
   it("keeps the New Taipei resource map independently feature-flagged", () => {
     expect(getConfig({ ...env, NWT_RESOURCE_MAP_ENABLED: "true" } as unknown as Env).nwtResourceMapEnabled).toBe(true);
     expect(() => getConfig({ ...env, NWT_RESOURCE_MAP_ENABLED: "yes" } as unknown as Env)).toThrow(/NWT_RESOURCE_MAP_ENABLED must be true or false/u);
+  });
+
+  it("can disable monitoring without changing source configuration", () => {
+    const config = getConfig({ ...env, MONITORING_EVALUATION_ENABLED: "false" } as unknown as Env);
+    expect(config.monitoringEvaluationEnabled).toBe(false);
+    expect(config.ingestSourceIds).toEqual(getConfig(env).ingestSourceIds);
+    expect(() => getConfig({ ...env, MONITORING_EVALUATION_ENABLED: "off" } as unknown as Env))
+      .toThrow(/MONITORING_EVALUATION_ENABLED must be true or false/u);
   });
 
   it("fails closed for an unreviewed source adapter", () => {

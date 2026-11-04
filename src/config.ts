@@ -49,6 +49,8 @@ export interface AppConfig {
   crawlerLeaseSeconds: number;
   /** Aggregate-only diagnostics; never changes reconciliation. */
   identityTelemetryEnabled: boolean;
+  /** Allows monitoring to be isolated without disabling source ingestion. */
+  monitoringEvaluationEnabled: boolean;
   /** Separate from incident Telegram delivery and off by default. */
   opsTelegramEnabled: boolean;
   opsTelegramChannelId: string | null;
@@ -65,6 +67,7 @@ type RuntimeConfigEnv = Omit<Env, "ENVIRONMENT" | "INGEST_SOURCE_IDS" | "PUBLIC_
   COLLECTOR_ENABLED?: string;
   COLLECTOR_SOURCE_IDS?: string;
   IDENTITY_TELEMETRY_ENABLED?: string;
+  MONITORING_EVALUATION_ENABLED?: string;
   OPS_TELEGRAM_ENABLED?: string;
   OPS_TELEGRAM_CHANNEL_ID?: string;
   NWT_RESOURCE_MAP_ENABLED?: string;
@@ -184,6 +187,7 @@ export function getConfig(env: RuntimeConfigEnv): AppConfig {
     ),
     crawlerLeaseSeconds: integerSetting("CRAWLER_LEASE_SECONDS", env.CRAWLER_LEASE_SECONDS, 30, 600),
     identityTelemetryEnabled: booleanSetting("IDENTITY_TELEMETRY_ENABLED", env.IDENTITY_TELEMETRY_ENABLED ?? "false"),
+    monitoringEvaluationEnabled: booleanSetting("MONITORING_EVALUATION_ENABLED", env.MONITORING_EVALUATION_ENABLED ?? "true"),
     opsTelegramEnabled: booleanSetting("OPS_TELEGRAM_ENABLED", env.OPS_TELEGRAM_ENABLED ?? "false"),
     opsTelegramChannelId: optionalChannelSetting(env.OPS_TELEGRAM_CHANNEL_ID),
     nwtResourceMapEnabled: booleanSetting("NWT_RESOURCE_MAP_ENABLED", env.NWT_RESOURCE_MAP_ENABLED ?? "false"),

@@ -51,10 +51,13 @@ describe("D1 migrations", () => {
       "idx_case_events_observed_at_event_type",
       "idx_cases_source_listing_accepted_at", "idx_cases_source_identity_candidate",
       "idx_crawler_runs_source_success_id",
+      "idx_crawler_runs_source_id_desc",
+      "idx_crawler_runs_source_started_desc",
       "idx_cases_source_accepted_at", "idx_cases_jurisdiction_accepted_at",
       "idx_crawler_runs_source_outcome_started", "idx_geocode_cache_source_status",
       "idx_collector_nonces_expires", "idx_collector_observations_source_received",
       "idx_collector_observations_source_order",
+      "idx_collector_observations_source_fetched_desc",
       "idx_monitoring_alert_state_status", "idx_monitoring_alert_state_source",
       "idx_monitoring_alert_events_key_time", "idx_monitoring_alert_events_recorded",
       "idx_monitoring_tao_canary_evidence_observed", "idx_monitoring_runs_finished",
@@ -303,5 +306,36 @@ describe("D1 migrations", () => {
     expect(await env.DB.prepare("SELECT id,source_key FROM cases WHERE id='tracked'").first())
       .toEqual({ id: "tracked", source_key: "synthetic:stable" });
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM live_case_snapshot_history").first()).toEqual({ n: 0 });
+  });
+
+  it("adds monitoring read indexes to a populated 0015 database without changing records", async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, 15));
+    const at = "2026-10-20T00:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO crawler_runs
+        (source_id,started_at,finished_at,success,parser_version,created_at,outcome)
+        VALUES ('taichung-fire',?,?,1,'test@1',?,'COMPLETED')`).bind(at, at, at),
+      env.DB.prepare(`INSERT INTO collector_observations
+        (observation_key,collector_id,source_id,fetched_at,received_at,body_sha256,body_bytes,status,owner_token)
+        VALUES ('existing-observation','pi5','taichung-fire',?,?,'hash',10,'COMPLETED','owner')`).bind(at, at),
+    ]);
+    await applyD1Migrations(env.DB, [env.TEST_MIGRATIONS[15]!]);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM crawler_runs").first()).toEqual({ n: 1 });
+    expect(await env.DB.prepare("SELECT observation_key FROM collector_observations").first())
+      .toEqual({ observation_key: "existing-observation" });
+    const crawlerPlan = await env.DB.prepare(`EXPLAIN QUERY PLAN SELECT id FROM crawler_runs
+      WHERE source_id='taichung-fire' ORDER BY id DESC LIMIT 1`).all<{ detail: string }>();
+    const collectorPlan = await env.DB.prepare(`EXPLAIN QUERY PLAN SELECT fetched_at FROM collector_observations
+      WHERE source_id='taichung-fire' AND fetched_at>=? ORDER BY fetched_at DESC,observation_key DESC LIMIT 1`)
+      .bind(at).all<{ detail: string }>();
+    expect(crawlerPlan.results.some((row) => row.detail.includes("idx_crawler_runs_source_id_desc"))).toBe(true);
+    const rangePlan = await env.DB.prepare(`EXPLAIN QUERY PLAN SELECT id FROM crawler_runs
+      INDEXED BY idx_crawler_runs_source_started_desc
+      WHERE source_id='taichung-fire' AND started_at>=? ORDER BY id DESC LIMIT 1`)
+      .bind(at).all<{ detail: string }>();
+    expect(rangePlan.results.some((row) => row.detail.includes("idx_crawler_runs_source_started_desc")
+      && row.detail.includes("started_at>"))).toBe(true);
+    expect(collectorPlan.results.some((row) => row.detail.includes("idx_collector_observations_source_fetched_desc"))).toBe(true);
   });
 });
