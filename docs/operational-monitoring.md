@@ -9,11 +9,23 @@ or public visibility.
 
 `src/monitoring/runtime.ts` runs after the existing scheduled source work. It
 does not create a second cron or an authoritative ingestion path. The runtime
-uses bounded metadata queries, persists an execution heartbeat, internal
+uses source-limited metadata queries, persists an execution heartbeat, internal
 ACTIVE/RECOVERED alert state, and sanitized Taoyuan canary evidence. Its safe
-wrapper catches every monitoring failure, so a monitoring-table or query
-failure cannot interrupt source polling, collector HMAC submission, D1 case
-writes, reconciliation, or Telegram handling.
+wrapper catches monitoring exceptions after source polling. Monitoring and
+collector ingestion still share the same D1 database: an expensive monitoring
+query can exhaust shared D1 capacity and cause unrelated requests to fail.
+`MONITORING_EVALUATION_ENABLED=false` skips only the scheduled monitoring
+evaluation; source polling and collector ingestion continue. The flag defaults
+to `true` to preserve existing deployments.
+
+`migrations/0016_monitoring_query_indexes.sql` adds only indexes for recent
+per-source crawler and collector reads. The monitoring adapter applies the
+per-source row limit inside indexed subqueries before combining sources. A
+fresh verified production backup is required before applying the migration.
+Reverting the Worker does not remove these additive indexes; do not drop them
+during an incident. Verify query plans and D1 rows-read in an isolated database
+before rollout, then compare D1 Insights and collector errors during natural
+Cron operation.
 
 `migrations/0011_monitoring_alert_state.sql` is additive: it creates only
 `monitoring_alert_*`, `monitoring_taoyuan_canary_*`, and `monitoring_runs`.
@@ -86,10 +98,15 @@ claim that the collector is unhealthy. `COLLECTOR_UNHEALTHY` is reserved for a
 reachable Pi whose timer, service, resource, clock, or retention evidence
 fails validation.
 
-## Rollout recommendation
+## Query-load rollout gate
 
-Keep these modules disconnected from production ingestion until a separate
-integration change defines a read-only scheduler or protected health surface.
-That change should persist only alert state and sanitized canary metadata,
-keep notification delivery off by default, and add rollback coverage before a
-Worker deployment.
+When D1 is already overloaded, first deploy this Worker with
+`MONITORING_EVALUATION_ENABLED=false` and confirm case ingestion recovers. That
+path skips the new indexed query entirely. After a fresh verified backup, apply
+the additive index migration while monitoring remains disabled. Then deploy
+with the flag set to `true`, keeping the existing source and Telegram settings.
+Observe natural Cron and collector uploads for at least 30 minutes. Compare the
+two monitoring queries' average rows read with the pre-change D1 Insights
+baseline and require no new D1 overload errors for case, health, or collector
+requests. If contention returns, switch only monitoring back off through a
+reviewed Worker configuration. Preserve the indexes and monitoring evidence.

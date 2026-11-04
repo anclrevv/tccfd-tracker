@@ -8,13 +8,14 @@ import { captureReport, runCapture } from "./pi-capture.bundle.mjs";
 const fixture = (path) => readFile(new URL(`../test/fixtures/sources/${path}`, import.meta.url), "utf8");
 const answer = (body, contentType = "text/html; charset=utf-8") =>
   new Response(body, { status: 200, headers: { "content-type": contentType } });
+const TEST_NOW = Date.now();
 
 test("official-shaped snapshots traverse analyzer, replay and bounded capture", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "identity-capture-runner-"));
   const tao = await fixture("taoyuan/normal.html");
   const cyi = await fixture("chiayi-city/normal.html");
   let round = 0;
-  const now = () => new Date(round++ < 1 ? "2026-10-12T01:00:00Z" : "2026-10-12T01:05:00Z");
+  const now = () => new Date(TEST_NOW + (round++ < 1 ? 0 : 5 * 60_000));
   const fetchImpl = async (input) => String(input).includes("Getfdcaselist")
     ? answer(cyi, "text/plain; charset=utf-8")
     : answer(round > 1 ? tao.replaceAll("車禍", "急病") : tao);
@@ -33,7 +34,7 @@ test("TAO unverified empty never advances state or becomes valid empty", async (
   const dataDir = await mkdtemp(join(tmpdir(), "identity-capture-empty-"));
   const empty = await fixture("taoyuan/valid-empty.html");
   const result = await runCapture({ dataDir, targets: ["taoyuan-fire"],
-    fetchImpl: async () => answer(empty), now: () => new Date("2026-10-12T01:00:00Z") });
+    fetchImpl: async () => answer(empty), now: () => new Date(TEST_NOW) });
   assert.deepEqual({ outcome: result.results["taoyuan-fire"].outcome,
     errorCode: result.results["taoyuan-fire"].errorCode,
     failureIsEmpty: result.results["taoyuan-fire"].failureIsEmpty },
@@ -47,7 +48,7 @@ test("transport failure is counted but never mislabeled as schema drift or empty
   const dataDir = await mkdtemp(join(tmpdir(), "identity-capture-failure-"));
   const result = await runCapture({ dataDir, targets: ["taoyuan-fire"],
     fetchImpl: async () => new Response("down", { status: 503 }),
-    now: () => new Date("2026-10-12T01:00:00Z") });
+    now: () => new Date(TEST_NOW) });
   assert.equal(result.results["taoyuan-fire"].errorCode, "HTTP_FAILURE_503");
   assert.equal(result.results["taoyuan-fire"].failureIsEmpty, false);
   assert.equal(result.results["taoyuan-fire"].capture, null);
@@ -59,7 +60,7 @@ test("a continuous identical drift captures once and is suppressed until recover
   let minute = 0;
   const options = { dataDir, targets: ["taoyuan-fire"],
     fetchImpl: async () => answer("<html>contract changed</html>"),
-    now: () => new Date(`2026-10-12T01:0${minute++}:00Z`) };
+    now: () => new Date(TEST_NOW + minute++ * 60_000) };
   const first = await runCapture(options);
   const second = await runCapture(options);
   assert.equal(first.results["taoyuan-fire"].capture.status, "CAPTURED");

@@ -292,10 +292,10 @@ function collectorProjection(sourceId: string, observationRows: readonly DbRow[]
 }
 
 /**
- * Read the bounded source health projection in three set-based queries. This
- * function never writes D1, never scans unbounded history, and never reads
- * case/event tables. It is safe to run from a scheduled monitor or an
- * authenticated operations view.
+ * Read the bounded source health projection in three set-based queries. Each
+ * source's recent rows are limited before UNION ALL. The crawler date-range
+ * index also prevents a stopped source from scanning its entire old history.
+ * This never writes D1 or reads case/event tables.
  */
 export async function readMonitoringData(
   db: D1Database,
@@ -317,23 +317,21 @@ export async function readMonitoringData(
     DEFAULT_MAX_COLLECTOR_OBSERVATIONS_PER_SOURCE,
     "maxCollectorObservationsPerSource",
   );
+  const runColumns = `id,source_id,started_at,finished_at,success,outcome,error_type,error_message,
+    row_count,page_count,source_page_count,listing_complete,source_last_modified_at,parser_version`;
+  const observationColumns = "source_id,status,fetched_at,received_at,completed_at,error_type";
+  const runBranch = `SELECT ${runColumns} FROM (
+    SELECT ${runColumns} FROM crawler_runs INDEXED BY idx_crawler_runs_source_started_desc
+    WHERE source_id = ? AND started_at >= ? ORDER BY id DESC LIMIT ?)`;
+  const observationBranch = `SELECT ${observationColumns} FROM (
+    SELECT ${observationColumns} FROM collector_observations
+    WHERE source_id = ? AND fetched_at >= ?
+    ORDER BY fetched_at DESC, observation_key DESC LIMIT ?)`;
   const [runResult, observationResult, statusResult] = await Promise.all([
-    db.prepare(`SELECT id,source_id,started_at,finished_at,success,outcome,error_type,error_message,
-      row_count,page_count,source_page_count,listing_complete,source_last_modified_at,parser_version
-      FROM (
-        SELECT id,source_id,started_at,finished_at,success,outcome,error_type,error_message,
-          row_count,page_count,source_page_count,listing_complete,source_last_modified_at,parser_version,
-          ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY id DESC) AS source_row_number
-        FROM crawler_runs WHERE source_id IN (${list}) AND started_at >= ?
-      ) WHERE source_row_number <= ? ORDER BY source_id,id DESC`)
-      .bind(...ids.map((source) => source.id), since, maxRunsPerSource).all<DbRow>(),
-    db.prepare(`SELECT source_id,status,fetched_at,received_at,completed_at,error_type
-      FROM (
-        SELECT source_id,status,fetched_at,received_at,completed_at,error_type,
-          ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY fetched_at DESC) AS source_row_number
-        FROM collector_observations WHERE source_id IN (${list}) AND fetched_at >= ?
-      ) WHERE source_row_number <= ? ORDER BY source_id,fetched_at DESC`)
-      .bind(...ids.map((source) => source.id), since, maxCollectorObservationsPerSource).all<DbRow>(),
+    db.prepare(ids.map(() => runBranch).join(" UNION ALL "))
+      .bind(...ids.flatMap((source) => [source.id, since, maxRunsPerSource])).all<DbRow>(),
+    db.prepare(ids.map(() => observationBranch).join(" UNION ALL "))
+      .bind(...ids.flatMap((source) => [source.id, since, maxCollectorObservationsPerSource])).all<DbRow>(),
     db.prepare(`SELECT collector_id,source_id,last_seen_at,last_kind,last_fetch_error
       FROM collector_status WHERE source_id IN (${list}) ORDER BY source_id,last_seen_at DESC`).bind(...ids.map((source) => source.id)).all<DbRow>(),
   ]);
