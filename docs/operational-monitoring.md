@@ -100,11 +100,13 @@ fails validation.
 
 ## Query-load rollout gate
 
-Deploy the index migration before the Worker query change. Keep the existing
-source and Telegram settings, then observe natural Cron and collector uploads
-for at least 30 minutes. Compare the two monitoring queries' average rows read
-with the pre-change D1 Insights baseline and require no new D1 overload errors
-for case, health, or collector requests. If monitoring is the source of renewed
-contention, set `MONITORING_EVALUATION_ENABLED=false` through a reviewed Worker
-configuration and confirm ingestion remains healthy. Preserve the additive
-indexes and monitoring evidence while investigating.
+When D1 is already overloaded, first deploy this Worker with
+`MONITORING_EVALUATION_ENABLED=false` and confirm case ingestion recovers. That
+path skips the new indexed query entirely. After a fresh verified backup, apply
+the additive index migration while monitoring remains disabled. Then deploy
+with the flag set to `true`, keeping the existing source and Telegram settings.
+Observe natural Cron and collector uploads for at least 30 minutes. Compare the
+two monitoring queries' average rows read with the pre-change D1 Insights
+baseline and require no new D1 overload errors for case, health, or collector
+requests. If contention returns, switch only monitoring back off through a
+reviewed Worker configuration. Preserve the indexes and monitoring evidence.
