@@ -1,0 +1,124 @@
+/** Small, single-account login for the database-heavy public archive. */
+export interface ArchiveLoginEnv {
+  ARCHIVE_LOGIN_ENABLED?: string;
+  ARCHIVE_LOGIN_USERNAME?: string;
+  ARCHIVE_LOGIN_PASSWORD_HASH?: string;
+  ARCHIVE_LOGIN_RATE_KEY?: string;
+}
+
+const COOKIE = "__Host-twfet_archive";
+const SESSION_MS = 2 * 60 * 60_000;
+const WINDOW_MS = 15 * 60_000;
+const MAX_ATTEMPTS = 6;
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function fromHex(value: string): Uint8Array | null {
+  if (!/^(?:[0-9a-f]{2})+$/iu.test(value)) return null;
+  return Uint8Array.from(value.match(/.{2}/gu)!, (part) => Number.parseInt(part, 16));
+}
+
+async function digest(value: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))));
+}
+
+export function archiveLoginConfigured(env: ArchiveLoginEnv): boolean {
+  const hash = env.ARCHIVE_LOGIN_PASSWORD_HASH ?? "";
+  const parts = hash.split("$");
+  return env.ARCHIVE_LOGIN_ENABLED === "true"
+    && typeof env.ARCHIVE_LOGIN_USERNAME === "string" && /^[a-zA-Z0-9_.-]{3,64}$/u.test(env.ARCHIVE_LOGIN_USERNAME)
+    && parts.length === 4 && parts[0] === "pbkdf2-sha256"
+    && /^[0-9]{6,7}$/u.test(parts[1] ?? "")
+    && Number(parts[1]) >= 210_000 && Number(parts[1]) <= 1_000_000
+    && !!parts[2] && /^[0-9a-f]{32,128}$/iu.test(parts[2])
+    && !!parts[3] && /^[0-9a-f]{64}$/iu.test(parts[3])
+    && /^[0-9a-f]{64}$/iu.test(env.ARCHIVE_LOGIN_RATE_KEY ?? "");
+}
+
+export async function checkArchivePassword(password: string, encoded: string): Promise<boolean> {
+  const [, iterationText, saltHex, expectedHex] = encoded.split("$");
+  const salt = fromHex(saltHex ?? "");
+  const expected = fromHex(expectedHex ?? "");
+  const iterations = Number(iterationText);
+  if (!salt || !expected || expected.length !== 32 || !Number.isInteger(iterations) || iterations < 210_000 || iterations > 1_000_000) return false;
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const actual = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256));
+  let difference = 0;
+  for (let index = 0; index < expected.length; index += 1) difference |= actual[index]! ^ expected[index]!;
+  return difference === 0;
+}
+
+function sessionToken(request: Request): string | null {
+  const cookie = request.headers.get("cookie") ?? "";
+  const match = new RegExp(`(?:^|;\\s*)${COOKIE}=([a-f0-9]{64})(?:;|$)`, "iu").exec(cookie);
+  return match?.[1] ?? null;
+}
+
+export async function archiveSessionValid(request: Request, db: D1Database, now = Date.now()): Promise<boolean> {
+  const token = sessionToken(request);
+  if (!token) return false;
+  const row = await db.prepare("SELECT 1 AS valid FROM archive_login_sessions WHERE token_hash = ? AND expires_at > ? LIMIT 1")
+    .bind(await digest(token), now).first<{ valid: number }>();
+  return row?.valid === 1;
+}
+
+export async function createArchiveSession(db: D1Database, now = Date.now()): Promise<string> {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  await db.prepare("INSERT INTO archive_login_sessions(token_hash, created_at, expires_at) VALUES (?, ?, ?)")
+    .bind(await digest(token), now, now + SESSION_MS).run();
+  // Cleanup is bounded by expiry indexes and occurs only at login.
+  await db.prepare("DELETE FROM archive_login_sessions WHERE token_hash IN (SELECT token_hash FROM archive_login_sessions WHERE expires_at <= ? LIMIT 100)").bind(now).run();
+  return `${COOKIE}=${token}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly; Secure; SameSite=Strict`;
+}
+
+export async function revokeArchiveSession(request: Request, db: D1Database): Promise<void> {
+  const token = sessionToken(request);
+  if (token) await db.prepare("DELETE FROM archive_login_sessions WHERE token_hash = ?").bind(await digest(token)).run();
+}
+
+export function clearArchiveCookie(): string {
+  return `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`;
+}
+
+export async function countLoginAttempt(request: Request, db: D1Database, rateKey: string, username: string, now = Date.now()): Promise<number> {
+  const ip = (request.headers.get("cf-connecting-ip") ?? "unknown").slice(0, 64);
+  const keyBytes = fromHex(rateKey);
+  if (!keyBytes || keyBytes.length !== 32) throw new Error("Archive login rate key is invalid");
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const attemptKey = hex(new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`${ip}\0${username}`))));
+  const windowId = Math.floor(now / WINDOW_MS);
+  const result = await db.prepare(`INSERT INTO archive_login_attempts(attempt_key, window_id, attempt_count)
+    VALUES (?, ?, 1) ON CONFLICT(attempt_key, window_id)
+    DO UPDATE SET attempt_count = attempt_count + 1 RETURNING attempt_count`)
+    .bind(attemptKey, windowId).first<{ attempt_count: number }>();
+  // A single indexed cleanup keeps the table bounded even across long uptimes.
+  await db.prepare("DELETE FROM archive_login_attempts WHERE rowid IN (SELECT rowid FROM archive_login_attempts WHERE window_id < ? LIMIT 100)").bind(windowId - 96).run();
+  return result?.attempt_count ?? MAX_ATTEMPTS + 1;
+}
+
+export function loginAttemptAllowed(count: number): boolean { return count <= MAX_ATTEMPTS; }
+
+export async function boundedForm(request: Request): Promise<URLSearchParams | null> {
+  if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/x-www-form-urlencoded")) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 4096) return null;
+      chunks.push(value);
+    }
+  } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  return new URLSearchParams(decoder.decode(bytes));
+}

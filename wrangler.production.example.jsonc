@@ -27,7 +27,7 @@
     "IDENTITY_TELEMETRY_ENABLED": "false",
     "OPS_TELEGRAM_ENABLED": "false",
     "OPS_TELEGRAM_CHANNEL_ID": "-1004344476841",
-    "ARCHIVE_ACCESS_ENABLED": "false"
+    "ARCHIVE_LOGIN_ENABLED": "false"
   },
   "d1_databases": [
     {

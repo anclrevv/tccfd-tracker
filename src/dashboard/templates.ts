@@ -1,4 +1,4 @@
-const DASHBOARD_ASSET_VERSION = "44";
+const DASHBOARD_ASSET_VERSION = "45";
 const HISTORY_ASSET_VERSION = "9";
 const ANALYTICS_ASSET_VERSION = "4";
 const SYSTEM_HEALTH_ASSET_VERSION = "2";
@@ -221,3 +221,7 @@ export const ANALYTICS_HTML = `<!doctype html>
   </main>
   ${FOOTER}
 </body></html>`;
+
+const ARCHIVE_LOGOUT = `<div class="archive-session"><span>已登入歷史資料</span><form method="post" action="/archive/logout"><button class="button button-quiet" type="submit">登出</button></form></div>`;
+export const HISTORY_AUTH_HTML = HISTORY_HTML.replace("</header>", `</header>${ARCHIVE_LOGOUT}`);
+export const ANALYTICS_AUTH_HTML = ANALYTICS_HTML.replace("</header>", `</header>${ARCHIVE_LOGOUT}`);

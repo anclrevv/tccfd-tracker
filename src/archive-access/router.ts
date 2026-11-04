@@ -1,31 +1,14 @@
-/** Cloudflare Access boundary for database-heavy archive and analytics reads.
- * The live case feed stays public. A missing Access application/configuration
- * fails closed once ARCHIVE_ACCESS_ENABLED is set to true.
- */
+/** Server-side login boundary for database-heavy history and analytics reads. */
 import { getConfig } from "../config";
 import { routeApi } from "../api/router";
 import { routeDashboard } from "../dashboard/page";
-import { createCloudflareAccessJwtVerifierFromIssuer } from "../ops-access/jwt";
-import { createProtectedOperationsApi, type OperationsAccessVerifier } from "../ops-access/runtime";
-
-export interface ArchiveAccessEnv {
-  ARCHIVE_ACCESS_ENABLED?: string;
-  ARCHIVE_ACCESS_ISSUER?: string;
-  ARCHIVE_ACCESS_AUDIENCE?: string;
-}
+import { archiveLoginPage, safeArchiveNext } from "./page";
+import { archiveLoginConfigured, archiveSessionValid, boundedForm, checkArchivePassword,
+  clearArchiveCookie, countLoginAttempt, createArchiveSession, loginAttemptAllowed,
+  revokeArchiveSession, type ArchiveLoginEnv } from "./auth";
 
 const ARCHIVE_PREFIX = "/api/v1/archive";
 const LIVE_HISTORY_PREFIX = "/api/v1/cases/live-history";
-const ACCESS_ISSUER = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com\/?$/iu;
-
-let cachedVerifier: { issuer: string; audience: string; verify: OperationsAccessVerifier } | null = null;
-
-function verifierFor(issuer: string, audience: string): OperationsAccessVerifier {
-  if (cachedVerifier?.issuer === issuer && cachedVerifier.audience === audience) return cachedVerifier.verify;
-  const verify = createCloudflareAccessJwtVerifierFromIssuer({ issuer, audience });
-  cachedVerifier = { issuer, audience, verify };
-  return verify;
-}
 
 function archivedPath(path: string): string | null {
   if (path === `${ARCHIVE_PREFIX}/cases`) return "/api/v1/cases";
@@ -41,8 +24,6 @@ function archivedPath(path: string): string | null {
 function legacyArchivePath(url: URL): string | null {
   const path = url.pathname;
   if (path === "/api/v1/cases") {
-    // The original unscoped listing includes archived cases. The live feed
-    // explicitly requests ACTIVE and no date, so it remains unaffected.
     if (url.searchParams.get("listing_state") === "ACTIVE" && !url.searchParams.has("date")) return null;
     return `${ARCHIVE_PREFIX}/cases`;
   }
@@ -54,56 +35,84 @@ function legacyArchivePath(url: URL): string | null {
   return null;
 }
 
-function closed(): Response {
-  return Response.json({ error: "not_found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+function noStore(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-store");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-function redirectToArchive(url: URL, pathname: string): Response {
-  const target = new URL(url);
-  target.pathname = pathname;
-  return new Response(null, { status: 307, headers: { Location: target.toString(), "Cache-Control": "no-store" } });
+function json(status: number, error: string): Response {
+  return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-/** Return null for unrelated routes. A test verifier is injectable solely for
- * isolated route tests; production always uses the configured Access JWKS.
- */
-export async function routeArchiveAccess(
-  request: Request,
-  db: D1Database,
-  env: Env & ArchiveAccessEnv,
-  testVerifier?: OperationsAccessVerifier,
-): Promise<Response | null> {
+function redirect(path: string, status = 303, cookie?: string): Response {
+  return new Response(null, { status, headers: { Location: path, "Cache-Control": "no-store", ...(cookie ? { "Set-Cookie": cookie } : {}) } });
+}
+
+function sameOriginPost(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return origin === new URL(request.url).origin && request.headers.get("sec-fetch-site") !== "cross-site";
+}
+
+/** A disabled flag preserves the previous public archive behavior. */
+export async function routeArchiveAccess(request: Request, db: D1Database, env: Env & ArchiveLoginEnv): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
   const page = path === "/history" || path === "/analytics";
   const alias = archivedPath(path);
   const legacy = legacyArchivePath(url);
-  if (!page && !alias && !legacy) return null;
+  const loginRoute = path === "/archive/login";
+  const logoutRoute = path === "/archive/logout";
+  if (!page && !alias && !legacy && !loginRoute && !logoutRoute) return null;
 
-  const enabled = env.ARCHIVE_ACCESS_ENABLED === "true";
-  if (!enabled) {
+  if (env.ARCHIVE_LOGIN_ENABLED !== "true") {
+    if (loginRoute || logoutRoute) return json(404, "not_found");
     if (!alias) return null;
     const original = new URL(url);
     original.pathname = alias;
     return routeApi(new Request(original.toString(), request), db, getConfig(env));
   }
-  const issuer = env.ARCHIVE_ACCESS_ISSUER?.replace(/\/$/u, "");
-  const audience = env.ARCHIVE_ACCESS_AUDIENCE;
-  if (!issuer || !ACCESS_ISSUER.test(issuer) || !audience || !/^[a-zA-Z0-9_-]+$/u.test(audience)) return closed();
-  if (legacy) return redirectToArchive(url, legacy);
+  if (!archiveLoginConfigured(env)) return json(503, "login_unavailable");
 
-  let verifier: OperationsAccessVerifier;
-  try { verifier = testVerifier ?? verifierFor(issuer, audience); }
-  catch { return closed(); }
-  return createProtectedOperationsApi({
-    enabled: true,
-    verifier,
-    methods: page ? ["GET", "HEAD"] : ["GET"],
-    handler: async () => {
-      if (page) return routeDashboard(request) ?? closed();
-      const original = new URL(url);
-      original.pathname = alias!;
-      return routeApi(new Request(original.toString(), request), db, getConfig(env));
-    },
-  })(request);
+  if (loginRoute) {
+    if (request.method === "GET") return archiveLoginPage(safeArchiveNext(url.searchParams.get("next")));
+    if (request.method !== "POST") return json(405, "method_not_allowed");
+    if (!sameOriginPost(request)) return json(403, "forbidden");
+    const form = await boundedForm(request);
+    if (!form) return json(413, "invalid_form");
+    const username = form.get("username") ?? "";
+    const password = form.get("password") ?? "";
+    const next = safeArchiveNext(form.get("next"));
+    if (username.length > 64 || password.length > 256) return json(413, "invalid_form");
+    try {
+      const attempts = await countLoginAttempt(request, db, env.ARCHIVE_LOGIN_RATE_KEY!, env.ARCHIVE_LOGIN_USERNAME!);
+      if (!loginAttemptAllowed(attempts)) return archiveLoginPage(next, false, true);
+      const valid = await checkArchivePassword(password, env.ARCHIVE_LOGIN_PASSWORD_HASH!);
+      if (username !== env.ARCHIVE_LOGIN_USERNAME || !valid) return archiveLoginPage(next, true);
+      return redirect(next, 303, await createArchiveSession(db));
+    } catch { return json(503, "login_unavailable"); }
+  }
+
+  if (logoutRoute) {
+    if (request.method !== "POST") return json(405, "method_not_allowed");
+    if (!sameOriginPost(request)) return json(403, "forbidden");
+    try { await revokeArchiveSession(request, db); }
+    catch { return json(503, "login_unavailable"); }
+    return redirect("/archive/login", 303, clearArchiveCookie());
+  }
+
+  if (legacy) {
+    const target = new URL(url);
+    target.pathname = legacy;
+    return redirect(target.toString(), 307);
+  }
+  if (request.method !== "GET" && !(page && request.method === "HEAD")) return json(405, "method_not_allowed");
+  let authenticated: boolean;
+  try { authenticated = await archiveSessionValid(request, db); }
+  catch { return json(503, "login_unavailable"); }
+  if (!authenticated) return page ? redirect(`/archive/login?next=${encodeURIComponent(path)}`) : json(401, "login_required");
+  if (page) return noStore(routeDashboard(request, true) ?? json(404, "not_found"));
+  const original = new URL(url);
+  original.pathname = alias!;
+  return noStore(await routeApi(new Request(original.toString(), request), db, getConfig(env)));
 }

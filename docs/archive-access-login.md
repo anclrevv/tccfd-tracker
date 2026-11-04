@@ -1,82 +1,88 @@
-# Historical data login via Cloudflare Access
+# Archive account login
 
-The live dashboard, active case list, current summary and New Taipei resource
-map remain public. Detailed historical lists, observed-list versions, daily
-history statistics and long-range analytics use one Cloudflare Access
-application. The Worker verifies the signed Access assertion independently.
+The live dashboard and explicit ACTIVE case feed remain public. `/history`,
+`/analytics`, their archive data aliases, and legacy heavy queries use one
+small, server-side account check when `ARCHIVE_LOGIN_ENABLED=true`.
 
-## Current safe default
+## Safe default
 
-`ARCHIVE_ACCESS_ENABLED=false` preserves the existing public behavior while
-this code is reviewed. No login is claimed until the Access application and
-the real issuer/audience are configured and tested. The production Wrangler
-file is intentionally ignored by Git; the tracked example has the new flag.
+The flag defaults to off. Existing public behavior stays unchanged until the
+additive `0016_archive_login.sql` migration is applied, the two secrets are
+installed, and the feature is explicitly enabled. The tracked production
+example keeps the flag false. This change does not use Cloudflare Access.
 
-## Access application
+## Credentials and session
 
-Create **one** self-hosted Access application with an administrator-approved
-Allow policy and these three paths on `fd.hacandrew.net`:
+- `ARCHIVE_LOGIN_USERNAME`: reviewed account name in the production Wrangler
+  configuration. Do not hardcode a password or prefill the username in HTML.
+- `ARCHIVE_LOGIN_PASSWORD_HASH`: Wrangler Secret containing
+  `pbkdf2-sha256$<iterations>$<random-salt-hex>$<derived-key-hex>`.
+  The salt must be at least 16 bytes, the key 32 bytes, and iterations at
+  least 210000. Generate the verifier from a strong, unique password in a
+  trusted local terminal; never paste the plaintext password into a chat,
+  source file, shell argument, environment variable, or log.
+- `ARCHIVE_LOGIN_RATE_KEY`: separate 32-byte random Wrangler Secret encoded
+  as 64 hex characters. It HMACs the IP and account name used for rate
+  limiting; the database does not store plaintext IP addresses.
 
-- `/history`
-- `/analytics`
-- `/api/v1/archive/*`
+`node scripts/provision-archive-login.mjs wrangler.production.jsonc` asks for
+the password twice in a local terminal without echoing it. It derives the
+verifier and rate key in memory, then sends both directly to Wrangler through
+stdin using `versions secret bulk`. It never prints either value. Run it only
+during the approved rollout. Inspect the destination Worker and staged version
+before deploying that version.
 
-Use one application so all paths share the same audience tag. The application
-must deny everyone outside the reviewed policy. Obtain the team issuer
-(`https://<team>.cloudflareaccess.com`) and this application's audience tag
-from Cloudflare Zero Trust. These are configuration identifiers, not login
-passwords. Do not invent either value.
+`wrangler secret put` immediately deploys a new Worker version. Install these
+secrets only during an approved production rollout after reviewing the Worker
+version and preserving existing vars and secrets. Never put either secret in
+`vars` or commit it to Git. A secret name being present is not proof that the
+value has the required format.
 
-After confirming the Access app intercepts all three paths, set the following
-non-secret production vars and run the production configuration guard before
-deploying with the existing `--keep-vars` procedure:
+A successful login creates a 256-bit random opaque session. Only its SHA-256
+hash is stored in D1. The browser receives a two-hour `Secure`, `HttpOnly`,
+`SameSite=Strict`, host-only cookie. Logout deletes the session in D1 and
+clears the cookie. Expired sessions cannot read archive data. Six attempts per
+IP/account pair within a 15-minute window are allowed; further attempts in
+that window receive 429. The attempt key is HMACed; rows older than 24 hours
+are removed on login.
 
-```text
-ARCHIVE_ACCESS_ENABLED=true
-ARCHIVE_ACCESS_ISSUER=https://<team>.cloudflareaccess.com
-ARCHIVE_ACCESS_AUDIENCE=<reviewed-app-audience>
-```
+## Route and API behavior
 
-The Worker accepts only a verified `Cf-Access-Jwt-Assertion` with the exact
-issuer and audience. Its JWKS is fetched over HTTPS with a bounded response
-and cached. An absent or invalid assertion never reaches D1. Protected
-responses use `Cache-Control: no-store`. On session expiry, the browser asks
-the reader to reload so Access can run the login flow again. Access logout is
-available at `/cdn-cgi/access/logout`; this signs the reader out of all Access
-applications, not just the history page.
+`GET /archive/login` shows the form. A browser opening `/history` or
+`/analytics` without a valid session is redirected there. The form accepts
+same-origin `POST /archive/login` only. It limits input to 4 KB and redirects
+successful logins to `/history` or `/analytics` only. `POST /archive/logout`
+revokes the session. Neither endpoint is active while the flag is off.
 
-## API compatibility and boundaries
+History and analytics call `/api/v1/archive/...`. These endpoints return 401
+without a valid session and do not run the heavy query. Legacy heavy API
+routes redirect to their protected aliases when login is enabled. Public API
+clients using the old unscoped `/api/v1/cases` must request
+`listing_state=ACTIVE` or log in. The live dashboard already uses that
+explicit filter. Single-case detail and its bounded timeline remain public
+because the live dashboard needs them.
 
-The history and analytics pages call `/api/v1/archive/...` endpoints. When
-Access is disabled, these aliases keep the old public behavior. When enabled,
-legacy history queries return a non-cacheable 307 to the matching protected
-endpoint. This includes `/api/v1/cases` unless the request explicitly asks
-for `listing_state=ACTIVE` without a date. Public API clients that rely on the
-old unscoped default must change to that explicit active filter or complete
-the Access login. The existing live dashboard already uses the explicit
-active filter.
+The login page and protected responses use `Cache-Control: no-store`.
+The login page has its own restrictive content security policy. Case and
+source visibility rules remain inside the existing API functions.
 
-Single-case details and their bounded event timelines stay public because
-the live dashboard uses them; they are not the database-heavy archive list.
-`/api/v1/stats/summary`, `/health`, `/api/v1/health/compact` and
-`/api/v1/system/status` also keep their existing public contracts. Additional
-read-load controls for `/health` are a separate review item.
+## Production rollout and rollback
 
-## Acceptance before activation
+1. Review the login code, local migration upgrade, complete tests, and current
+   production health. Verify a fresh production D1 backup before migration.
+2. Apply only migration 0016 to the verified production D1. Compare existing
+   case, event, collector, and notification tables before and after.
+3. Deploy the reviewed Worker with `ARCHIVE_LOGIN_ENABLED=false` and preserve
+   all existing vars and secrets.
+4. Install the two Wrangler Secrets through a secure local terminal during an
+   approved change window. Confirm any Worker version created by secret put.
+5. Set a reviewed account name, enable the flag, and deploy with the existing
+   safe procedure. Verify login, logout, wrong password, lockout, expiry,
+   archive APIs, mobile layout, and the public live feed.
+6. If the login flow fails, set the flag back to false using reviewed vars.
+   Preserve the additive tables and existing case data. Keep the prior Worker
+   version available.
 
-1. Confirm the Access application challenges an unsigned request to every
-   protected path, and its Allow policy admits only intended readers.
-2. Verify a signed-in desktop and mobile browser can load both pages, daily
-   results, observed-list versions and analytics. Check the browser console.
-3. Verify an unsigned direct request to each protected API is rejected before
-   any D1 query; invalid, expired and wrong-audience JWTs are rejected.
-4. Verify the live dashboard, active cases, New Taipei resources and current
-   summary remain public and unchanged.
-5. Record D1 Insights rows read and query duration before and after rollout.
-   Authentication reduces anonymous abuse but does not make a slow query fast.
-6. Keep the previous Worker deployment available. If legitimate readers
-   cannot sign in, diagnose the Access application policy first. A Worker
-   rollback to `ARCHIVE_ACCESS_ENABLED=false` restores the old API behavior,
-   but Access will still challenge `/history`, `/analytics` and the archive
-   aliases until its application paths are also reverted. No D1 migration or
-   data deletion is involved.
+This is a deliberately small single-account gate. If more users, individual
+revocation, SSO, or stronger bot resistance become necessary, use a managed
+identity provider instead of extending this into a second account system.
