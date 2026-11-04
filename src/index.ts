@@ -6,6 +6,7 @@ import { SourceFetchError } from "./crawler/fetch";
 import { runCrawler } from "./crawler/run";
 import { routeDashboard } from "./dashboard/page";
 import { routeOperationsMonitoring } from "./ops-access/router";
+import { routeArchiveAccess } from "./archive-access/router";
 import { processBackgroundGeocoding } from "./geocoding/background";
 import { processNotificationOutbox } from "./telegram/outbox";
 import { runScheduledMonitoringSafely } from "./monitoring/runtime";
@@ -134,6 +135,8 @@ export default {
         OPS_ACCESS_ENABLED?: string; OPS_ACCESS_ISSUER?: string; OPS_ACCESS_AUDIENCE?: string;
       });
       if (operations) return operations;
+      const archive = await routeArchiveAccess(request, env.DB, env);
+      if (archive) return archive;
       const dashboard = routeDashboard(request);
       if (dashboard) return dashboard;
       return await routeApi(request, env.DB, getConfig(env));

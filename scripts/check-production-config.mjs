@@ -80,6 +80,17 @@ if (!Number.isInteger(config.limits?.cpu_ms) || config.limits.cpu_ms < 100 || co
   fail("limits.cpu_ms must be an explicit 100-1000ms production safety ceiling");
 }
 if (vars.TELEGRAM_ENABLED !== "false") fail("TELEGRAM_ENABLED must remain false for this deployment phase");
+if (vars.ARCHIVE_ACCESS_ENABLED !== undefined && vars.ARCHIVE_ACCESS_ENABLED !== "false" && vars.ARCHIVE_ACCESS_ENABLED !== "true") {
+  fail("ARCHIVE_ACCESS_ENABLED must be true or false when configured");
+}
+if (vars.ARCHIVE_ACCESS_ENABLED === "true") {
+  if (!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com\/?$/iu.test(vars.ARCHIVE_ACCESS_ISSUER ?? "")) {
+    fail("ARCHIVE_ACCESS_ISSUER must be the reviewed Cloudflare Access team issuer");
+  }
+  if (!/^[a-zA-Z0-9_-]+$/u.test(vars.ARCHIVE_ACCESS_AUDIENCE ?? "")) {
+    fail("ARCHIVE_ACCESS_AUDIENCE must be the reviewed Access application audience");
+  }
+}
 if (!['ROAD', 'DISTRICT'].includes(vars.PUBLIC_LOCATION_PRECISION)) {
   fail("PUBLIC_LOCATION_PRECISION must be ROAD or DISTRICT for the public deployment baseline");
 }
