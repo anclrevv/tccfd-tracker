@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Operator-only secret provisioning. Never puts credentials in files, args or env. */
 import { readFile } from "node:fs/promises";
-import { pbkdf2, randomBytes } from "node:crypto";
+import { createHmac, pbkdf2, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -75,15 +75,17 @@ try {
     throw new Error("Passwords must match and contain exactly six digits.");
   }
   const salt = randomBytes(16);
-  const hash = await derive(password, salt, 210_000, 32, "sha256");
-  const verifier = `pbkdf2-sha256$210000$${salt.toString("hex")}$${hash.toString("hex")}`;
+  const pepper = randomBytes(32);
+  const protectedPassword = createHmac("sha256", pepper).update(`twfet-archive-login\0${password}`).digest();
+  const hash = await derive(protectedPassword, salt, 100_000, 32, "sha256");
+  const verifier = `pbkdf2-sha256-peppered$100000$${salt.toString("hex")}$${hash.toString("hex")}`;
   const secrets = rotating
-    ? { ARCHIVE_LOGIN_PASSWORD_HASH: verifier }
-    : { ARCHIVE_LOGIN_PASSWORD_HASH: verifier, ARCHIVE_LOGIN_RATE_KEY: randomBytes(32).toString("hex") };
+    ? { ARCHIVE_LOGIN_PASSWORD_HASH: verifier, ARCHIVE_LOGIN_PEPPER_KEY: pepper.toString("hex") }
+    : { ARCHIVE_LOGIN_PASSWORD_HASH: verifier, ARCHIVE_LOGIN_PEPPER_KEY: pepper.toString("hex"), ARCHIVE_LOGIN_RATE_KEY: randomBytes(32).toString("hex") };
   await stageSecrets(secrets);
   console.log(rotating
-    ? "New archive password verifier is staged. Inspect the new Worker version before activation."
-    : "Both archive login secrets are staged. Inspect the new Worker version before activation.");
+    ? "New archive password verifier and pepper are staged. Inspect the new Worker version before activation."
+    : "Archive login secrets are staged. Inspect the new Worker version before activation.");
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Provisioning failed.");
   console.error(rotating

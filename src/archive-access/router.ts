@@ -99,7 +99,7 @@ export async function routeArchiveAccess(request: Request, db: D1Database, env: 
       const attempts = await countLoginAttempt(request, db, env.ARCHIVE_LOGIN_RATE_KEY!, env.ARCHIVE_LOGIN_USERNAME!);
       if (!loginAttemptAllowed(attempts)) return archiveLoginPage(next, false, true);
       stage = "password";
-      const valid = await checkArchivePassword(password, env.ARCHIVE_LOGIN_PASSWORD_HASH!);
+      const valid = await checkArchivePassword(password, env.ARCHIVE_LOGIN_PASSWORD_HASH!, env.ARCHIVE_LOGIN_PEPPER_KEY!);
       if (username !== env.ARCHIVE_LOGIN_USERNAME || !valid) return archiveLoginPage(next, true);
       stage = "session";
       return redirect(next, 303, await createArchiveSession(db));

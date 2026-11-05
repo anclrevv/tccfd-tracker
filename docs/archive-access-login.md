@@ -7,7 +7,7 @@ small, server-side account check when `ARCHIVE_LOGIN_ENABLED=true`.
 ## Safe default
 
 The flag defaults to off. Existing public behavior stays unchanged until the
-additive `0017_archive_login.sql` migration is applied, the two secrets are
+additive `0017_archive_login.sql` migration is applied, the three secrets are
 installed, and the feature is explicitly enabled. The tracked production
 example keeps the flag false. This change does not use Cloudflare Access.
 
@@ -16,22 +16,25 @@ example keeps the flag false. This change does not use Cloudflare Access.
 - `ARCHIVE_LOGIN_USERNAME`: reviewed account name in the production Wrangler
   configuration. Do not hardcode a password or prefill the username in HTML.
 - `ARCHIVE_LOGIN_PASSWORD_HASH`: Wrangler Secret containing
-  `pbkdf2-sha256$<iterations>$<random-salt-hex>$<derived-key-hex>`.
-  The salt must be at least 16 bytes, the key 32 bytes, and iterations at
-  least 210000. The provisioning tool accepts exactly six decimal digits;
+  `pbkdf2-sha256-peppered$100000$<random-salt-hex>$<derived-key-hex>`.
+  The salt is 16 bytes and the derived key is 32 bytes. Cloudflare Workers
+  limits PBKDF2 to 100000 iterations. The provisioning tool accepts exactly six decimal digits;
   this is weaker than a long unique password. Enter it in a trusted local
   terminal; never paste the plaintext password into a chat,
   source file, shell argument, environment variable, or log.
 - `ARCHIVE_LOGIN_RATE_KEY`: separate 32-byte random Wrangler Secret encoded
   as 64 hex characters. It HMACs the IP and account name used for rate
   limiting; the database does not store plaintext IP addresses.
+- `ARCHIVE_LOGIN_PEPPER_KEY`: independent 32-byte random Wrangler Secret.
+  It HMACs the password before PBKDF2, so a copy of the verifier alone does
+  not allow offline guesses of the six-digit password.
 
 `node scripts/provision-archive-login.mjs wrangler.production.jsonc` asks for
 the six-digit password twice in a local terminal without echoing it. It derives
-the verifier and rate key in memory, then sends both directly to Wrangler
+the verifier, pepper and rate key in memory, then sends them directly to Wrangler
 through stdin using `versions secret bulk`. For a deployed login, use
 `node scripts/provision-archive-login.mjs wrangler.production.jsonc --rotate`.
-Rotation stages only the new password verifier and preserves the existing rate
+Rotation stages only the new password verifier and pepper; it preserves the existing rate
 key, other secrets, and current active version until the staged version is
 reviewed and deployed. The tool never prints the password or verifier. Existing
 sessions remain valid until logout or their two-hour expiry. Inspect the staged
@@ -79,7 +82,7 @@ source visibility rules remain inside the existing API functions.
    case, event, collector, and notification tables before and after.
 3. Deploy the reviewed Worker with `ARCHIVE_LOGIN_ENABLED=false` and preserve
    all existing vars and secrets.
-4. Install the two Wrangler Secrets through a secure local terminal during an
+4. Install the three Wrangler Secrets through a secure local terminal during an
    approved change window. Confirm any Worker version created by secret put.
 5. Set a reviewed account name, enable the flag, and deploy with the existing
    safe procedure. Verify login, logout, wrong password, lockout, expiry,

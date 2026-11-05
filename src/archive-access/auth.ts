@@ -3,6 +3,7 @@ export interface ArchiveLoginEnv {
   ARCHIVE_LOGIN_ENABLED?: string;
   ARCHIVE_LOGIN_USERNAME?: string;
   ARCHIVE_LOGIN_PASSWORD_HASH?: string;
+  ARCHIVE_LOGIN_PEPPER_KEY?: string;
   ARCHIVE_LOGIN_RATE_KEY?: string;
 }
 
@@ -31,21 +32,25 @@ export function archiveLoginConfigured(env: ArchiveLoginEnv): boolean {
   const parts = hash.split("$");
   return env.ARCHIVE_LOGIN_ENABLED === "true"
     && typeof env.ARCHIVE_LOGIN_USERNAME === "string" && /^[a-zA-Z0-9_.-]{3,64}$/u.test(env.ARCHIVE_LOGIN_USERNAME)
-    && parts.length === 4 && parts[0] === "pbkdf2-sha256"
-    && /^[0-9]{6,7}$/u.test(parts[1] ?? "")
-    && Number(parts[1]) >= 210_000 && Number(parts[1]) <= 1_000_000
+    && parts.length === 4 && parts[0] === "pbkdf2-sha256-peppered"
+    && parts[1] === "100000"
     && !!parts[2] && /^[0-9a-f]{32,128}$/iu.test(parts[2])
     && !!parts[3] && /^[0-9a-f]{64}$/iu.test(parts[3])
+    && /^[0-9a-f]{64}$/iu.test(env.ARCHIVE_LOGIN_PEPPER_KEY ?? "")
     && /^[0-9a-f]{64}$/iu.test(env.ARCHIVE_LOGIN_RATE_KEY ?? "");
 }
 
-export async function checkArchivePassword(password: string, encoded: string): Promise<boolean> {
-  const [, iterationText, saltHex, expectedHex] = encoded.split("$");
+export async function checkArchivePassword(password: string, encoded: string, pepperHex: string): Promise<boolean> {
+  const [algorithm, iterationText, saltHex, expectedHex] = encoded.split("$");
   const salt = fromHex(saltHex ?? "");
   const expected = fromHex(expectedHex ?? "");
+  const pepper = fromHex(pepperHex);
   const iterations = Number(iterationText);
-  if (!salt || !expected || expected.length !== 32 || !Number.isInteger(iterations) || iterations < 210_000 || iterations > 1_000_000) return false;
-  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  if (algorithm !== "pbkdf2-sha256-peppered" || iterations !== 100_000 || !salt || salt.length < 16
+    || !expected || expected.length !== 32 || !pepper || pepper.length !== 32) return false;
+  const pepperKey = await crypto.subtle.importKey("raw", pepper, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const protectedPassword = await crypto.subtle.sign("HMAC", pepperKey, encoder.encode(`twfet-archive-login\0${password}`));
+  const key = await crypto.subtle.importKey("raw", protectedPassword, "PBKDF2", false, ["deriveBits"]);
   const actual = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256));
   let difference = 0;
   for (let index = 0; index < expected.length; index += 1) difference |= actual[index]! ^ expected[index]!;
