@@ -18,19 +18,24 @@ example keeps the flag false. This change does not use Cloudflare Access.
 - `ARCHIVE_LOGIN_PASSWORD_HASH`: Wrangler Secret containing
   `pbkdf2-sha256$<iterations>$<random-salt-hex>$<derived-key-hex>`.
   The salt must be at least 16 bytes, the key 32 bytes, and iterations at
-  least 210000. Generate the verifier from a strong, unique password in a
-  trusted local terminal; never paste the plaintext password into a chat,
+  least 210000. The provisioning tool accepts exactly six decimal digits;
+  this is weaker than a long unique password. Enter it in a trusted local
+  terminal; never paste the plaintext password into a chat,
   source file, shell argument, environment variable, or log.
 - `ARCHIVE_LOGIN_RATE_KEY`: separate 32-byte random Wrangler Secret encoded
   as 64 hex characters. It HMACs the IP and account name used for rate
   limiting; the database does not store plaintext IP addresses.
 
 `node scripts/provision-archive-login.mjs wrangler.production.jsonc` asks for
-the password twice in a local terminal without echoing it. It derives the
-verifier and rate key in memory, then sends both directly to Wrangler through
-stdin using `versions secret bulk`. It never prints either value. Run it only
-during the approved rollout. Inspect the destination Worker and staged version
-before deploying that version.
+the six-digit password twice in a local terminal without echoing it. It derives
+the verifier and rate key in memory, then sends both directly to Wrangler
+through stdin using `versions secret bulk`. For a deployed login, use
+`node scripts/provision-archive-login.mjs wrangler.production.jsonc --rotate`.
+Rotation stages only the new password verifier and preserves the existing rate
+key, other secrets, and current active version until the staged version is
+reviewed and deployed. The tool never prints the password or verifier. Existing
+sessions remain valid until logout or their two-hour expiry. Inspect the staged
+version before deploying it.
 
 `wrangler secret put` immediately deploys a new Worker version. Install these
 secrets only during an approved production rollout after reviewing the Worker
