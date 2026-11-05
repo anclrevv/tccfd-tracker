@@ -50,8 +50,18 @@ function redirect(path: string, status = 303, cookie?: string): Response {
 }
 
 function sameOriginPost(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return false;
+  const expected = new URL(request.url).origin;
   const origin = request.headers.get("origin");
-  return origin === new URL(request.url).origin && request.headers.get("sec-fetch-site") !== "cross-site";
+  if (origin) return origin === expected;
+  const referer = request.headers.get("referer");
+  if (referer) {
+    try { return new URL(referer).origin === expected; }
+    catch { return false; }
+  }
+  // Some browsers omit Origin for same-origin form submissions.
+  return site === "same-origin";
 }
 
 /** A disabled flag preserves the previous public archive behavior. */

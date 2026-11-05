@@ -24,7 +24,7 @@ ${locked ? '<p class="error" role="alert">登入嘗試次數過多，請稍後�
 <button type="submit">登入</button></form><a class="back" href="/">返回即時總覽</a></main></body></html>`;
   return new Response(body, { status: locked ? 429 : invalid ? 401 : 200, headers: {
     "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": LOGIN_CSP,
-    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY",
     ...(locked ? { "Retry-After": "900" } : {}),
   } });
 }
