@@ -296,8 +296,9 @@ function collectorProjection(sourceId: string, observationRows: readonly DbRow[]
 
 /**
  * Read the bounded source health projection in three set-based queries. Each
- * source's recent rows are limited before UNION ALL. The crawler date-range
- * index also prevents a stopped source from scanning its entire old history.
+ * source's newest runs are limited before UNION ALL. The crawler ID index
+ * bounds reads even for a stopped source; the projection applies the history
+ * cutoff after fetching those rows.
  * This never writes D1 or reads case/event tables.
  */
 export async function readMonitoringData(
@@ -324,8 +325,8 @@ export async function readMonitoringData(
     row_count,page_count,source_page_count,listing_complete,source_last_modified_at,parser_version`;
   const observationColumns = "source_id,status,fetched_at,received_at,completed_at,error_type";
   const runBranch = `SELECT ${runColumns} FROM (
-    SELECT ${runColumns} FROM crawler_runs INDEXED BY idx_crawler_runs_source_started_desc
-    WHERE source_id = ? AND started_at >= ? ORDER BY id DESC LIMIT ?)`;
+    SELECT ${runColumns} FROM crawler_runs INDEXED BY idx_crawler_runs_source_id_desc
+    WHERE source_id = ? ORDER BY id DESC LIMIT ?)`;
   const observationBranch = `SELECT ${observationColumns} FROM (
     SELECT ${observationColumns} FROM collector_observations
     WHERE source_id = ? AND fetched_at >= ?
@@ -336,7 +337,7 @@ export async function readMonitoringData(
   }
   const [runResults, observationResults, statusResult] = await Promise.all([
     Promise.all(sourceGroups.map((group) => db.prepare(group.map(() => runBranch).join(" UNION ALL "))
-      .bind(...group.flatMap((source) => [source.id, since, maxRunsPerSource])).all<DbRow>())),
+      .bind(...group.flatMap((source) => [source.id, maxRunsPerSource])).all<DbRow>())),
     Promise.all(sourceGroups.map((group) => db.prepare(group.map(() => observationBranch).join(" UNION ALL "))
       .bind(...group.flatMap((source) => [source.id, since, maxCollectorObservationsPerSource])).all<DbRow>())),
     db.prepare(`SELECT collector_id,source_id,last_seen_at,last_kind,last_fetch_error
