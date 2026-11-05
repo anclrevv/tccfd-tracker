@@ -37,3 +37,16 @@ ${locked ? '<p class="error" role="alert">登入嘗試次數過多，請稍後�
     ...(locked ? { "Retry-After": "900" } : {}),
   } });
 }
+
+/** Keep the browser session intact if D1 could not confirm revocation. */
+export function archiveLogoutProblemPage(): Response {
+  const body = `<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><meta name="theme-color" content="#0b3b46"><title>${BRAND_SHORT}｜登出暫時失敗</title><style>
+:root{font-family:Inter,ui-sans-serif,-apple-system,"Noto Sans TC",sans-serif;color:#10272d;background:#f3f6f3}*{box-sizing:border-box}body{min-height:100dvh;margin:0;display:grid;place-items:center;padding:1rem;background:radial-gradient(circle at 80% -10%,#d9ebe7 0,transparent 30rem),#f3f6f3}
+main{width:min(100%,440px);padding:2rem;background:#fff;border:1px solid #d9e3df;border-radius:18px;box-shadow:0 18px 52px rgba(21,51,55,.09)}.brand{margin:0 0 .5rem;color:#126277;font-size:.68rem;font-weight:850;letter-spacing:.16em}h1{margin:0 0 .7rem;font-size:clamp(1.5rem,5vw,2rem)}p{color:#63767b;line-height:1.6}button{min-height:48px;width:100%;margin-top:.8rem;border:0;border-radius:10px;background:#126277;color:#fff;font:inherit;font-weight:800;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid rgba(239,106,58,.45);outline-offset:2px}a{display:inline-block;margin-top:1rem;color:#126277}
+</style></head><body><main><p class="brand">${BRAND_SHORT} · ARCHIVE ACCESS</p><h1>登出暫時失敗</h1><p>目前無法確認工作階段已撤銷。請稍後重試登出。</p><form method="post" action="/archive/logout"><button type="submit">重試登出</button></form><a href="/history">返回歷史頁</a></main></body></html>`;
+  return new Response(body, { status: 503, headers: {
+    "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": LOGIN_CSP,
+    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY", "Retry-After": "3",
+  } });
+}

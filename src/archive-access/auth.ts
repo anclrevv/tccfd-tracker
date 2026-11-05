@@ -86,7 +86,18 @@ export async function createArchiveSession(db: D1Database, now = Date.now()): Pr
 
 export async function revokeArchiveSession(request: Request, db: D1Database): Promise<void> {
   const token = sessionToken(request);
-  if (token) await db.prepare("DELETE FROM archive_login_sessions WHERE token_hash = ?").bind(await digest(token)).run();
+  if (!token) return;
+  const tokenHash = await digest(token);
+  const revoke = () => db.prepare("DELETE FROM archive_login_sessions WHERE token_hash = ?").bind(tokenHash).run();
+  try { await revoke(); }
+  catch (error) {
+    const message = error instanceof Error ? `${error.message} ${error.cause instanceof Error ? error.cause.message : ""}` : "";
+    // DELETE by primary key is idempotent. D1 does not automatically retry writes.
+    if (!/Network connection lost|storage caused object to be reset|reset because its code was updated|Cannot resolve D1 DB due to transient issue|D1 DB is overloaded/iu.test(message)) throw error;
+    console.warn("archive_logout_retry", { error_name: error instanceof Error ? error.name : "unknown" });
+    await new Promise<void>((resolve) => setTimeout(resolve, 40 + crypto.getRandomValues(new Uint8Array(1))[0]! % 40));
+    await revoke();
+  }
 }
 
 export function clearArchiveCookie(): string {

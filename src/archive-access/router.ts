@@ -2,7 +2,7 @@
 import { getConfig } from "../config";
 import { routeApi } from "../api/router";
 import { routeDashboard } from "../dashboard/page";
-import { archiveLoginPage, safeArchiveNext } from "./page";
+import { archiveLoginPage, archiveLogoutProblemPage, safeArchiveNext } from "./page";
 import { archiveLoginConfigured, archiveSessionValid, boundedForm, checkArchivePassword,
   clearArchiveCookie, countLoginAttempt, createArchiveSession, loginAttemptAllowed,
   revokeArchiveSession, type ArchiveLoginEnv } from "./auth";
@@ -82,6 +82,19 @@ export async function routeArchiveAccess(request: Request, db: D1Database, env: 
     original.pathname = alias;
     return routeApi(new Request(original.toString(), request), db, getConfig(env));
   }
+  // Session revocation only needs D1. Keep logout available even if a login
+  // credential is temporarily misconfigured or unavailable during rotation.
+  if (logoutRoute) {
+    if (request.method !== "POST") return json(405, "method_not_allowed");
+    if (!sameOriginPost(request)) return json(403, "forbidden");
+    try { await revokeArchiveSession(request, db); }
+    catch (error) {
+      console.error("archive_logout_unavailable", { error_name: error instanceof Error ? error.name : "unknown" });
+      return archiveLogoutProblemPage();
+    }
+    return redirect("/archive/login", 303, clearArchiveCookie());
+  }
+
   if (!archiveLoginConfigured(env)) return json(503, "login_unavailable");
 
   if (loginRoute) {
@@ -107,14 +120,6 @@ export async function routeArchiveAccess(request: Request, db: D1Database, env: 
       console.error("archive_login_unavailable", { stage, error_name: error instanceof Error ? error.name : "unknown" });
       return json(503, "login_unavailable");
     }
-  }
-
-  if (logoutRoute) {
-    if (request.method !== "POST") return json(405, "method_not_allowed");
-    if (!sameOriginPost(request)) return json(403, "forbidden");
-    try { await revokeArchiveSession(request, db); }
-    catch { return json(503, "login_unavailable"); }
-    return redirect("/archive/login", 303, clearArchiveCookie());
   }
 
   if (legacy) {
