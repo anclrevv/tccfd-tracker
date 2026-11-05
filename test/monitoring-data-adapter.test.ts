@@ -166,8 +166,10 @@ describe("monitoring data adapter", () => {
     }
 
     const rowsRead = new Map<string, number>();
+    let crawlerSql = "";
     const measuredDb = {
       prepare(sql: string) {
+        if (sql.includes("FROM crawler_runs")) crawlerSql = sql;
         const statement = env.DB.prepare(sql);
         return {
           bind(...values: Parameters<typeof statement.bind>) {
@@ -191,8 +193,12 @@ describe("monitoring data adapter", () => {
     expect(projection.sources[0]?.latestSuccessfulObservationAt).toBe("2026-10-13T00:00:00.000Z");
     expect(rowsRead.get("crawler_runs")).toBeGreaterThan(0);
     expect(rowsRead.get("collector_observations")).toBeGreaterThan(0);
-    expect(rowsRead.get("crawler_runs")).toBeLessThan(300);
+    expect(rowsRead.get("crawler_runs")).toBeLessThan(40);
     expect(rowsRead.get("collector_observations")).toBeLessThan(100);
+    const crawlerPlan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${crawlerSql}`)
+      .bind(source.id, 12).all<{ detail: string }>();
+    expect(crawlerPlan.results.some((row) => row.detail.includes("idx_crawler_runs_source_id_desc"))).toBe(true);
+    expect(crawlerPlan.results.some((row) => row.detail.includes("USE TEMP B-TREE"))).toBe(false);
 
     rowsRead.clear();
     const expired = await readMonitoringData(measuredDb, config, {
@@ -202,6 +208,29 @@ describe("monitoring data adapter", () => {
     expect(expired.sources[0]?.latestSuccessfulObservationAt).toBeNull();
     expect(rowsRead.get("crawler_runs")).toBeLessThan(100);
     expect(rowsRead.get("collector_observations")).toBeLessThan(100);
+  });
+
+  it("uses the newest run id when a later inserted failure has an older timestamp", async () => {
+    const source = sourceDefinition("taichung-fire");
+    const newer = "2026-10-13T00:05:00.000Z";
+    const older = "2026-10-13T00:01:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO crawler_runs
+        (source_id,started_at,finished_at,success,created_at,outcome)
+        VALUES (?,?,?,1,?,'COMPLETED')`).bind(source.id, newer, newer, newer),
+      env.DB.prepare(`INSERT INTO crawler_runs
+        (source_id,started_at,finished_at,success,created_at,outcome)
+        VALUES (?,?,?,0,?,'FAILED')`).bind(source.id, older, older, older),
+    ]);
+    const projection = await readMonitoringData(env.DB, getConfig(env), {
+      now: new Date("2026-10-13T00:10:00.000Z"), maxRunsPerSource: 1,
+    });
+    expect(projection.sources[0]).toMatchObject({
+      latestAttemptAt: older,
+      latestOutcome: "FAILED",
+      latestSuccessfulObservationAt: null,
+      failureCounts: { total: 1 },
+    });
   });
 
   it("keeps each source's newest observation when the per-source cap is one", async () => {

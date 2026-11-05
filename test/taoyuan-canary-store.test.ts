@@ -199,4 +199,35 @@ describe("Taoyuan canary persistence", () => {
       first_confirmed_run_id: 20,
     });
   });
+
+  it("keeps exactly the newest evidence by timestamp and id across ties", async () => {
+    for (const [id, observedAt] of [
+      [30, "2026-10-13T00:01:00.000Z"],
+      [31, "2026-10-13T00:03:00.000Z"],
+      [32, "2026-10-13T00:02:00.000Z"],
+      [33, "2026-10-13T00:03:00.000Z"],
+    ] as const) {
+      await persistTaoyuanCanary(env.DB, { report: report({ id }), observed_at: observedAt });
+    }
+    await pruneTaoyuanCanaryEvidence(env.DB, new Date("2026-10-13T01:00:00.000Z"), 30, 2);
+    const rows = await env.DB.prepare(`SELECT crawler_run_id FROM monitoring_taoyuan_canary_evidence
+      ORDER BY observed_at DESC, id DESC`).all<{ crawler_run_id: number }>();
+    expect(rows.results.map((row) => row.crawler_run_id)).toEqual([33, 31]);
+
+    await persistTaoyuanCanary(env.DB, {
+      report: report({ id: 34 }), observed_at: "2026-10-13T00:04:00.000Z",
+    });
+    await pruneTaoyuanCanaryEvidence(env.DB, new Date("2026-10-13T01:05:00.000Z"), 30, 2);
+    const nextRows = await env.DB.prepare(`SELECT crawler_run_id FROM monitoring_taoyuan_canary_evidence
+      ORDER BY observed_at DESC, id DESC`).all<{ crawler_run_id: number }>();
+    expect(nextRows.results.map((row) => row.crawler_run_id)).toEqual([34, 33]);
+
+    await pruneTaoyuanCanaryEvidence(env.DB, new Date("2026-11-13T01:05:00.000Z"), 30, 2);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS count FROM monitoring_taoyuan_canary_evidence").first())
+      .toMatchObject({ count: 0 });
+    expect(await readTaoyuanCanaryState(env.DB)).toMatchObject({
+      historical_status: "CONFIRMED",
+      first_confirmed_run_id: 30,
+    });
+  });
 });

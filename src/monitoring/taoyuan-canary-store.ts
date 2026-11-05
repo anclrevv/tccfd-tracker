@@ -339,17 +339,23 @@ export async function pruneTaoyuanCanaryEvidence(
   const cutoff = new Date(now);
   cutoff.setUTCDate(cutoff.getUTCDate() - boundedDays);
 
+  // Find the first row beyond the cap using the source/date index. The old
+  // NOT IN delete scanned every retained evidence row on every monitor run.
+  const overflow = await db.prepare(`SELECT observed_at, id FROM ${TAOYUAN_CANARY_EVIDENCE_TABLE}
+    WHERE source_id=? ORDER BY observed_at DESC, id DESC LIMIT 1 OFFSET ?`)
+    .bind(TAOYUAN_CANARY_SOURCE_ID, boundedRows)
+    .first<{ observed_at: string; id: number }>();
+  const ageDelete = db.prepare(`DELETE FROM ${TAOYUAN_CANARY_EVIDENCE_TABLE}
+    WHERE source_id=? AND observed_at < ?`)
+    .bind(TAOYUAN_CANARY_SOURCE_ID, cutoff.toISOString());
+  if (!overflow) {
+    await ageDelete.run();
+    return;
+  }
   await db.batch([
+    ageDelete,
     db.prepare(`DELETE FROM ${TAOYUAN_CANARY_EVIDENCE_TABLE}
-      WHERE source_id=? AND observed_at < ?`)
-      .bind(TAOYUAN_CANARY_SOURCE_ID, cutoff.toISOString()),
-    db.prepare(`DELETE FROM ${TAOYUAN_CANARY_EVIDENCE_TABLE}
-      WHERE source_id=? AND id NOT IN (
-        SELECT id FROM ${TAOYUAN_CANARY_EVIDENCE_TABLE}
-        WHERE source_id=?
-        ORDER BY observed_at DESC, id DESC
-        LIMIT ?
-      )`)
-      .bind(TAOYUAN_CANARY_SOURCE_ID, TAOYUAN_CANARY_SOURCE_ID, boundedRows),
+      WHERE source_id=? AND (observed_at < ? OR (observed_at = ? AND id <= ?))`)
+      .bind(TAOYUAN_CANARY_SOURCE_ID, overflow.observed_at, overflow.observed_at, overflow.id),
   ]);
 }
