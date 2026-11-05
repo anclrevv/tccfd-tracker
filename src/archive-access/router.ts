@@ -94,13 +94,19 @@ export async function routeArchiveAccess(request: Request, db: D1Database, env: 
     const password = form.get("password") ?? "";
     const next = safeArchiveNext(form.get("next"));
     if (username.length > 64 || password.length > 256) return json(413, "invalid_form");
+    let stage = "attempt";
     try {
       const attempts = await countLoginAttempt(request, db, env.ARCHIVE_LOGIN_RATE_KEY!, env.ARCHIVE_LOGIN_USERNAME!);
       if (!loginAttemptAllowed(attempts)) return archiveLoginPage(next, false, true);
+      stage = "password";
       const valid = await checkArchivePassword(password, env.ARCHIVE_LOGIN_PASSWORD_HASH!);
       if (username !== env.ARCHIVE_LOGIN_USERNAME || !valid) return archiveLoginPage(next, true);
+      stage = "session";
       return redirect(next, 303, await createArchiveSession(db));
-    } catch { return json(503, "login_unavailable"); }
+    } catch (error) {
+      console.error("archive_login_unavailable", { stage, error_name: error instanceof Error ? error.name : "unknown" });
+      return json(503, "login_unavailable");
+    }
   }
 
   if (logoutRoute) {

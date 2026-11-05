@@ -71,7 +71,11 @@ export async function createArchiveSession(db: D1Database, now = Date.now()): Pr
   await db.prepare("INSERT INTO archive_login_sessions(token_hash, created_at, expires_at) VALUES (?, ?, ?)")
     .bind(await digest(token), now, now + SESSION_MS).run();
   // Cleanup is bounded by expiry indexes and occurs only at login.
-  await db.prepare("DELETE FROM archive_login_sessions WHERE token_hash IN (SELECT token_hash FROM archive_login_sessions WHERE expires_at <= ? LIMIT 100)").bind(now).run();
+  try {
+    await db.prepare("DELETE FROM archive_login_sessions WHERE token_hash IN (SELECT token_hash FROM archive_login_sessions WHERE expires_at <= ? LIMIT 100)").bind(now).run();
+  } catch (error) {
+    console.error("archive_session_cleanup_unavailable", { error_name: error instanceof Error ? error.name : "unknown" });
+  }
   return `${COOKIE}=${token}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly; Secure; SameSite=Strict`;
 }
 
@@ -91,12 +95,20 @@ export async function countLoginAttempt(request: Request, db: D1Database, rateKe
   const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const attemptKey = hex(new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(`${ip}\0${username}`))));
   const windowId = Math.floor(now / WINDOW_MS);
-  const result = await db.prepare(`INSERT INTO archive_login_attempts(attempt_key, window_id, attempt_count)
+  // Keep the increment atomic. D1's run() is the documented write path;
+  // a separate read can only observe the same or a higher concurrent count.
+  await db.prepare(`INSERT INTO archive_login_attempts(attempt_key, window_id, attempt_count)
     VALUES (?, ?, 1) ON CONFLICT(attempt_key, window_id)
-    DO UPDATE SET attempt_count = attempt_count + 1 RETURNING attempt_count`)
+    DO UPDATE SET attempt_count = attempt_count + 1`)
+    .bind(attemptKey, windowId).run();
+  const result = await db.prepare("SELECT attempt_count FROM archive_login_attempts WHERE attempt_key = ? AND window_id = ? LIMIT 1")
     .bind(attemptKey, windowId).first<{ attempt_count: number }>();
   // A single indexed cleanup keeps the table bounded even across long uptimes.
-  await db.prepare("DELETE FROM archive_login_attempts WHERE rowid IN (SELECT rowid FROM archive_login_attempts WHERE window_id < ? LIMIT 100)").bind(windowId - 96).run();
+  try {
+    await db.prepare("DELETE FROM archive_login_attempts WHERE rowid IN (SELECT rowid FROM archive_login_attempts WHERE window_id < ? LIMIT 100)").bind(windowId - 96).run();
+  } catch (error) {
+    console.error("archive_attempt_cleanup_unavailable", { error_name: error instanceof Error ? error.name : "unknown" });
+  }
   return result?.attempt_count ?? MAX_ATTEMPTS + 1;
 }
 

@@ -1,9 +1,9 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import worker from "../src/index";
 import { reconcileCases } from "../src/cases/reconcile";
 import { routeArchiveAccess } from "../src/archive-access/router";
-import { checkArchivePassword, type ArchiveLoginEnv } from "../src/archive-access/auth";
+import { checkArchivePassword, countLoginAttempt, createArchiveSession, type ArchiveLoginEnv } from "../src/archive-access/auth";
 
 const BASE = "https://tracker.example";
 const PASSWORD = "correct-fixture-password";
@@ -156,6 +156,22 @@ describe("archive password login", () => {
     expect((await worker.fetch(post({}), secured)).status).toBe(403);
     expect((await worker.fetch(post({ Referer: "https://attacker.example/" }), secured)).status).toBe(403);
     expect((await worker.fetch(post({ Origin: BASE, "Sec-Fetch-Site": "cross-site" }), secured)).status).toBe(403);
+  });
+
+  it("keeps login usable when bounded cleanup fails", async () => {
+    const db = new Proxy(env.DB, { get(target, name) {
+      if (name === "prepare") return (sql: string) => {
+        if (sql.startsWith("DELETE FROM archive_login_")) throw new Error("cleanup unavailable");
+        return target.prepare(sql);
+      };
+      return Reflect.get(target, name);
+    } }) as D1Database;
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await countLoginAttempt(login(), db, secured.ARCHIVE_LOGIN_RATE_KEY!, "admin")).toBe(1);
+      expect(await createArchiveSession(db)).toContain("__Host-twfet_archive=");
+      expect(log).toHaveBeenCalledTimes(2);
+    } finally { log.mockRestore(); }
   });
 
   it("expires sessions and redirects legacy heavy queries while keeping live cases public", async () => {
