@@ -161,6 +161,65 @@ describe("archive password login", () => {
     expect((await worker.fetch(request("/history", session), secured)).status).toBe(303);
   });
 
+  it("retries one transient D1 logout failure and confirms session revocation", async () => {
+    const session = await cookie();
+    let deletes = 0;
+    const db = new Proxy(env.DB, { get(target, name) {
+      if (name === "prepare") return (sql: string) => {
+        if (sql.startsWith("DELETE FROM archive_login_sessions WHERE token_hash = ?") && ++deletes === 1) {
+          throw new Error("D1_ERROR: Network connection lost.");
+        }
+        return target.prepare(sql);
+      };
+      return Reflect.get(target, name);
+    } }) as D1Database;
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const response = await worker.fetch(new Request(BASE + "/archive/logout", {
+        method: "POST", headers: { Origin: BASE, Cookie: session },
+      }), { ...secured, DB: db });
+      expect(response.status).toBe(303);
+      expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+      expect(deletes).toBe(2);
+      expect((await worker.fetch(request("/history", session), secured)).status).toBe(303);
+      expect(warning).toHaveBeenCalledOnce();
+    } finally { warning.mockRestore(); }
+  });
+
+  it("keeps the cookie and shows a retry page when revocation cannot be confirmed", async () => {
+    const session = await cookie();
+    const db = new Proxy(env.DB, { get(target, name) {
+      if (name === "prepare") return (sql: string) => {
+        if (sql.startsWith("DELETE FROM archive_login_sessions WHERE token_hash = ?")) throw new Error("D1_ERROR: persistent failure");
+        return target.prepare(sql);
+      };
+      return Reflect.get(target, name);
+    } }) as D1Database;
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const response = await worker.fetch(new Request(BASE + "/archive/logout", {
+        method: "POST", headers: { Origin: BASE, Cookie: session },
+      }), { ...secured, DB: db });
+      expect(response.status).toBe(503);
+      expect(response.headers.get("set-cookie")).toBeNull();
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toContain("重試登出");
+      expect((await worker.fetch(request("/history", session), secured)).status).toBe(200);
+      expect(log).toHaveBeenCalledOnce();
+    } finally { log.mockRestore(); }
+  });
+
+  it("allows logout when login credentials are temporarily unavailable", async () => {
+    const session = await cookie();
+    const { ARCHIVE_LOGIN_PEPPER_KEY: _, ...withoutPepper } = secured;
+    const response = await worker.fetch(new Request(BASE + "/archive/logout", {
+      method: "POST", headers: { Origin: BASE, Cookie: session },
+    }), withoutPepper as Env & ArchiveLoginEnv);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect((await worker.fetch(request("/history", session), secured)).status).toBe(303);
+  });
+
   it("accepts same-origin Safari form posts without Origin while rejecting cross-site posts", async () => {
     const form = new URLSearchParams({ username: "admin", password: PASSWORD, next: "/history" });
     const post = (headers: Record<string, string>) => new Request(BASE + "/archive/login", {
