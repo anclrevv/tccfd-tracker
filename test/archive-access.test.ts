@@ -93,6 +93,7 @@ describe("archive password login", () => {
     expect(page.status).toBe(200);
     expect(page.headers.get("cache-control")).toBe("no-store");
     expect(page.headers.get("content-security-policy")).toContain("form-action 'self'");
+    expect(page.headers.get("referrer-policy")).toBe("same-origin");
     const html = await page.text();
     expect(html).toContain('autocomplete="current-password"');
     expect(html).toContain('name="next" value="/analytics"');
@@ -141,6 +142,20 @@ describe("archive password login", () => {
     expect(logout.status).toBe(303);
     expect(logout.headers.get("set-cookie")).toContain("Max-Age=0");
     expect((await worker.fetch(request("/history", session), secured)).status).toBe(303);
+  });
+
+  it("accepts same-origin Safari form posts without Origin while rejecting cross-site posts", async () => {
+    const form = new URLSearchParams({ username: "admin", password: PASSWORD, next: "/history" });
+    const post = (headers: Record<string, string>) => new Request(BASE + "/archive/login", {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers }, body: form,
+    });
+    const referrerOnly = await worker.fetch(post({ Referer: BASE + "/archive/login?next=%2Fhistory" }), secured);
+    expect(referrerOnly.status).toBe(303);
+    const fetchMetadataOnly = await worker.fetch(post({ "Sec-Fetch-Site": "same-origin" }), secured);
+    expect(fetchMetadataOnly.status).toBe(303);
+    expect((await worker.fetch(post({}), secured)).status).toBe(403);
+    expect((await worker.fetch(post({ Referer: "https://attacker.example/" }), secured)).status).toBe(403);
+    expect((await worker.fetch(post({ Origin: BASE, "Sec-Fetch-Site": "cross-site" }), secured)).status).toBe(403);
   });
 
   it("expires sessions and redirects legacy heavy queries while keeping live cases public", async () => {
