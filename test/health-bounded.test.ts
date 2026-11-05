@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:test";
 import { getConfig } from "../src/config";
-import { health } from "../src/api/health";
+import { health, systemStatus } from "../src/api/health";
 import { sourceDefinition } from "../src/sources/registry";
 
 describe("full health quality window", () => {
@@ -94,5 +94,61 @@ describe("full health quality window", () => {
     expect(body.ingestion_sources[tainan.id].quality.events.CASE_CREATED ?? 0).toBe(0);
     expect(body.ingestion_sources[taichung.id].quality.events).toMatchObject({ STATUS_CHANGED: 1 });
     expect(body.ingestion_sources[taichung.id].quality.events.UNITS_CHANGED ?? 0).toBe(0);
+  });
+
+  it("uses one bounded snapshot query and exact unique-key case counts across sources", async () => {
+    const publicSource = sourceDefinition("hsinchu-city-fire");
+    const shadowSource = sourceDefinition("keelung-fire");
+    const now = new Date("2026-10-13T12:00:00.000Z");
+    const at = "2026-10-13T11:59:00.000Z";
+    const config = {
+      ...getConfig(env),
+      sources: [publicSource, shadowSource],
+      ingestSources: [publicSource, shadowSource],
+      ingestSourceIds: [publicSource.id, shadowSource.id],
+      publicSources: [publicSource],
+      publicSourceIds: [publicSource.id],
+    };
+    const run = env.DB.prepare(`INSERT INTO crawler_runs
+      (source_id,adapter_id,started_at,finished_at,success,row_count,parser_version,created_at,outcome)
+      VALUES (?,?,?,?,?,?,?, ?,?)`);
+    const caseInsert = env.DB.prepare(`INSERT INTO cases
+      (id,source_id,source_key,accepted_at,case_class,normalized_status,first_seen_at,last_seen_at,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`);
+    await env.DB.batch([
+      run.bind(publicSource.id, publicSource.adapterId, at, at, 1, 2, "test", at, "COMPLETED"),
+      run.bind(publicSource.id, publicSource.adapterId, at, at, 0, null, "test", at, "SKIPPED"),
+      run.bind(shadowSource.id, shadowSource.adapterId, at, at, 1, 1, "test", at, "COMPLETED"),
+      caseInsert.bind("health-bounded-public", publicSource.id, "health-bounded-public", at, "FIRE", "UNKNOWN", at, at, at, at),
+      caseInsert.bind("health-bounded-shadow", shadowSource.id, "health-bounded-shadow", at, "FIRE", "UNKNOWN", at, at, at, at),
+    ]);
+    const statements: string[] = [];
+    const observedDb = {
+      prepare(sql: string) {
+        statements.push(sql);
+        return env.DB.prepare(sql);
+      },
+    } as D1Database;
+
+    const body = await (await health(observedDb, config, now)).json() as Record<string, any>;
+    expect(statements.filter((sql) => sql.includes("picked.source_id,picked.kind"))).toHaveLength(1);
+    expect(statements.some((sql) => sql.includes("COUNT(DISTINCT source_key)"))).toBe(false);
+    expect(Object.keys(body.sources)).toEqual([publicSource.id]);
+    expect(body.sources[publicSource.id].latestRun.outcome).toBe("COMPLETED");
+    expect(body.sources[publicSource.id].latestRun).not.toHaveProperty("kind");
+    expect(body.sources[publicSource.id].quality.cases).toMatchObject({
+      total: 1, distinct_source_keys: 1, duplicate_source_keys: 0, unknown_statuses: 1,
+    });
+    expect(body.sources[publicSource.id].warnings).not.toContain("duplicate_source_keys");
+    expect(body.ingestion_sources[shadowSource.id].quality.cases).toMatchObject({
+      total: 1, distinct_source_keys: 1, duplicate_source_keys: 0,
+    });
+
+    const status = await (await systemStatus(env.DB, config)).json() as Record<string, any>;
+    expect(status.data.sources[publicSource.id].latest.outcome).toBe("SKIPPED");
+    expect(status.data.sources[publicSource.id].latestOperational.outcome).toBe("COMPLETED");
+    expect(status.data.sources[publicSource.id].latestSuccessful.outcome).toBe("COMPLETED");
+    expect(status.data.sources[publicSource.id].latest).not.toHaveProperty("kind");
+    expect(status.data.sources).not.toHaveProperty(shadowSource.id);
   });
 });

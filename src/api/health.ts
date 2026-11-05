@@ -13,6 +13,7 @@ interface Run {
   outcome: "RUNNING" | "COMPLETED" | "FAILED" | "SKIPPED"; skipped_reason: string | null; error_type: string | null; duration_ms: number | null;
 }
 interface Snapshot { latest: Run | null; latestOperational: Run | null; latestSuccessful: Run | null; collector: { collector_id: string; last_seen_at: string; last_kind: "HEARTBEAT" | "FETCH_FAILURE" } | null }
+interface CollectorRow extends NonNullable<Snapshot["collector"]> { source_id: string }
 interface Quality {
   window_hours: number; observations: number; successful_observations: number; failed_observations: number; success_rate: number | null;
   consecutive_failures: number; last_failure_at: string | null; parser_failures: number; schema_failures: number; reconciliation_failures: number;
@@ -37,16 +38,42 @@ function median(values: readonly number[]): number | null {
   return ordered.length % 2 ? ordered[middle]! : Math.round(((ordered[middle - 1] ?? 0) + ordered[middle]!) * 5) / 10;
 }
 
-async function snapshot(db: D1Database, source: SourceDefinition, config: AppConfig): Promise<Snapshot> {
-  const [latest, latestOperational, latestSuccessful, collector] = await Promise.all([
-    db.prepare("SELECT " + RUN_COLUMNS + " FROM crawler_runs WHERE source_id=? ORDER BY id DESC LIMIT 1").bind(source.id).first<Run>(),
-    db.prepare("SELECT " + RUN_COLUMNS + " FROM crawler_runs WHERE source_id=? AND outcome!='SKIPPED' ORDER BY id DESC LIMIT 1").bind(source.id).first<Run>(),
-    db.prepare("SELECT " + RUN_COLUMNS + " FROM crawler_runs WHERE source_id=? AND success=1 ORDER BY id DESC LIMIT 1").bind(source.id).first<Run>(),
-    activeTransport(config, source) === "COLLECTOR"
-      ? db.prepare("SELECT collector_id,last_seen_at,last_kind FROM collector_status WHERE source_id=? ORDER BY last_seen_at DESC LIMIT 1").bind(source.id).first<Snapshot["collector"]>()
+async function snapshots(db: D1Database, sources: readonly SourceDefinition[], config: AppConfig): Promise<Map<string, Snapshot>> {
+  const result = new Map(sources.map((source) => [source.id, { latest: null, latestOperational: null, latestSuccessful: null, collector: null } as Snapshot]));
+  if (!sources.length) return result;
+  const ids = sources.map((source) => source.id);
+  const configured = "WITH configured(source_id) AS (VALUES " + ids.map(() => "(?)").join(",") + ") ";
+  const columns = RUN_COLUMNS.split(",").map((column) => "r." + column).join(",");
+  const collectorIds = sources.filter((source) => activeTransport(config, source) === "COLLECTOR").map((source) => source.id);
+  const [runs, collectors] = await Promise.all([
+    // Each scalar lookup uses the source/id or source/success/id index and
+    // returns at most one run. The three kinds share one D1 round trip.
+    db.prepare(configured + "SELECT picked.source_id,picked.kind," + columns + " FROM (" +
+      "SELECT source_id,'latest' kind,(SELECT id FROM crawler_runs WHERE source_id=configured.source_id ORDER BY id DESC LIMIT 1) run_id FROM configured UNION ALL " +
+      "SELECT source_id,'operational' kind,(SELECT id FROM crawler_runs WHERE source_id=configured.source_id AND outcome!='SKIPPED' ORDER BY id DESC LIMIT 1) run_id FROM configured UNION ALL " +
+      "SELECT source_id,'successful' kind,(SELECT id FROM crawler_runs WHERE source_id=configured.source_id AND success=1 ORDER BY id DESC LIMIT 1) run_id FROM configured" +
+      ") picked LEFT JOIN crawler_runs r ON r.id=picked.run_id").bind(...ids).all<Run & { source_id: string; kind: string }>(),
+    collectorIds.length
+      ? db.prepare("WITH configured(source_id) AS (VALUES " + collectorIds.map(() => "(?)").join(",") + ") SELECT configured.source_id,cs.collector_id,cs.last_seen_at,cs.last_kind FROM configured LEFT JOIN collector_status cs ON cs.rowid=(SELECT rowid FROM collector_status WHERE source_id=configured.source_id ORDER BY last_seen_at DESC LIMIT 1)").bind(...collectorIds).all<CollectorRow>()
       : Promise.resolve(null),
   ]);
-  return { latest, latestOperational, latestSuccessful, collector };
+  for (const row of runs.results ?? []) {
+    const snapshot = result.get(row.source_id);
+    if (!snapshot) continue;
+    const { source_id: _sourceId, kind: _kind, ...runColumns } = row;
+    const run = row.id === null ? null : runColumns;
+    if (row.kind === "latest") snapshot.latest = run;
+    if (row.kind === "operational") snapshot.latestOperational = run;
+    if (row.kind === "successful") snapshot.latestSuccessful = run;
+  }
+  for (const row of collectors?.results ?? []) {
+    const snapshot = result.get(row.source_id);
+    if (snapshot && row.collector_id !== null) {
+      const { source_id: _sourceId, ...collector } = row;
+      snapshot.collector = collector;
+    }
+  }
+  return result;
 }
 
 async function qualities(db: D1Database, sources: readonly SourceDefinition[], now: Date): Promise<Map<string, Quality>> {
@@ -63,7 +90,7 @@ async function qualities(db: D1Database, sources: readonly SourceDefinition[], n
       "MAX(CASE WHEN outcome='FAILED' THEN COALESCE(finished_at,started_at) END) last_failure_at FROM crawler_runs WHERE source_id IN (" + list + ") AND started_at>=? GROUP BY source_id").bind(...ids, since).all<Record<string, number | string | null>>(),
     db.prepare("WITH ranked AS (SELECT source_id,success,outcome,row_count,ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY id DESC) ordinal FROM crawler_runs WHERE source_id IN (" + list + ") AND outcome!='SKIPPED' AND started_at>=?) SELECT source_id,success,outcome,row_count FROM ranked WHERE ordinal<=? ORDER BY source_id,ordinal").bind(...ids, since, RECENT_RUNS).all<Record<string, number | string | null>>(),
     db.prepare("SELECT c.source_id,e.event_type,COUNT(*) count FROM case_events e INDEXED BY idx_case_events_observed_at_event_type JOIN cases c ON c.id=e.case_id WHERE c.source_id IN (" + list + ") AND e.observed_at>=? GROUP BY c.source_id,e.event_type").bind(...ids, since).all<Record<string, number | string | null>>(),
-    db.prepare("SELECT source_id,COUNT(*) total,COALESCE(SUM(CASE WHEN listing_state='ACTIVE' THEN 1 ELSE 0 END),0) active,COUNT(DISTINCT source_key) distinct_keys,COALESCE(SUM(CASE WHEN normalized_status='UNKNOWN' THEN 1 ELSE 0 END),0) unknowns FROM cases WHERE source_id IN (" + list + ") GROUP BY source_id").bind(...ids).all<Record<string, number | string | null>>(),
+    db.prepare("SELECT source_id,COUNT(*) total,COALESCE(SUM(CASE WHEN listing_state='ACTIVE' THEN 1 ELSE 0 END),0) active,COALESCE(SUM(CASE WHEN normalized_status='UNKNOWN' THEN 1 ELSE 0 END),0) unknowns FROM cases WHERE source_id IN (" + list + ") GROUP BY source_id").bind(...ids).all<Record<string, number | string | null>>(),
     db.prepare("SELECT source_id,COALESCE(SUM(CASE WHEN status='FAILED' THEN 1 ELSE 0 END),0) failed,COALESCE(SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END),0) pending,COALESCE(SUM(CASE WHEN status='PROCESSING' THEN 1 ELSE 0 END),0) processing FROM geocode_cache WHERE source_id IN (" + list + ") GROUP BY source_id").bind(...ids).all<Record<string, number | string | null>>(),
     db.prepare("WITH configured(source_id) AS (VALUES " + ids.map(() => "(?)").join(",") + "), windowed AS (SELECT source_id,COUNT(*) observations,COALESCE(SUM(CASE WHEN status='COMPLETED' THEN 1 ELSE 0 END),0) completed,COALESCE(SUM(CASE WHEN status='FAILED' THEN 1 ELSE 0 END),0) failed,COALESCE(SUM(CASE WHEN status='COMPLETED' AND row_count>0 THEN 1 ELSE 0 END),0) non_empty,COALESCE(SUM(CASE WHEN status='COMPLETED' AND row_count=0 THEN 1 ELSE 0 END),0) valid_empty,MAX(fetched_at) last_observation_at,COALESCE(MAX(CASE WHEN status='COMPLETED' THEN row_count END),0) max_rows,AVG(CASE WHEN completed_at IS NOT NULL THEN (julianday(completed_at)-julianday(fetched_at))*86400000 END) ingestion_latency_ms FROM collector_observations WHERE source_id IN (" + list + ") AND fetched_at>=? GROUP BY source_id) SELECT configured.source_id,windowed.observations,windowed.completed,windowed.failed,windowed.non_empty,windowed.valid_empty,windowed.last_observation_at,windowed.max_rows,windowed.ingestion_latency_ms,(SELECT fetched_at FROM collector_observations WHERE source_id=configured.source_id AND status='COMPLETED' ORDER BY fetched_at ASC LIMIT 1) first_successful_observation_at FROM configured LEFT JOIN windowed ON windowed.source_id=configured.source_id").bind(...ids, ...ids, since).all<Record<string, number | string | null>>(),
   ]);
@@ -95,7 +122,8 @@ async function qualities(db: D1Database, sources: readonly SourceDefinition[], n
     const eventCounts = eventsBySource.get(source.id) ?? {};
     const caseCounts = casesBySource.get(source.id);
     const total = n(caseCounts?.total as number | null);
-    const distinct = n(caseCounts?.distinct_keys as number | null);
+    // source_key is NOT NULL and globally UNIQUE, so every source row is distinct.
+    const distinct = total;
     const unknowns = n(caseCounts?.unknowns as number | null);
     const unknownRatio = percent(unknowns, total);
     const geocode = geocodesBySource.get(source.id);
@@ -201,12 +229,12 @@ function sourceHealth(source: SourceDefinition, data: Snapshot, quality: Quality
 }
 
 export async function health(db: D1Database, config: AppConfig, now = new Date()): Promise<Response> {
-  const [snapshots, qualityBySource, global] = await Promise.all([
-    Promise.all(config.sources.map(async (source) => [source, await snapshot(db, source, config)] as const)),
+  const [snapshotBySource, qualityBySource, global] = await Promise.all([
+    snapshots(db, config.sources, config),
     qualities(db, config.sources, now),
     counts(db),
   ]);
-  const all = Object.fromEntries(snapshots.map(([source, data]) => [source.id, sourceHealth(source, data, qualityBySource.get(source.id)!, config, now)]));
+  const all = Object.fromEntries(config.sources.map((source) => [source.id, sourceHealth(source, snapshotBySource.get(source.id)!, qualityBySource.get(source.id)!, config, now)]));
   const publicSources = config.publicSources.map((source) => all[source.id]!);
   const sourceMap = Object.fromEntries(config.publicSources.map((source) => [source.id, all[source.id]!]));
   const degradedPublic = publicSources.some((source) => source.status !== "healthy");
@@ -240,9 +268,9 @@ export async function health(db: D1Database, config: AppConfig, now = new Date()
 }
 
 export async function systemStatus(db: D1Database, config: AppConfig): Promise<Response> {
-  const [snapshots, global] = await Promise.all([
-    Promise.all(config.publicSources.map(async (source) => [source.id, await snapshot(db, source, config)] as const)),
+  const [snapshotBySource, global] = await Promise.all([
+    snapshots(db, config.publicSources, config),
     counts(db),
   ]);
-  return jsonResponse({ data: { sources: Object.fromEntries(snapshots), ...global }, meta: API_ATTRIBUTION });
+  return jsonResponse({ data: { sources: Object.fromEntries(snapshotBySource), ...global }, meta: API_ATTRIBUTION });
 }
