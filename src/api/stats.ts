@@ -8,6 +8,16 @@ import { parsePublicScope } from "./public-scope";
 interface DailyAggregateRow { total: number; returned: number; archived: number }
 interface ActiveAggregateRow { active: number; current_dispatch: number }
 interface GroupRow { label: string | null; count: number; jurisdiction_code?: string | null }
+interface SourceReliabilityRow {
+  source_id: string;
+  total_runs: number;
+  completed_runs: number;
+  failed_runs: number;
+  parser_failures: number;
+  last_run_at: string;
+  completed_row_sum: number;
+  completed_row_count: number;
+}
 interface Scope { sourceId: string | null; jurisdiction: string | null; nationwide: boolean }
 const ANALYTICS_PERIODS = new Set([7, 30, 90]);
 
@@ -131,6 +141,7 @@ export async function statsAnalytics(request: Request, db: D1Database, now = new
   const startRange = taipeiDayRange(startDate); const endRange = taipeiDayRange(endDate);
   if (!startRange || !endRange) throw new Error("Could not calculate analytics range");
   const start = startRange.start; const end = endRange.end; const filter = scopeSql(scope, config);
+  const crawlerFilter = crawlerScopeSql(scope, config);
   const base = `accepted_at>=? AND accepted_at<?${filter.sql}`;
   const bind = () => [start, end, ...filter.bindings];
   const caseGroups = [
@@ -144,23 +155,35 @@ export async function statsAnalytics(request: Request, db: D1Database, now = new
     db.prepare(`SELECT event_type label,COUNT(*) count FROM case_events e JOIN cases c ON c.id=e.case_id WHERE e.observed_at>=? AND e.observed_at<?${scopeSql(scope,config,"c").sql} GROUP BY event_type ORDER BY count DESC`).bind(start,end,...scopeSql(scope,config,"c").bindings),
     db.prepare(`SELECT COUNT(*) total,COALESCE(SUM(normalized_status='UNKNOWN'),0) unknown_status,COALESCE(SUM(district IS NULL OR trim(district)=''),0) missing_district,COALESCE(SUM(listing_state='NOT_LISTED'),0) archived FROM cases WHERE ${base}`).bind(...bind()),
     db.prepare(`SELECT source_id,jurisdiction_code,COUNT(*) total,COALESCE(SUM(normalized_status='UNKNOWN'),0) unknown_status FROM cases WHERE ${base} GROUP BY source_id,jurisdiction_code ORDER BY source_id`).bind(...bind()),
-    db.prepare(`SELECT COUNT(*) total_runs,
-      COALESCE(SUM(outcome='COMPLETED'),0) completed_runs,
-      COALESCE(SUM(outcome='FAILED'),0) failed_runs,
-      AVG(CASE WHEN outcome='COMPLETED' THEN row_count END) average_row_count
-      FROM crawler_runs WHERE started_at>=? AND started_at<? AND outcome!='SKIPPED'${crawlerScopeSql(scope, config).sql}`)
-      .bind(start, end, ...crawlerScopeSql(scope, config).bindings),
     db.prepare(`SELECT source_id, COUNT(*) total_runs,
       COALESCE(SUM(outcome='COMPLETED'),0) completed_runs,
       COALESCE(SUM(outcome='FAILED'),0) failed_runs,
       COALESCE(SUM(error_type='ParserStructureError'),0) parser_failures,
-      MAX(started_at) last_run_at
-      FROM crawler_runs WHERE started_at>=? AND started_at<? AND outcome!='SKIPPED'${crawlerScopeSql(scope, config).sql}
+      MAX(started_at) last_run_at,
+      COALESCE(SUM(CASE WHEN outcome='COMPLETED' THEN row_count END),0) completed_row_sum,
+      COUNT(CASE WHEN outcome='COMPLETED' THEN row_count END) completed_row_count
+      FROM crawler_runs WHERE started_at>=? AND started_at<? AND outcome!='SKIPPED'${crawlerFilter.sql}
       GROUP BY source_id ORDER BY source_id`)
-      .bind(start, end, ...crawlerScopeSql(scope, config).bindings),
+      .bind(start, end, ...crawlerFilter.bindings),
   );
   const results = await db.batch(statements);
   const daily = (results[0]?.results ?? []) as GroupRow[];
+  const sourceRows = (results[12]?.results ?? []) as SourceReliabilityRow[];
+  const totals = sourceRows.reduce((all, row) => ({
+    total_runs: all.total_runs + row.total_runs,
+    completed_runs: all.completed_runs + row.completed_runs,
+    failed_runs: all.failed_runs + row.failed_runs,
+    completed_row_sum: all.completed_row_sum + row.completed_row_sum,
+    completed_row_count: all.completed_row_count + row.completed_row_count,
+  }), { total_runs: 0, completed_runs: 0, failed_runs: 0, completed_row_sum: 0, completed_row_count: 0 });
+  const reliability = {
+    total_runs: totals.total_runs,
+    completed_runs: totals.completed_runs,
+    failed_runs: totals.failed_runs,
+    average_row_count: totals.completed_row_count ? totals.completed_row_sum / totals.completed_row_count : null,
+  };
+  const sourceReliability = sourceRows.map(({ source_id, total_runs, completed_runs, failed_runs, parser_failures, last_run_at }) =>
+    ({ source_id, total_runs, completed_runs, failed_runs, parser_failures, last_run_at }));
   return jsonResponse({ data: {
     range: { days, start_date: startDate, end_date: endDate, timezone: "Asia/Taipei" },
     total: daily.reduce((sum,row)=>sum+row.count,0), daily: daily.map((row)=>({date:row.label,count:row.count})),
@@ -174,6 +197,6 @@ export async function statsAnalytics(request: Request, db: D1Database, now = new
     by_unit: grouped((results[8]?.results ?? []) as GroupRow[], scope, true),
     events: grouped((results[9]?.results ?? []) as GroupRow[], scope),
     quality: results[10]?.results[0] ?? {}, source_quality: results[11]?.results ?? [],
-    reliability: results[12]?.results[0] ?? {}, source_reliability: results[13]?.results ?? [],
+    reliability, source_reliability: sourceReliability,
   }, meta: { ...API_ATTRIBUTION, scope } }, 200, publicCachePolicy(request, "stats-analytics"));
 }
