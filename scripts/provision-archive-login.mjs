@@ -8,6 +8,11 @@ import { promisify } from "node:util";
 
 const derive = promisify(pbkdf2);
 const configPath = resolve(process.argv[2] ?? "wrangler.production.jsonc");
+const rotating = process.argv[3] === "--rotate";
+if (process.argv.length > 4 || (process.argv[3] && !rotating)) {
+  console.error("Usage: provision-archive-login.mjs [production-config] [--rotate]");
+  process.exit(1);
+}
 if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") {
   console.error("Run this command in a local interactive terminal.");
   process.exit(1);
@@ -15,8 +20,9 @@ if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") {
 let config;
 try { config = JSON.parse(await readFile(configPath, "utf8")); }
 catch { console.error("Cannot read the reviewed Wrangler config."); process.exit(1); }
-if (config.name !== "tcfd-tracker" || config.vars?.ENVIRONMENT !== "production" || config.vars?.ARCHIVE_LOGIN_ENABLED === "true") {
-  console.error("Expected the reviewed production Worker with archive login still OFF.");
+if (config.name !== "tcfd-tracker" || config.vars?.ENVIRONMENT !== "production"
+  || config.vars?.ARCHIVE_LOGIN_ENABLED !== (rotating ? "true" : "false")) {
+  console.error(`Expected the reviewed production Worker with archive login ${rotating ? "ON for rotation" : "OFF for initial setup"}.`);
   process.exit(1);
 }
 
@@ -49,7 +55,7 @@ function hiddenPrompt(label) {
   });
 }
 
-function stageSecrets(verifier, rateKey) {
+function stageSecrets(secrets) {
   return new Promise((resolvePut, reject) => {
     const command = resolve("node_modules/.bin/wrangler");
     const child = spawn(command, ["versions", "secret", "bulk", "--config", configPath], {
@@ -58,24 +64,30 @@ function stageSecrets(verifier, rateKey) {
     child.on("error", reject);
     child.on("close", (code) => code === 0 ? resolvePut() : reject(new Error("Wrangler could not stage archive secrets")));
     child.stdin.on("error", reject);
-    child.stdin.end(JSON.stringify({ ARCHIVE_LOGIN_PASSWORD_HASH: verifier, ARCHIVE_LOGIN_RATE_KEY: rateKey }) + "\n");
+    child.stdin.end(JSON.stringify(secrets) + "\n");
   });
 }
 
 try {
   const password = await hiddenPrompt("New archive password (hidden)");
   const repeat = await hiddenPrompt("Repeat archive password (hidden)");
-  if (password !== repeat || password.length < 16 || password.length > 256) {
-    throw new Error("Passwords must match and contain 16–256 characters.");
+  if (password !== repeat || !/^[0-9]{6}$/u.test(password)) {
+    throw new Error("Passwords must match and contain exactly six digits.");
   }
   const salt = randomBytes(16);
   const hash = await derive(password, salt, 210_000, 32, "sha256");
   const verifier = `pbkdf2-sha256$210000$${salt.toString("hex")}$${hash.toString("hex")}`;
-  const rateKey = randomBytes(32).toString("hex");
-  await stageSecrets(verifier, rateKey);
-  console.log("Both archive login secrets are staged. Inspect the new Worker version before activation.");
+  const secrets = rotating
+    ? { ARCHIVE_LOGIN_PASSWORD_HASH: verifier }
+    : { ARCHIVE_LOGIN_PASSWORD_HASH: verifier, ARCHIVE_LOGIN_RATE_KEY: randomBytes(32).toString("hex") };
+  await stageSecrets(secrets);
+  console.log(rotating
+    ? "New archive password verifier is staged. Inspect the new Worker version before activation."
+    : "Both archive login secrets are staged. Inspect the new Worker version before activation.");
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Provisioning failed.");
-  console.error("Archive login remains OFF; inspect staged secret names before retrying.");
+  console.error(rotating
+    ? "Existing archive login remains active; inspect staged secret names before retrying."
+    : "Archive login remains OFF; inspect staged secret names before retrying.");
   process.exitCode = 1;
 }

@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import worker from "../src/index";
 import { reconcileCases } from "../src/cases/reconcile";
 import { routeArchiveAccess } from "../src/archive-access/router";
-import type { ArchiveLoginEnv } from "../src/archive-access/auth";
+import { checkArchivePassword, type ArchiveLoginEnv } from "../src/archive-access/auth";
 
 const BASE = "https://tracker.example";
 const PASSWORD = "correct-fixture-password";
@@ -46,6 +46,22 @@ async function cookie(): Promise<string> {
 }
 
 describe("archive password login", () => {
+  it("accepts a rotated six-digit verifier without changing the login protocol", async () => {
+    const password = "604829";
+    const salt = Uint8Array.from({ length: 16 }, (_, index) => index + 20);
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    const hash = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210_000 }, key, 256));
+    const toHex = (value: Uint8Array) => Array.from(value, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const verifier = `pbkdf2-sha256$210000$${toHex(salt)}$${toHex(hash)}`;
+    expect(await checkArchivePassword(password, verifier)).toBe(true);
+    expect(await checkArchivePassword("604828", verifier)).toBe(false);
+    const rotated = { ...secured, ARCHIVE_LOGIN_PASSWORD_HASH: verifier };
+    const response = await worker.fetch(login(password), rotated);
+    expect(response.status).toBe(303);
+    const session = response.headers.get("set-cookie")!.split(";", 1)[0]!;
+    expect((await worker.fetch(request("/history", session), rotated)).status).toBe(200);
+  });
+
   it("preserves the existing public behavior while disabled", async () => {
     await seedCase();
     const [page, listing, analytics, loginPage] = await Promise.all([
