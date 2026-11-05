@@ -89,8 +89,8 @@ if (vars.ARCHIVE_LOGIN_ENABLED !== undefined && vars.ARCHIVE_LOGIN_ENABLED !== "
 if (vars.ARCHIVE_LOGIN_ENABLED === "true" && !/^[a-zA-Z0-9_.-]{3,64}$/u.test(vars.ARCHIVE_LOGIN_USERNAME ?? "")) {
   fail("ARCHIVE_LOGIN_USERNAME must be a reviewed account name");
 }
-if (Object.hasOwn(vars, "ARCHIVE_LOGIN_PASSWORD_HASH") || Object.hasOwn(vars, "ARCHIVE_LOGIN_RATE_KEY")) {
-  fail("Archive password verifier and rate key must be Wrangler Secrets, not vars");
+if (Object.hasOwn(vars, "ARCHIVE_LOGIN_PASSWORD_HASH") || Object.hasOwn(vars, "ARCHIVE_LOGIN_PEPPER_KEY") || Object.hasOwn(vars, "ARCHIVE_LOGIN_RATE_KEY")) {
+  fail("Archive password verifier, pepper key and rate key must be Wrangler Secrets, not vars");
 }
 if (!['ROAD', 'DISTRICT'].includes(vars.PUBLIC_LOCATION_PRECISION)) {
   fail("PUBLIC_LOCATION_PRECISION must be ROAD or DISTRICT for the public deployment baseline");

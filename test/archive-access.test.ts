@@ -7,15 +7,23 @@ import { checkArchivePassword, countLoginAttempt, createArchiveSession, type Arc
 
 const BASE = "https://tracker.example";
 const PASSWORD = "correct-fixture-password";
+const PEPPER_HEX = "cd".repeat(32);
 let secured: Env & ArchiveLoginEnv;
+
+async function fixtureVerifier(password: string, salt: Uint8Array): Promise<string> {
+  const pepper = Uint8Array.from({ length: 32 }, () => 0xcd);
+  const pepperKey = await crypto.subtle.importKey("raw", pepper, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const protectedPassword = await crypto.subtle.sign("HMAC", pepperKey, new TextEncoder().encode(`twfet-archive-login\0${password}`));
+  const key = await crypto.subtle.importKey("raw", protectedPassword, "PBKDF2", false, ["deriveBits"]);
+  const hash = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100_000 }, key, 256));
+  const toHex = (value: Uint8Array) => Array.from(value, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `pbkdf2-sha256-peppered$100000$${toHex(salt)}$${toHex(hash)}`;
+}
 
 beforeAll(async () => {
   const salt = Uint8Array.from({ length: 16 }, (_, index) => index + 1);
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(PASSWORD), "PBKDF2", false, ["deriveBits"]);
-  const hash = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210_000 }, key, 256));
-  const toHex = (value: Uint8Array) => Array.from(value, (byte) => byte.toString(16).padStart(2, "0")).join("");
   secured = { ...env, ARCHIVE_LOGIN_ENABLED: "true", ARCHIVE_LOGIN_USERNAME: "admin",
-    ARCHIVE_LOGIN_PASSWORD_HASH: `pbkdf2-sha256$210000$${toHex(salt)}$${toHex(hash)}`,
+    ARCHIVE_LOGIN_PASSWORD_HASH: await fixtureVerifier(PASSWORD, salt), ARCHIVE_LOGIN_PEPPER_KEY: PEPPER_HEX,
     ARCHIVE_LOGIN_RATE_KEY: "ab".repeat(32) } as Env & ArchiveLoginEnv;
 });
 
@@ -49,17 +57,21 @@ describe("archive password login", () => {
   it("accepts a rotated six-digit verifier without changing the login protocol", async () => {
     const password = "604829";
     const salt = Uint8Array.from({ length: 16 }, (_, index) => index + 20);
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-    const hash = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210_000 }, key, 256));
-    const toHex = (value: Uint8Array) => Array.from(value, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const verifier = `pbkdf2-sha256$210000$${toHex(salt)}$${toHex(hash)}`;
-    expect(await checkArchivePassword(password, verifier)).toBe(true);
-    expect(await checkArchivePassword("604828", verifier)).toBe(false);
+    const verifier = await fixtureVerifier(password, salt);
+    expect(await checkArchivePassword(password, verifier, PEPPER_HEX)).toBe(true);
+    expect(await checkArchivePassword("604828", verifier, PEPPER_HEX)).toBe(false);
+    expect(await checkArchivePassword(password, verifier, "00".repeat(32))).toBe(false);
+    expect(await checkArchivePassword(password, verifier.replace("100000", "210000"), PEPPER_HEX)).toBe(false);
     const rotated = { ...secured, ARCHIVE_LOGIN_PASSWORD_HASH: verifier };
     const response = await worker.fetch(login(password), rotated);
     expect(response.status).toBe(303);
     const session = response.headers.get("set-cookie")!.split(";", 1)[0]!;
     expect((await worker.fetch(request("/history", session), rotated)).status).toBe(200);
+  });
+
+  it("fails closed when the independent pepper secret is missing", async () => {
+    const { ARCHIVE_LOGIN_PEPPER_KEY: _, ...withoutPepper } = secured;
+    expect((await worker.fetch(request("/archive/login"), withoutPepper as Env & ArchiveLoginEnv)).status).toBe(503);
   });
 
   it("preserves the existing public behavior while disabled", async () => {
