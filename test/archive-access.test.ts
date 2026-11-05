@@ -107,6 +107,11 @@ describe("archive password login", () => {
     expect(page.headers.get("content-security-policy")).toContain("form-action 'self'");
     expect(page.headers.get("referrer-policy")).toBe("same-origin");
     const html = await page.text();
+    expect(html).toContain('class="site-header"');
+    expect(html).toContain('class="brand-mark"');
+    expect(html).toContain("Taiwan Fire &amp; EMS Tracker");
+    expect(html).toContain('aria-labelledby="loginTitle"');
+    expect(html).toContain("@media(max-width:600px)");
     expect(html).toContain('autocomplete="current-password"');
     expect(html).toContain('name="next" value="/analytics"');
     expect(html).toContain("width:min(100%,440px)");
