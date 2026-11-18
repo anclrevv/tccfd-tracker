@@ -54,6 +54,24 @@ async function cookie(): Promise<string> {
 }
 
 describe("archive password login", () => {
+  it("protects shared case notes and detects concurrent edits", async () => {
+    await seedCase(); const id = (await env.DB.prepare("SELECT id FROM cases WHERE source_id='taichung-fire' LIMIT 1").first<{id:string}>())!.id;
+    const path = "/api/v1/archive/cases/" + encodeURIComponent(id) + "/note";
+    expect((await worker.fetch(request(path), secured)).status).toBe(401);
+    expect((await worker.fetch(request(path), env)).status).toBe(404);
+    const session = await cookie();
+    const put = (note: string, revision: number, origin = BASE) => new Request(BASE + path, { method:"PUT", headers:{ Cookie:session, Origin:origin, "Content-Type":"application/json" }, body:JSON.stringify({note,revision}) });
+    expect((await worker.fetch(put("bad",0,"https://evil.example"), secured)).status).toBe(403);
+    const initial = await worker.fetch(put("測試備註",0), secured); expect(initial.status).toBe(200); expect(initial.headers.get("cache-control")).toBe("no-store");
+    expect((await worker.fetch(put("stale",0), secured)).status).toBe(409);
+    expect((await worker.fetch(put("更新",1), secured)).status).toBe(200);
+    const read = await worker.fetch(request(path,session), secured); expect(await read.json()).toMatchObject({data:{note:"更新",revision:2}});
+    expect((await worker.fetch(put("x".repeat(2001),2), secured)).status).toBe(400);
+    expect((await worker.fetch(request("/api/v1/archive/cases/live%3Aabc/note",session), secured)).status).toBe(404);
+    await env.DB.prepare("UPDATE cases SET source_id='taipei-fire' WHERE id=?").bind(id).run();
+    expect((await worker.fetch(request(path,session), secured)).status).toBe(404);
+  });
+
   it("accepts a rotated six-digit verifier without changing the login protocol", async () => {
     const password = "604829";
     const salt = Uint8Array.from({ length: 16 }, (_, index) => index + 20);

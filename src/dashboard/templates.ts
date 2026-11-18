@@ -1,5 +1,5 @@
-const DASHBOARD_ASSET_VERSION = "45";
-const HISTORY_ASSET_VERSION = "9";
+const DASHBOARD_ASSET_VERSION = "46";
+const HISTORY_ASSET_VERSION = "10";
 const ANALYTICS_ASSET_VERSION = "4";
 const SYSTEM_HEALTH_ASSET_VERSION = "2";
 
@@ -177,6 +177,13 @@ export const HISTORY_HTML = `<!doctype html>
     </section>
     <section class="case-panel history-table-panel">
       <div class="panel-heading"><div><p class="section-kicker">FULL DAY</p><h2 id="historyTableTitle">當日案件歸檔</h2></div><span id="historyCaseCount" class="count-pill">0 筆</span></div>
+      <div class="date-form history-filters" aria-label="篩選已載入的案件">
+        <label>關鍵字<input id="historyKeyword" type="search" maxlength="100" placeholder="案類、地點、分隊或狀態"></label>
+        <label>案件狀態<select id="historyStatus"><option value="">全部狀態</option><option value="DISPATCHED">已出動</option><option value="ARRIVED_SCENE">已到達</option><option value="TRANSPORTING">送醫中</option><option value="LEFT_HOSPITAL">已離院</option><option value="RETURNING">返隊中</option><option value="RETURNED">已返隊</option><option value="UNKNOWN">未知</option></select></label>
+        <label>列表狀態<select id="historyListing"><option value="">全部列表狀態</option><option value="ACTIVE">官方列表可見</option><option value="NOT_LISTED">已歸檔</option><option value="LIVE_UNRESOLVED">清單觀測列</option></select></label>
+        <button id="historyClearFilters" class="button button-quiet" type="button">清除篩選</button>
+      </div>
+      <p class="analysis-note" id="historyFilterNote">篩選已載入的資料，不會重新查詢資料庫；摘要與圖表仍顯示整日統計。</p>
       <div class="table-wrap"><table id="historyTable"><caption class="sr-only">指定日期的案件歸檔</caption><thead><tr><th scope="col">受理時間</th><th scope="col">縣市</th><th scope="col">行政區／案類／案別</th><th scope="col">地點</th><th scope="col">派遣分隊</th><th scope="col">狀態</th><th scope="col">歸檔狀態</th><th scope="col">事件歷程</th></tr></thead><tbody id="historyRows"></tbody></table></div>
       <div class="panel-footer"><span>事件時間為系統觀察時間，不代表消防局內部精確事件時間。</span><div class="pager"><button id="historyPrevious" class="button button-quiet" type="button">上一頁</button><span id="historyPageIndicator">1 / 1</span><button id="historyNext" class="button button-secondary" type="button">下一頁</button></div></div>
     </section>

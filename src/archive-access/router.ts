@@ -1,5 +1,6 @@
 /** Server-side login boundary for database-heavy history and analytics reads. */
 import { getConfig } from "../config";
+import { archiveCaseNote } from "./case-notes";
 import { routeApi } from "../api/router";
 import { routeDashboard } from "../dashboard/page";
 import { archiveLoginPage, archiveLogoutProblemPage, safeArchiveNext } from "./page";
@@ -73,10 +74,11 @@ export async function routeArchiveAccess(request: Request, db: D1Database, env: 
   const legacy = legacyArchivePath(url);
   const loginRoute = path === "/archive/login";
   const logoutRoute = path === "/archive/logout";
-  if (!page && !alias && !legacy && !loginRoute && !logoutRoute) return null;
+  const noteMatch = /^\/api\/v1\/archive\/cases\/([^/]+)\/note$/.exec(path);
+  if (!page && !alias && !legacy && !loginRoute && !logoutRoute && !noteMatch) return null;
 
   if (env.ARCHIVE_LOGIN_ENABLED !== "true") {
-    if (loginRoute || logoutRoute) return json(404, "not_found");
+    if (loginRoute || logoutRoute || noteMatch) return json(404, "not_found");
     if (!alias) return null;
     const original = new URL(url);
     original.pathname = alias;
@@ -127,12 +129,17 @@ export async function routeArchiveAccess(request: Request, db: D1Database, env: 
     target.pathname = legacy;
     return redirect(target.toString(), 307);
   }
-  if (request.method !== "GET" && !(page && request.method === "HEAD")) return json(405, "method_not_allowed");
+  if (noteMatch ? !["GET", "PUT"].includes(request.method) : request.method !== "GET" && !(page && request.method === "HEAD")) return json(405, "method_not_allowed");
   let authenticated: boolean;
   try { authenticated = await archiveSessionValid(request, db); }
   catch { return json(503, "login_unavailable"); }
   if (!authenticated) return page ? redirect(`/archive/login?next=${encodeURIComponent(path)}`) : json(401, "login_required");
   if (page) return noStore(routeDashboard(request, true) ?? json(404, "not_found"));
+  if (noteMatch) {
+    if (request.method === "PUT" && !sameOriginPost(request)) return json(403, "forbidden");
+    let caseId: string; try { caseId = decodeURIComponent(noteMatch[1]!); } catch { return json(400, "invalid_case_id"); }
+    return archiveCaseNote(request, db, getConfig(env), caseId);
+  }
   const original = new URL(url);
   original.pathname = alias!;
   return noStore(await routeApi(new Request(original.toString(), request), db, getConfig(env)));
