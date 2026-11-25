@@ -27,6 +27,16 @@ describe("Pi collector bounded source fetch", () => {
     const failed = vi.fn(async () => new Response("bad gateway", { status: 502 }));
     await expect(fetchCollectorSource("tainan-fire", failed as typeof fetch)).rejects.toThrow("HTTP_502");
   });
+  it("fetches only the configured Penghu HTTP endpoint and rejects redirects", async () => {
+    const url = "http://210.241.42.144:8080/DTS/caselist/html";
+    const fetcher = vi.fn(async (input: string | URL | Request) => {
+      expect(String(input)).toBe(url);
+      return new Response("sample", { headers: { "Content-Type": "text/html" } });
+    });
+    await expect(fetchCollectorSource("penghu-fire", fetcher as typeof fetch)).resolves.toMatchObject({ finalUrl: url, httpStatus: 200 });
+    const redirect = vi.fn(async () => new Response(null, { status: 302, headers: { Location: "/other" } }));
+    await expect(fetchCollectorSource("penghu-fire", redirect as typeof fetch)).rejects.toThrow("REDIRECT_ORIGIN");
+  });
   it("returns a hash and metadata without parsing or identity decisions", async () => {
     const fetcher = vi.fn(async () => new Response("<html>sample</html>", { status: 200,
       headers: { "Content-Type": "text/html; charset=utf-8" } }));

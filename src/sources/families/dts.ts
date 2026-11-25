@@ -20,6 +20,9 @@ const DTS_SCHEMAS: Readonly<Record<string, DtsSchema>> = {
   "kaohsiung-fire": { headers: ["序 號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "caseType", "location", "units", "status"] },
   "yilan-fire": { headers: ["序號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "caseType", "location", "units", "status"] },
   "taitung-fire": { headers: ["序號", "受理時間", "案類", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "location", "units", "status"] },
+  // The HTTP transport is explicitly allowed only for this source. The empty
+  // listing contract remains unverified and is rejected by fetchDts.
+  "penghu-fire": { headers: ["序號", "受理時間", "案類", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "location", "units", "status"] },
 };
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", apos: "'", gt: ">", lt: "<", nbsp: " ", quot: "\"" };
@@ -81,6 +84,9 @@ export function parseDtsHtml(html: string, source: SourceDefinition): { observat
       sourceCaseId: null,
     };
   });
+  if (source.id === "penghu-fire" && observations.length === 0) {
+    throw new ParserStructureError("Penghu empty listing is not yet verified");
+  }
   return { observations, headers };
 }
 

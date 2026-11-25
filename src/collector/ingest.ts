@@ -4,6 +4,7 @@ import { buildLiveCaseSnapshot, liveCaseHistoryContentInsert, liveCaseHistoryVer
 import { acquireCrawlerLease, fenceCrawlerLease, releaseCrawlerLease } from "../crawler/lease";
 import { sourceAdapter } from "../sources/adapters";
 import { sourceDefinition } from "../sources/registry";
+import { isAllowedPenghuHttp } from "../sources/transport-policy";
 import { recordCollectorRejection, type CollectorRejection } from "./rejections";
 import { createD1IdentityTelemetrySink, runPreDedupIdentityTelemetry } from "../telemetry";
 import {
@@ -13,7 +14,7 @@ import {
   type CollectorObservation, type CollectorStatus,
 } from "./protocol";
 
-type CollectorEnv = Env & { COLLECTOR_CREDENTIALS?: string; COLLECTOR_ADDITIONAL_CREDENTIALS?: string };
+type CollectorEnv = Env & { COLLECTOR_CREDENTIALS?: string; COLLECTOR_ADDITIONAL_CREDENTIALS?: string; COLLECTOR_PENGHU_CREDENTIALS?: string };
 type Credential = { secrets: string[]; allowed_sources: string[] };
 
 function response(code: string, status: number): Response {
@@ -41,7 +42,13 @@ function credentials(env: CollectorEnv, id: string): Credential | null {
   // An additive credential registry must never override or break an existing
   // Collector ID. Both registries use the same signed ingest protocol.
   const primary = credentialFromRegistry(env.COLLECTOR_CREDENTIALS, id);
-  return primary.present ? primary.credential : credentialFromRegistry(env.COLLECTOR_ADDITIONAL_CREDENTIALS, id).credential;
+  if (primary.present) return primary.credential;
+  const additional = credentialFromRegistry(env.COLLECTOR_ADDITIONAL_CREDENTIALS, id);
+  if (additional.present) return additional.credential;
+  const penghu = credentialFromRegistry(env.COLLECTOR_PENGHU_CREDENTIALS, id);
+  // A dedicated registry is intentionally unable to authorize any other source.
+  if (!penghu.credential || penghu.credential.allowed_sources.some((source) => source !== "penghu-fire")) return null;
+  return penghu.credential;
 }
 
 async function readBounded(request: Request): Promise<Uint8Array | null> {
@@ -167,7 +174,7 @@ export async function routeCollector(request: Request, env: CollectorEnv): Promi
   }
   let finalUrl: URL;
   try { finalUrl = new URL(payload.final_url); } catch { return reject("INVALID_FINAL_URL", 422, "invalid_observation"); }
-  if (finalUrl.protocol !== "https:" || finalUrl.origin !== new URL(source.fetchUrl).origin) return reject("INVALID_FINAL_URL", 422, "invalid_observation");
+  if ((finalUrl.protocol !== "https:" && !isAllowedPenghuHttp(source.id, finalUrl.href)) || finalUrl.origin !== new URL(source.fetchUrl).origin) return reject("INVALID_FINAL_URL", 422, "invalid_observation");
   if (payload.body_sha256 !== await sha256Hex(new TextEncoder().encode(payload.body))) return reject("INVALID_BODY_HASH", 422, "body_hash_failure");
   const key = await sha256Hex(new TextEncoder().encode([id, source.id, payload.fetched_at, payload.body_sha256].join("|")));
   const adapter = sourceAdapter(source);
