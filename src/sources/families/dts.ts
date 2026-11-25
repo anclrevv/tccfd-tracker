@@ -47,11 +47,17 @@ function oneTable(html: string): string {
 }
 
 export function parseDtsHtml(html: string, source: SourceDefinition): { observations: RawCaseObservation[]; headers: string[] } {
-  const schema = DTS_SCHEMAS[source.id];
+  let schema = DTS_SCHEMAS[source.id];
   if (!schema) throw new ParserStructureError(`No DTS schema registered for ${source.id}`);
   const rows = [...oneTable(html).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/giu)].map((match) => match[1]!);
   if (rows.length < 1) throw new ParserStructureError("DTS table has no header row");
   const headers = [...rows[0]!.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/giu)].map((match) => text(match[1]!));
+  // Penghu has been observed with both six and seven columns. Accept the
+  // seven-column form only when its complete header matches exactly.
+  if (source.id === "penghu-fire" && headers.length === 7 &&
+      headers.every((header, index) => header === DTS_SCHEMAS["yunlin-fire"]!.headers[index])) {
+    schema = DTS_SCHEMAS["yunlin-fire"]!;
+  }
   // Tainan's official table was observed with an additional empty column
   // between case class and location. Only accept it while every cell is empty.
   const tainanBlankColumn = source.id === "tainan-fire" && headers.length === 8 && headers[4] === "" &&

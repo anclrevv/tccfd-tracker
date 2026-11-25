@@ -9,7 +9,7 @@ import {
   sha256Hex, signCollectorRequest,
 } from "../src/collector/protocol";
 import normal from "./fixtures/sources/dts-numbered-normal.html?raw";
-import penghuFixture from "./fixtures/sources/dts-six-column-normal.html?raw";
+import penghuFixture from "./fixtures/sources/dts-seven-column-normal.html?raw";
 import chiayiCityEmpty from "./fixtures/sources/chiayi-city/valid-empty.html?raw";
 import chiayiCityNormal from "./fixtures/sources/chiayi-city/normal.html?raw";
 import taoPage1 from "./fixtures/sources/taoyuan/multipage-page1.html?raw";
