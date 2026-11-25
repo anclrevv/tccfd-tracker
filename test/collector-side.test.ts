@@ -3,11 +3,20 @@ import { collectorSource, readCollectorConfig } from "../collector/src/config.ts
 import { fetchCollectorSource } from "../collector/src/fetch-source.ts";
 import { runStaggered } from "../collector/src/scheduler.ts";
 import { clockSkewState } from "../collector/src/doctor-checks.ts";
+import { isPenghuUnverifiedEmpty } from "../collector/src/penghu-empty.ts";
 import taoPage1 from "./fixtures/sources/taoyuan/multipage-page1.html?raw";
 import taoPage2 from "./fixtures/sources/taoyuan/multipage-page2.html?raw";
 import { TAOYUAN_BUNDLE_MEDIA_TYPE } from "../src/sources/adapters/taoyuan.ts";
 
 describe("Pi collector bounded source fetch", () => {
+  it("suppresses only exact header-only Penghu tables without treating them as valid snapshots", () => {
+    const h = ["序號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"].map(x => `<th>${x}</th>`).join("");
+    const empty = `<table id="dataTable"><tr>${h}</tr><!-- <tr><td>sample</td></tr> --></table>`;
+    expect(isPenghuUnverifiedEmpty(empty)).toBe(true);
+    expect(isPenghuUnverifiedEmpty(empty.replace("案別", "未知"))).toBe(false);
+    expect(isPenghuUnverifiedEmpty(empty.replace("</table>", "<tr><td>live</td></tr></table>"))).toBe(false);
+    expect(isPenghuUnverifiedEmpty(empty + empty)).toBe(false);
+  });
   it("accepts only allowlisted registry collector sources", () => {
     expect(collectorSource("tainan-fire").sourceUrl).toContain("tncfd.gov.tw");
     expect(collectorSource("chiayi-city-fire").fetchUrl).toContain("Getfdcaselist.ashx");
