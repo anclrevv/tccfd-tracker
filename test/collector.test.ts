@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
-import worker from "../src/index";
+import worker from "./authorized-worker";
 import { getConfig } from "../src/config";
 import { health } from "../src/api/health";
 import { scheduledSources } from "../src/sources/scheduler";

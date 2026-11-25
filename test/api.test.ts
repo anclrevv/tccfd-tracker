@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
-import worker from "../src/index";
+import worker from "./authorized-worker";
 import { reconcileCases } from "../src/cases/reconcile";
 import type { CaseObservation } from "../src/crawler/types";
 import { publicLocation } from "../src/api/location";
@@ -122,7 +122,7 @@ describe("REST API", () => {
     const response = await request("/api/v1/cases?district=豐原區&source_id=taichung-fire&jurisdiction=TXG&limit=1");
     const body = await response.json() as { data: Array<Record<string, unknown>>; meta: { source: string } };
     expect(response.status).toBe(200);
-    expect(response.headers.get("Cache-Control")).toContain("max-age=10");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(body.data).toHaveLength(1);
     expect(body.data[0]?.district).toBe("豐原區");
     expect(body.data[0]?.source_id).toBe("taichung-fire");

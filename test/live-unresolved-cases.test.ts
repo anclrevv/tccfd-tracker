@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
-import worker from "../src/index";
+import worker from "./authorized-worker";
 import { getConfig } from "../src/config";
 import { runCrawler } from "../src/crawler/run";
 import { sourceDefinition } from "../src/sources/registry";
