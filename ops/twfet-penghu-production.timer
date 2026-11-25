@@ -1,0 +1,12 @@
+[Unit]
+Description=Collect Penghu live snapshot every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+RandomizedDelaySec=15s
+Persistent=false
+Unit=twfet-penghu-production.service
+
+[Install]
+WantedBy=timers.target
