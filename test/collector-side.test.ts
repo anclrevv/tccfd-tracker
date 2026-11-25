@@ -3,11 +3,20 @@ import { collectorSource, readCollectorConfig } from "../collector/src/config.ts
 import { fetchCollectorSource } from "../collector/src/fetch-source.ts";
 import { runStaggered } from "../collector/src/scheduler.ts";
 import { clockSkewState } from "../collector/src/doctor-checks.ts";
+import { isPenghuUnverifiedEmpty } from "../collector/src/penghu-empty.ts";
 import taoPage1 from "./fixtures/sources/taoyuan/multipage-page1.html?raw";
 import taoPage2 from "./fixtures/sources/taoyuan/multipage-page2.html?raw";
 import { TAOYUAN_BUNDLE_MEDIA_TYPE } from "../src/sources/adapters/taoyuan.ts";
 
 describe("Pi collector bounded source fetch", () => {
+  it("suppresses only exact header-only Penghu tables without treating them as valid snapshots", () => {
+    const h = ["序號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"].map(x => `<th>${x}</th>`).join("");
+    const empty = `<table id="dataTable"><tr>${h}</tr><!-- <tr><td>sample</td></tr> --></table>`;
+    expect(isPenghuUnverifiedEmpty(empty)).toBe(true);
+    expect(isPenghuUnverifiedEmpty(empty.replace("案別", "未知"))).toBe(false);
+    expect(isPenghuUnverifiedEmpty(empty.replace("</table>", "<tr><td>live</td></tr></table>"))).toBe(false);
+    expect(isPenghuUnverifiedEmpty(empty + empty)).toBe(false);
+  });
   it("accepts only allowlisted registry collector sources", () => {
     expect(collectorSource("tainan-fire").sourceUrl).toContain("tncfd.gov.tw");
     expect(collectorSource("chiayi-city-fire").fetchUrl).toContain("Getfdcaselist.ashx");
@@ -26,6 +35,16 @@ describe("Pi collector bounded source fetch", () => {
   it("never treats HTTP failure as an empty success", async () => {
     const failed = vi.fn(async () => new Response("bad gateway", { status: 502 }));
     await expect(fetchCollectorSource("tainan-fire", failed as typeof fetch)).rejects.toThrow("HTTP_502");
+  });
+  it("fetches only the configured Penghu HTTP endpoint and rejects redirects", async () => {
+    const url = "http://210.241.42.144:8080/DTS/caselist/html";
+    const fetcher = vi.fn(async (input: string | URL | Request) => {
+      expect(String(input)).toBe(url);
+      return new Response("sample", { headers: { "Content-Type": "text/html" } });
+    });
+    await expect(fetchCollectorSource("penghu-fire", fetcher as typeof fetch)).resolves.toMatchObject({ finalUrl: url, httpStatus: 200 });
+    const redirect = vi.fn(async () => new Response(null, { status: 302, headers: { Location: "/other" } }));
+    await expect(fetchCollectorSource("penghu-fire", redirect as typeof fetch)).rejects.toThrow("REDIRECT_ORIGIN");
   });
   it("returns a hash and metadata without parsing or identity decisions", async () => {
     const fetcher = vi.fn(async () => new Response("<html>sample</html>", { status: 200,

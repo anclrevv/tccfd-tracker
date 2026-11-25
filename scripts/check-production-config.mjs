@@ -28,7 +28,7 @@ if (vars.ENVIRONMENT !== "production") fail("ENVIRONMENT must be production");
 const reviewedIngestOrder = [
   "taichung-fire", "changhua-fire", "keelung-fire", "hsinchu-city-fire", "miaoli-fire", "nantou-fire",
   "yunlin-fire", "tainan-fire", "kaohsiung-fire", "yilan-fire", "chiayi-city-fire", "chiayi-county-fire",
-  "taitung-fire", "taoyuan-fire", "taipei-fire",
+  "taitung-fire", "taoyuan-fire", "taipei-fire", "penghu-fire",
 ];
 const currentIngestCount = 13;
 const ingestSourceIds = (vars.INGEST_SOURCE_IDS ?? "").split(",").map((source) => source.trim()).filter(Boolean);
@@ -39,7 +39,7 @@ if (ingestSourceIds.length < currentIngestCount || ingestSourceIds.join(",") !==
 const reviewedCollectorOrder = [
   "tainan-fire", "kaohsiung-fire", "yilan-fire", "keelung-fire", "hsinchu-city-fire",
   "miaoli-fire", "yunlin-fire", "chiayi-city-fire", "chiayi-county-fire", "taitung-fire",
-  "taoyuan-fire", "taipei-fire",
+  "taoyuan-fire", "taipei-fire", "penghu-fire",
 ];
 const currentCollectorCount = 10;
 const collectorSourceIds = (vars.COLLECTOR_SOURCE_IDS ?? "").split(",").map((source) => source.trim()).filter(Boolean);
@@ -55,7 +55,7 @@ const reviewedPublicPromotionOrder = [
   "taichung-fire", "nantou-fire", "changhua-fire", "tainan-fire",
   "kaohsiung-fire", "yilan-fire", "keelung-fire", "hsinchu-city-fire",
   "miaoli-fire", "yunlin-fire", "chiayi-county-fire", "taitung-fire", "taipei-fire",
-  "taoyuan-fire", "chiayi-city-fire",
+  "taoyuan-fire", "chiayi-city-fire", "penghu-fire",
 ];
 const publicSourceIds = (vars.PUBLIC_SOURCE_IDS ?? "").split(",").map((source) => source.trim()).filter(Boolean);
 const expectedPublicPrefix = reviewedPublicPromotionOrder.slice(0, publicSourceIds.length);
@@ -66,7 +66,7 @@ if (publicSourceIds.some((source) => !ingestSourceIds.includes(source))) fail("P
 if (publicSourceIds.includes("taipei-fire") && !collectorSourceIds.includes("taipei-fire")) {
   fail("Public Taipei requires the reviewed Collector transport");
 }
-for (const source of ["taoyuan-fire", "chiayi-city-fire"]) {
+for (const source of ["taoyuan-fire", "chiayi-city-fire", "penghu-fire"]) {
   if (publicSourceIds.includes(source) && !collectorSourceIds.includes(source)) {
     fail(`Public ${source} requires the reviewed Collector transport`);
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
-import worker from "../src/index";
+import worker from "./authorized-worker";
 import { getConfig } from "../src/config";
 import { health } from "../src/api/health";
 import { scheduledSources } from "../src/sources/scheduler";
@@ -9,6 +9,7 @@ import {
   sha256Hex, signCollectorRequest,
 } from "../src/collector/protocol";
 import normal from "./fixtures/sources/dts-numbered-normal.html?raw";
+import penghuFixture from "./fixtures/sources/dts-seven-column-normal.html?raw";
 import chiayiCityEmpty from "./fixtures/sources/chiayi-city/valid-empty.html?raw";
 import chiayiCityNormal from "./fixtures/sources/chiayi-city/normal.html?raw";
 import taoPage1 from "./fixtures/sources/taoyuan/multipage-page1.html?raw";
@@ -54,6 +55,31 @@ async function observation(html = normal, fetchedAt = new Date().toISOString()) 
 }
 
 describe("collector authenticated local D1 integration", () => {
+  it("ingests Penghu observations without creating permanent cases or losing duplicate rows", async () => {
+    const configured = { ...collectorEnv(), COLLECTOR_SOURCE_IDS: "penghu-fire",
+      INGEST_SOURCE_IDS: "taichung-fire,penghu-fire", PUBLIC_SOURCE_IDS: "taichung-fire,penghu-fire",
+      COLLECTOR_CREDENTIALS: "{}",
+      COLLECTOR_PENGHU_CREDENTIALS: JSON.stringify({ "pi5-test": { secret: SECRET, allowed_sources: ["penghu-fire"] } }),
+    } as unknown as Env;
+    const body = penghuFixture.replace("</table>", penghuFixture.match(/<tr><td>[\s\S]*?<\/tr>/u)![0] + "</table>");
+    const payload = { protocol_version: 1, collector_id: "pi5-test", source_id: "penghu-fire",
+      fetched_at: new Date().toISOString(), http_status: 200, content_type: "text/html",
+      body_encoding: "utf-8", body, body_sha256: await sha256Hex(new TextEncoder().encode(body)),
+      final_url: "http://210.241.42.144:8080/DTS/caselist/html", fetch_duration_ms: 100 };
+    const result = await worker.fetch(await signedRequest(payload), configured);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ accepted: true, row_count: 2, reconciled: false });
+    const listing = await worker.fetch(new Request(BASE + "/api/v1/cases?source_id=penghu-fire"), configured);
+    const json = await listing.json() as { data: Array<{ record_kind: string }> };
+    expect(json.data).toHaveLength(2);
+    expect(json.data.every((row) => row.record_kind === "LIVE_UNRESOLVED")).toBe(true);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM cases WHERE source_id='penghu-fire'").first()).toMatchObject({ n: 0 });
+    const invalid = { ...payload, final_url: "http://210.241.42.144:8080/DTS/caselist/html?other=1" };
+    expect((await worker.fetch(await signedRequest(invalid), configured)).status).toBe(422);
+    const overbroad = { ...configured, COLLECTOR_PENGHU_CREDENTIALS: JSON.stringify({
+      "pi5-test": { secret: SECRET, allowed_sources: ["penghu-fire", "tainan-fire"] } }) } as unknown as Env;
+    expect((await worker.fetch(await signedRequest(payload), overbroad)).status).toBe(401);
+  });
   it("records aggregate pre-dedup telemetry for a tracked Collector source when enabled", async () => {
     const configured = { ...collectorEnv(), IDENTITY_TELEMETRY_ENABLED: "true" } as unknown as Env;
     const accepted = await worker.fetch(await signedRequest(await observation()), configured);

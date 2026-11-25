@@ -20,6 +20,9 @@ const DTS_SCHEMAS: Readonly<Record<string, DtsSchema>> = {
   "kaohsiung-fire": { headers: ["序 號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "caseType", "location", "units", "status"] },
   "yilan-fire": { headers: ["序號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "caseType", "location", "units", "status"] },
   "taitung-fire": { headers: ["序號", "受理時間", "案類", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "location", "units", "status"] },
+  // The HTTP transport is explicitly allowed only for this source. The empty
+  // listing contract remains unverified and is rejected by fetchDts.
+  "penghu-fire": { headers: ["序號", "受理時間", "案類", "發生地點", "派遣分隊", "執行狀況"], fields: ["sequence", "acceptedAt", "caseClass", "location", "units", "status"] },
 };
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", apos: "'", gt: ">", lt: "<", nbsp: " ", quot: "\"" };
@@ -44,11 +47,17 @@ function oneTable(html: string): string {
 }
 
 export function parseDtsHtml(html: string, source: SourceDefinition): { observations: RawCaseObservation[]; headers: string[] } {
-  const schema = DTS_SCHEMAS[source.id];
+  let schema = DTS_SCHEMAS[source.id];
   if (!schema) throw new ParserStructureError(`No DTS schema registered for ${source.id}`);
   const rows = [...oneTable(html).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/giu)].map((match) => match[1]!);
   if (rows.length < 1) throw new ParserStructureError("DTS table has no header row");
   const headers = [...rows[0]!.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/giu)].map((match) => text(match[1]!));
+  // Penghu has been observed with both six and seven columns. Accept the
+  // seven-column form only when its complete header matches exactly.
+  if (source.id === "penghu-fire" && headers.length === 7 &&
+      headers.every((header, index) => header === DTS_SCHEMAS["yunlin-fire"]!.headers[index])) {
+    schema = DTS_SCHEMAS["yunlin-fire"]!;
+  }
   // Tainan's official table was observed with an additional empty column
   // between case class and location. Only accept it while every cell is empty.
   const tainanBlankColumn = source.id === "tainan-fire" && headers.length === 8 && headers[4] === "" &&
@@ -81,6 +90,9 @@ export function parseDtsHtml(html: string, source: SourceDefinition): { observat
       sourceCaseId: null,
     };
   });
+  if (source.id === "penghu-fire" && observations.length === 0) {
+    throw new ParserStructureError("Penghu empty listing is not yet verified");
+  }
   return { observations, headers };
 }
 

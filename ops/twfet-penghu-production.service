@@ -1,0 +1,16 @@
+[Unit]
+Description=TWFET Penghu live snapshot collector (one bounded cycle)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/andrew/twfet-penghu-candidate
+EnvironmentFile=/home/andrew/.config/tccfd-collector/penghu-production.env
+ExecStart=/home/andrew/.local/opt/node-current/bin/node /home/andrew/twfet-penghu-candidate/collector/src/index.ts --source penghu-fire
+TimeoutStartSec=60
+Restart=no
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+UMask=0077

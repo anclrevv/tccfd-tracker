@@ -392,9 +392,9 @@ export async function listCases(request: Request, db: D1Database, config: AppCon
   } }, 200, liveSourceIds.length ? "no-store" : "public, max-age=10, stale-while-revalidate=20");
 }
 
-export async function getCase(caseId: string, db: D1Database, config: AppConfig): Promise<Response> {
+export async function getCase(caseId: string, db: D1Database, config: AppConfig, activeOnly = false): Promise<Response> {
   const publicFilter = trackedPublicSql(config);
-  const row = await db.prepare(`SELECT ${SELECT_COLUMNS} FROM cases WHERE id = ? AND ${publicFilter.sql}`)
+  const row = await db.prepare(`SELECT ${SELECT_COLUMNS} FROM cases WHERE id = ? AND ${publicFilter.sql}${activeOnly ? " AND listing_state = 'ACTIVE'" : ""}`)
     .bind(caseId, ...publicFilter.bindings).first<CaseApiRow>();
   if (!row) return errorResponse(404, "CASE_NOT_FOUND", "Case not found");
   const coordinates = await loadCoordinateMap(db, [row], config);
@@ -414,14 +414,15 @@ interface EventRow {
   created_at: string;
 }
 
-export async function listCaseEvents(caseId: string, db: D1Database, config: AppConfig): Promise<Response> {
+export async function listCaseEvents(caseId: string, db: D1Database, config: AppConfig, activeOnly = false): Promise<Response> {
   const publicFilter = trackedPublicSql(config);
-  const exists = await db.prepare(`SELECT id, district FROM cases WHERE id = ? AND ${publicFilter.sql}`)
+  const exists = await db.prepare(`SELECT id, district FROM cases WHERE id = ? AND ${publicFilter.sql}${activeOnly ? " AND listing_state = 'ACTIVE'" : ""}`)
     .bind(caseId, ...publicFilter.bindings).first<{ id: string; district: string | null }>();
   if (!exists) return errorResponse(404, "CASE_NOT_FOUND", "Case not found");
   const result = await db.prepare(`
     SELECT id, event_type, old_value, new_value, observed_at, created_at
-    FROM case_events WHERE case_id = ? ORDER BY observed_at ASC, id ASC LIMIT 501
+    FROM case_events WHERE case_id = ? ${activeOnly ? "AND EXISTS (SELECT 1 FROM cases WHERE id = case_events.case_id AND listing_state = 'ACTIVE')" : ""}
+    ORDER BY observed_at ASC, id ASC LIMIT 501
   `).bind(caseId).all<EventRow>();
   const hasMore = result.results.length > 500;
   const events = result.results.slice(0, 500);

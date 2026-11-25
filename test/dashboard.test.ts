@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
-import worker from "../src/index";
+import worker from "./authorized-worker";
 import { ANALYTICS_DASHBOARD_JS } from "../src/dashboard/analytics-script";
 import { HISTORY_DASHBOARD_JS } from "../src/dashboard/history-script";
 import { LIVE_DASHBOARD_JS } from "../src/dashboard/live-script";

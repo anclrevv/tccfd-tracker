@@ -22,7 +22,7 @@ async function fixtureVerifier(password: string, salt: Uint8Array): Promise<stri
 
 beforeAll(async () => {
   const salt = Uint8Array.from({ length: 16 }, (_, index) => index + 1);
-  secured = { ...env, ARCHIVE_LOGIN_ENABLED: "true", ARCHIVE_LOGIN_USERNAME: "admin",
+  secured = { ...env, ARCHIVE_LOGIN_ENABLED: "true", ARCHIVE_AUTH_MODE: "legacy", ARCHIVE_LOGIN_USERNAME: "admin",
     ARCHIVE_LOGIN_PASSWORD_HASH: await fixtureVerifier(PASSWORD, salt), ARCHIVE_LOGIN_PEPPER_KEY: PEPPER_HEX,
     ARCHIVE_LOGIN_RATE_KEY: "ab".repeat(32) } as Env & ArchiveLoginEnv;
 });
@@ -58,7 +58,7 @@ describe("archive password login", () => {
     await seedCase(); const id = (await env.DB.prepare("SELECT id FROM cases WHERE source_id='taichung-fire' LIMIT 1").first<{id:string}>())!.id;
     const path = "/api/v1/archive/cases/" + encodeURIComponent(id) + "/note";
     expect((await worker.fetch(request(path), secured)).status).toBe(401);
-    expect((await worker.fetch(request(path), env)).status).toBe(404);
+    expect((await worker.fetch(request(path), env)).status).toBe(503);
     const session = await cookie();
     const put = (note: string, revision: number, origin = BASE) => new Request(BASE + path, { method:"PUT", headers:{ Cookie:session, Origin:origin, "Content-Type":"application/json" }, body:JSON.stringify({note,revision}) });
     expect((await worker.fetch(put("bad",0,"https://evil.example"), secured)).status).toBe(403);
@@ -92,7 +92,7 @@ describe("archive password login", () => {
     expect((await worker.fetch(request("/archive/login"), withoutPepper as Env & ArchiveLoginEnv)).status).toBe(503);
   });
 
-  it("preserves the existing public behavior while disabled", async () => {
+  it("fails closed while the archive guard is disabled", async () => {
     await seedCase();
     const [page, listing, analytics, loginPage] = await Promise.all([
       worker.fetch(request("/history"), env),
@@ -100,11 +100,10 @@ describe("archive password login", () => {
       worker.fetch(request("/api/v1/archive/stats/analytics?days=7"), env),
       worker.fetch(request("/archive/login"), env),
     ]);
-    expect(page.status).toBe(200);
-    expect(listing.status).toBe(200);
-    expect(analytics.status).toBe(200);
-    expect((await listing.json() as { data: unknown[] }).data).toHaveLength(1);
-    expect(loginPage.status).toBe(404);
+    expect(page.status).toBe(503);
+    expect(listing.status).toBe(503);
+    expect(analytics.status).toBe(503);
+    expect(loginPage.status).toBe(503);
   });
 
   it("fails closed if credentials are not configured", async () => {

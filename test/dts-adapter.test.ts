@@ -72,6 +72,28 @@ describe("DTS source family", () => {
     expect(await generateCaseIdentity(first, source.id)).not.toEqual(await generateCaseIdentity(first, "hsinchu-city-fire"));
   });
 
+  it("parses Penghu's six-column listing without assigning an official case ID", () => {
+    const source = sourceDefinition("penghu-fire");
+    const parsed = parseDtsHtml(sixColumn, source);
+    expect(parsed.headers).toEqual(["序號", "受理時間", "案類", "發生地點", "派遣分隊", "執行狀況"]);
+    expect(parsed.observations).toHaveLength(1);
+    expect(parsed.observations[0]).toMatchObject({ caseTypeRaw: "", sourceCaseId: null });
+    expect(() => parseDtsHtml(sixColumn.replace("發生地點", "不明欄位"), source)).toThrow(ParserStructureError);
+    expect(() => parseDtsHtml(sixColumn.replace(/<td>[^<]*<\/td>/u, ""), source)).toThrow(ParserStructureError);
+  });
+
+  it("accepts Penghu's exact seven-column form while rejecting schema drift", () => {
+    const source = sourceDefinition("penghu-fire");
+    const parsed = parseDtsHtml(sevenColumn, source);
+    expect(parsed.headers).toEqual(["序號", "受理時間", "案類", "案別", "發生地點", "派遣分隊", "執行狀況"]);
+    expect(parsed.observations[0]).toMatchObject({ caseTypeRaw: "車禍", sourceCaseId: null });
+    expect(() => parseDtsHtml(sevenColumn.replace("案別", "其他欄位"), source)).toThrow(ParserStructureError);
+  });
+
+  it("does not accept an unverified Penghu empty listing", () => {
+    expect(() => parseDtsHtml(empty.replace("<th>案別</th>", ""), sourceDefinition("penghu-fire"))).toThrow(/empty listing is not yet verified/u);
+  });
+
   it("fails closed when required headers change", () => {
     expect(() => parseDtsHtml(invalid, sourceDefinition("kaohsiung-fire"))).toThrow(ParserStructureError);
   });

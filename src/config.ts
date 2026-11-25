@@ -1,5 +1,6 @@
 import { sourceDefinition, type SourceDefinition } from "./sources/registry";
 import { hasSourceAdapter } from "./sources/adapters";
+import { isAllowedPenghuHttp } from "./sources/transport-policy";
 
 export type TelegramUpdateMode = "edit_only" | "important_events" | "all_events";
 export type PublicLocationPrecision = "FULL" | "ROAD" | "DISTRICT";
@@ -121,7 +122,7 @@ export function getConfig(env: RuntimeConfigEnv): AppConfig {
       throw new Error(`Unavailable source cannot be scheduled: ${source.id}`);
     }
     if (!hasSourceAdapter(source)) throw new Error(`Source adapter is not implemented: ${source.id}`);
-    if (new URL(source.sourceUrl).protocol !== "https:") throw new Error(`Source URL must use HTTPS: ${source.id}`);
+    if (new URL(source.sourceUrl).protocol !== "https:" && !isAllowedPenghuHttp(source.id, source.sourceUrl)) throw new Error(`Source URL must use HTTPS: ${source.id}`);
   }
   const publicRaw = env.PUBLIC_SOURCE_IDS ?? (env.INGEST_SOURCE_IDS ? "" : (legacyEnv.ENABLED_SOURCE_IDS ?? ""));
   const collectorOnlyStaging = env.ENVIRONMENT === "collector-staging" && publicRaw === "none";

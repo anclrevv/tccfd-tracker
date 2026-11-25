@@ -2,6 +2,7 @@ import { fetchCollectorSource } from "./fetch-source.ts";
 import { COLLECTOR_SOURCE_IDS, readCollectorConfig } from "./config.ts";
 import { submitObservation, submitStatus } from "./submit.ts";
 import { runStaggered } from "./scheduler.ts";
+import { isPenghuUnverifiedEmpty } from "./penghu-empty.ts";
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
@@ -27,6 +28,10 @@ async function runSource(id: string): Promise<void> {
     duration_ms: result.durationMs, content_type: result.contentType,
     final_url: result.finalUrl, body_bytes: result.bodyBytes, body_sha256: result.bodySha256,
     dry_run: dryRun }));
+  if (id === "penghu-fire" && isPenghuUnverifiedEmpty(result.body)) {
+    console.log(JSON.stringify({ event: "collector_empty_unverified", source_id: id }));
+    return;
+  }
   if (!dryRun) {
     await submitObservation(config, result);
     await submitStatus(config, id, "HEARTBEAT");
