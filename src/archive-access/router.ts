@@ -199,7 +199,11 @@ export async function routeArchiveAccess(request: Request, db: D1Database, env: 
   let authenticated: boolean;
   try { authenticated = central ? await centralArchiveSessionValid(request, db) : await archiveSessionValid(request, db); }
   catch { return json(503, "login_unavailable"); }
-  if (!authenticated) return page ? redirect(`/archive/login?next=${encodeURIComponent(path)}`) : json(401, "login_required");
+  if (!authenticated) {
+    if (!page) return json(401, "login_required");
+    const next = safeArchiveNext(path + (path === "/history" ? url.search : ""));
+    return redirect(`/archive/login?next=${encodeURIComponent(next)}`);
+  }
   if (page) {
     const response=noStore(routeDashboard(request, true) ?? json(404, "not_found"));
     if (!central || request.method !== 'GET') return response;

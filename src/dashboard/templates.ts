@@ -1,7 +1,7 @@
-const DASHBOARD_ASSET_VERSION = "46";
-const HISTORY_ASSET_VERSION = "10";
-const ANALYTICS_ASSET_VERSION = "4";
-const SYSTEM_HEALTH_ASSET_VERSION = "2";
+const DASHBOARD_ASSET_VERSION = "47";
+const HISTORY_ASSET_VERSION = "11";
+const ANALYTICS_ASSET_VERSION = "5";
+const SYSTEM_HEALTH_ASSET_VERSION = "3";
 
 export const BRAND_SHORT = "TWFET";
 export const BRAND_NAME = "Taiwan Fire &amp; EMS Tracker";
@@ -16,14 +16,16 @@ const HEAD = `<meta charset="utf-8">
   <meta name="description" content="${BRAND_META}：彙整各縣市目前公開可取得的消防與救護即時案件資訊">
   <link rel="stylesheet" href="/dashboard.css?v=${DASHBOARD_ASSET_VERSION}">`;
 
-function header(showLiveStatus: boolean): string {
+function header(currentPath: string): string {
+  const showLiveStatus = currentPath === "/";
+  const links = [["/", "即時總覽"], ["/analytics", "進階分析"], ["/history", "歷史統計"], ["/system-health", "系統狀態"]];
   return `<header class="site-header">
     <a class="brand-wrap" href="/" aria-label="${BRAND_META} 首頁">
       <span class="brand-mark" aria-hidden="true">十</span>
       <span><span class="eyebrow">${BRAND_SHORT}</span><strong>${BRAND_NAME}</strong><small class="brand-subtitle">${BRAND_ZH}</small></span>
     </a>
     <nav class="site-nav" aria-label="主要導覽">
-      <a href="/">即時總覽</a><a href="/analytics">進階分析</a><a href="/history">歷史統計</a><a href="/system-health">系統狀態</a>
+      ${links.map(([path, label]) => `<a href="${path}"${path === currentPath ? ' aria-current="page"' : ""}>${label}</a>`).join("")}
     </nav>
     <div class="header-status">
       ${showLiveStatus ? `<span id="liveIndicator" class="live-indicator"><span class="live-dot" aria-hidden="true"></span><strong>LIVE</strong></span>` : `<span class="live-dot" aria-hidden="true"></span>`}
@@ -48,7 +50,7 @@ export const DASHBOARD_HTML = `<!doctype html>
 </head>
 <body>
   <a class="skip-link" href="#caseFeed">跳到即時案件</a>
-  ${header(true)}
+  ${header("/")}
   <main>
     <section class="live-intro operations-header" aria-labelledby="heroTitle">
       <div class="operations-title"><p class="section-kicker">${BRAND_SHORT} · TAIWAN FIRE &amp; EMS OPERATIONS</p><h1 id="heroTitle">${BRAND_ZH}</h1>
@@ -135,8 +137,8 @@ export const SYSTEM_HEALTH_HTML = "<!doctype html><html lang=\"zh-Hant-TW\"><hea
   HEAD +
   "<title>" + BRAND_SHORT + "｜" + BRAND_NAME + "｜" + BRAND_ZH + "｜系統狀態</title><script src=\"/system-health.js?v=" + SYSTEM_HEALTH_ASSET_VERSION + "\" defer></script>" +
   "</head><body><a class=\"skip-link\" href=\"#sourceHealthList\">跳到來源狀態</a>" +
-  header(false) +
-  "<main><section class=\"hero analytics-hero\" aria-labelledby=\"systemHealthTitle\"><div><p class=\"section-kicker\">" + BRAND_SHORT + " · SYSTEM HEALTH</p><h1 id=\"systemHealthTitle\">" + BRAND_ZH + " · 來源與系統狀態</h1><p class=\"hero-copy\">僅顯示來源運作與資料品質彙總，不包含 Shadow 案件內容。</p></div></section>" +
+  header("/system-health") +
+  "<main><section class=\"hero analytics-hero\" aria-labelledby=\"systemHealthTitle\"><div><p class=\"section-kicker\">" + BRAND_SHORT + " · SYSTEM HEALTH</p><h1 id=\"systemHealthTitle\">來源與系統狀態</h1><p class=\"hero-copy\">僅顯示來源運作與資料品質彙總，不包含 Shadow 案件內容。</p></div></section>" +
   "<section class=\"stat-grid\" aria-label=\"系統狀態摘要\"><article class=\"stat-card stat-accent\"><span>目前狀態</span><strong id=\"healthOverall\">讀取中</strong><small id=\"healthSummary\">正在載入來源健康資料</small></article><article class=\"stat-card\"><span>Collector</span><strong id=\"collectorSummary\">讀取中</strong><small>簽章觀測僅顯示彙總</small></article></section>" +
   "<p id=\"healthExplanation\" class=\"health-explanation\" role=\"status\">正在確認目前同步狀態與品質警示。</p>" +
   "<section class=\"chart-panel source-health-panel\" aria-labelledby=\"sourceHealthTitle\"><div class=\"panel-heading\"><div><p class=\"section-kicker\">SOURCE STATUS</p><h2 id=\"sourceHealthTitle\">各縣市來源與警示原因</h2></div></div><ul id=\"sourceHealthList\" class=\"source-health-list\" aria-live=\"polite\"><li class=\"empty-copy\">正在讀取來源狀態…</li></ul></section></main>" +
@@ -150,37 +152,41 @@ export const HISTORY_HTML = `<!doctype html>
   <script src="/history.js?v=${HISTORY_ASSET_VERSION}" defer></script>
 </head><body>
   <a class="skip-link" href="#historyTable">跳到歷史案件</a>
-  ${header(false)}
+  ${header("/history")}
   <main>
     <section class="hero history-hero" aria-labelledby="historyTitle">
-      <div><p class="section-kicker">${BRAND_SHORT} · DAILY ARCHIVE</p><h1 id="historyTitle">${BRAND_ZH} · 歷史統計</h1><p class="hero-copy">先設定資料範圍與日期，再按「載入日期」查詢。歷史資料保留於資料庫；逐案事件只呈現系統實際觀察到的變更。</p></div>
-      <form id="dateForm" class="date-form"><label>資料範圍<select id="historyScope"><option value="">全台公開來源</option></select></label><label>統計日期<input id="historyDate" type="date" required></label><button class="button button-primary" type="submit">載入日期</button></form>
+      <div><p class="section-kicker">${BRAND_SHORT} · DAILY ARCHIVE</p><h1 id="historyTitle">歷史統計</h1><p class="hero-copy">選擇縣市與日期，查找案件、查看歷程或回顧官方清單。</p></div>
+      <form id="dateForm" class="date-form"><label>資料範圍<select id="historyScope"><option value="">全台公開來源</option></select></label><label>統計日期<input id="historyDate" type="date" required></label><button class="button button-primary" type="submit" disabled>查詢紀錄</button></form>
     </section>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+    <p class="query-feedback" id="historyFeedback" role="status">正在載入可查詢的來源…</p>
     <section id="liveHistoryControls" class="chart-panel" aria-label="官方清單歷史版本" hidden>
-      <div class="panel-heading"><div><p class="section-kicker">OBSERVED LIST HISTORY</p><h2>臺北官方清單紀錄</h2><p>選擇本系統觀察到的完整官方清單版本。這是當時的清單，不代表已確認的逐案永久身分或消防局內部事件時間；內容相同的兩列仍分開保留。</p></div></div>
+      <div class="panel-heading"><div><p class="section-kicker">OBSERVED LIST HISTORY</p><h2 id="liveHistoryTitle">官方清單紀錄</h2><p>每個版本保留當時的完整清單，內容相同的兩列仍分開保留。</p></div></div>
       <label>觀測版本<select id="liveHistoryVersion"></select></label>
       <button id="liveHistoryOlder" class="button button-secondary" type="button" hidden>載入更早版本</button>
       <p id="liveHistoryObserved" role="status"></p>
     </section>
-    <section id="trackedHistorySummary" class="stat-grid" aria-label="指定日期案件摘要">
+    <section hidden id="trackedHistorySummary" class="stat-grid" aria-label="指定日期案件摘要">
       <article class="stat-card stat-accent"><span>當日案件</span><strong id="historyTotal">—</strong><small id="historyDateLabel">Asia/Taipei</small></article>
       <article class="stat-card"><span>歸檔案件</span><strong id="historyArchived">—</strong><small>目前來源未見</small></article>
       <article class="stat-card"><span>出勤最多分隊</span><strong id="historyTopUnit">—</strong><small id="historyTopUnitCount">當日統計</small></article>
       <article class="stat-card"><span>案件最多行政區</span><strong id="historyTopDistrict">—</strong><small id="historyTopDistrictCount">當日統計</small></article>
     </section>
-    <section id="trackedHistoryCharts" class="history-grid" aria-label="每日分布統計">
+    <details id="trackedHistoryCharts" hidden>
+      <summary>每日分布統計</summary>
+      <div class="history-grid">
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">DISTRICT</p><h2>行政區分布</h2></div></div><div id="historyDistrictChart" class="bar-list"></div></article>
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">CASE CLASS</p><h2>案類分布</h2></div></div><div id="historyClassChart" class="bar-list"></div></article>
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">CASE TYPE</p><h2>案別分布</h2></div></div><div id="historyTypeChart" class="bar-list"></div></article>
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">STATUS</p><h2>觀察到的最新狀態</h2></div></div><div id="historyStatusChart" class="bar-list"></div></article>
-    </section>
-    <section class="case-panel history-table-panel">
-      <div class="panel-heading"><div><p class="section-kicker">FULL DAY</p><h2 id="historyTableTitle">當日案件歸檔</h2></div><span id="historyCaseCount" class="count-pill">0 筆</span></div>
+      </div>
+    </details>
+    <section hidden id="historyResults" class="case-panel history-table-panel">
+      <div class="panel-heading"><div><p class="section-kicker">FULL DAY</p><h2 id="historyTableTitle">當日案件歸檔</h2></div><span id="historyCaseCount" role="status" class="count-pill">0 筆</span></div>
       <div class="date-form history-filters" aria-label="篩選已載入的案件">
         <label>關鍵字<input id="historyKeyword" type="search" maxlength="100" placeholder="案類、地點、分隊或狀態"></label>
         <label>案件狀態<select id="historyStatus"><option value="">全部狀態</option><option value="DISPATCHED">已出動</option><option value="ARRIVED_SCENE">已到達</option><option value="TRANSPORTING">送醫中</option><option value="LEFT_HOSPITAL">已離院</option><option value="RETURNING">返隊中</option><option value="RETURNED">已返隊</option><option value="UNKNOWN">未知</option></select></label>
-        <label>列表狀態<select id="historyListing"><option value="">全部列表狀態</option><option value="ACTIVE">官方列表可見</option><option value="NOT_LISTED">已歸檔</option><option value="LIVE_UNRESOLVED">清單觀測列</option></select></label>
+        <label>列表狀態<select id="historyListing"><option value="">全部列表狀態</option><option value="ACTIVE">官方列表可見</option><option value="NOT_LISTED">已歸檔</option></select></label>
         <button id="historyClearFilters" class="button button-quiet" type="button">清除篩選</button>
       </div>
       <p class="analysis-note" id="historyFilterNote">篩選已載入的資料，不會重新查詢資料庫；摘要與圖表仍顯示整日統計。</p>
@@ -198,22 +204,23 @@ export const ANALYTICS_HTML = `<!doctype html>
   <script src="/analytics.js?v=${ANALYTICS_ASSET_VERSION}" defer></script>
 </head><body>
   <a class="skip-link" href="#trendChart">跳到分析圖表</a>
-  ${header(false)}
+  ${header("/analytics")}
   <main>
     <section class="hero analytics-hero" aria-labelledby="analyticsTitle">
-      <div><p class="section-kicker">${BRAND_SHORT} · OBSERVED DATA ANALYTICS</p><h1 id="analyticsTitle">${BRAND_ZH} · 消防災情進階分析</h1>
-        <p class="hero-copy">以系統保存的官方公開列表觀察資料，分析案件量、時段、地區、案類、分隊與資料品質。事件時間代表系統觀察時間，不是消防局內部精確事件時間。</p></div>
+      <div><p class="section-kicker">${BRAND_SHORT} · OBSERVED DATA ANALYTICS</p><h1 id="analyticsTitle">消防災情進階分析</h1>
+        <p class="hero-copy">僅統計可逐案追蹤的來源。事件時間以系統首次觀察到變化的時間為準。</p></div>
       <form id="analyticsForm" class="date-form analytics-range-form"><label>資料範圍<select id="analyticsScope"><option value="">全台公開來源</option></select></label><label>分析期間<select id="analyticsDays"><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option></select></label><button class="button button-primary" type="submit">更新分析</button></form>
     </section>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
-    <section class="stat-grid" aria-label="期間摘要">
+    <p class="query-feedback" id="analyticsFeedback" role="status">正在載入分析資料…</p>
+    <section hidden id="analyticsSummary" class="stat-grid" aria-label="期間摘要">
       <article class="stat-card stat-accent"><span>期間案件</span><strong id="analyticsTotal">—</strong><small id="analyticsRange">Asia/Taipei</small></article>
       <article class="stat-card"><span>每日平均</span><strong id="analyticsAverage">—</strong><small>案件／日</small></article>
       <article class="stat-card"><span>案件尖峰時段</span><strong id="analyticsPeakHour">—</strong><small id="analyticsPeakHourCount">依受理時間</small></article>
       <article class="stat-card"><span>案件最多行政區</span><strong id="analyticsTopDistrict">—</strong><small id="analyticsTopDistrictCount">期間統計</small></article>
     </section>
 
-    <section class="analysis-grid" aria-label="案件趨勢分析">
+    <section hidden id="analyticsCharts" class="analysis-grid" aria-label="案件趨勢分析">
       <article class="chart-panel analysis-wide"><div class="panel-heading"><div><p class="section-kicker">DAILY TREND</p><h2>每日案件趨勢</h2></div><span id="trendCaption" class="count-pill">載入中</span></div><div id="trendChart" class="trend-chart" role="img" aria-label="每日案件數長條圖"></div></article>
       <article class="chart-panel analysis-wide"><div class="panel-heading"><div><p class="section-kicker">TIME OF DAY</p><h2>24 小時受理分布</h2></div></div><div id="hourChart" class="hour-chart" role="img" aria-label="24 小時受理案件分布"></div></article>
       <article class="chart-panel"><div class="panel-heading"><div><p class="section-kicker">WEEKDAY</p><h2>星期分布</h2></div></div><div id="weekdayChart" class="bar-list"></div></article>

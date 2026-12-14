@@ -7,24 +7,42 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
   const statusLabels = { DISPATCHED:"已出動",ARRIVED_SCENE:"已到達",TRANSPORTING:"送醫中",LEFT_HOSPITAL:"已離院",RETURNING:"返隊中",RETURNED:"已返隊",UNKNOWN:"未知狀態" };
   const eventLabels = { CASE_CREATED:"首次觀察",STATUS_CHANGED:"狀態更新",UNITS_CHANGED:"派遣更新",LOCATION_CHANGED:"地點更新",CASE_NOT_LISTED:"離開即時列表",CASE_REAPPEARED:"重新出現",IDENTITY_AMBIGUITY:"識別待確認" };
   const weekdayLabels = { 0:"週日",1:"週一",2:"週二",3:"週三",4:"週四",5:"週五",6:"週六" };
-  const state = { loading:false, sourceId:"" };
+  const state = { loading:false, pending:false, sourceId:"" };
 
   async function getJson(url) {
-    const response = await fetch(url,{ headers:{ Accept:"application/json", "X-Requested-With":"XMLHttpRequest" } });
+    const response = await fetch(url,{ signal:AbortSignal.timeout(45000), headers:{ Accept:"application/json", "X-Requested-With":"XMLHttpRequest" } });
     if (response.status === 401 || response.status === 403) throw new Error("登入已逾時，請重新整理頁面以重新登入。");
     if (!(response.headers.get("content-type") || "").includes("application/json")) throw new Error("登入狀態無法確認，請重新整理頁面。");
     const body = await response.json();
-    if (!response.ok) throw new Error(body && body.error ? body.error.message : "分析資料讀取失敗");
+    if (!response.ok) throw new Error(body?.error?.message || "分析資料讀取失敗");
     return body;
   }
   function showError(error) { const banner = byId("errorBanner"); banner.textContent = error instanceof Error ? error.message : "分析資料讀取失敗"; banner.hidden = false; }
   function scopedParams(values) { const params = new URLSearchParams(values); if (state.sourceId) params.set("source_id",state.sourceId); return params; }
-  async function populateSources() { const meta = await getJson("/api/v1/meta"); const select = byId("analyticsScope"); const fragment = document.createDocumentFragment(); const all = document.createElement("option"); all.value = ""; all.textContent = "全台公開來源"; fragment.append(all); (meta.data.registered_sources || []).filter((source) => source.enabled).forEach((source) => { const option = document.createElement("option"); option.value = source.id; option.textContent = source.municipality; fragment.append(option); }); select.replaceChildren(fragment); }
+  async function populateSources() { const meta = await getJson("/api/v1/meta"); const select = byId("analyticsScope"); const fragment = document.createDocumentFragment(); const all = document.createElement("option"); all.value = ""; all.textContent = "全台公開來源"; fragment.append(all); (meta.data.registered_sources || []).filter((source) => source.enabled && source.identity_mode !== "LIVE_UNRESOLVED").forEach((source) => { const option = document.createElement("option"); option.value = source.id; option.textContent = source.municipality; fragment.append(option); }); select.replaceChildren(fragment); }
   function entries(values, labels) { return Object.entries(values || {}).map(([label,count]) => [labels && labels[label] ? labels[label] : label,Number(count)]).sort((a,b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]),"zh-TW")); }
   function renderBars(targetId, values, labels) {
     const target = byId(targetId); target.replaceChildren(); const rows = entries(values,labels); const max = rows.reduce((value,row) => Math.max(value,row[1]),0);
     if (!rows.length) { const empty = document.createElement("p"); empty.className = "empty-copy"; empty.textContent = "期間內尚無資料"; target.append(empty); return; }
-    const fragment = document.createDocumentFragment(); rows.forEach(([label,count]) => { const row = document.createElement("div"); row.className = "bar-row"; const name = document.createElement("span"); name.textContent = label; const bar = document.createElement("progress"); bar.max = max || 1; bar.value = count; bar.setAttribute("aria-label",label + " " + count + " 件"); const value = document.createElement("span"); value.className = "bar-value"; value.textContent = count + " 件"; row.append(name,bar,value); fragment.append(row); }); target.append(fragment);
+    const collapsible = ["analyticsDistrictChart","analyticsTypeChart","analyticsUnitChart"].includes(targetId) && rows.length > 8;
+    const toggle = document.createElement("button");
+    function draw(expanded) {
+      const fragment = document.createDocumentFragment();
+      (expanded ? rows : rows.slice(0,8)).forEach(([label,count]) => { const row = document.createElement("div"); row.className = "bar-row"; const name = document.createElement("span"); name.textContent = label; const bar = document.createElement("progress"); bar.max = max || 1; bar.value = count; bar.setAttribute("aria-label",label + " " + count + " 件"); const value = document.createElement("span"); value.className = "bar-value"; value.textContent = count + " 件"; row.append(name,bar,value); fragment.append(row); });
+      if (collapsible) {
+        toggle.textContent = expanded ? "收合至前 8 項" : "顯示全部 " + rows.length + " 項";
+        toggle.setAttribute("aria-expanded",String(expanded));
+        fragment.append(toggle);
+      }
+      target.replaceChildren(fragment);
+    }
+    toggle.type = "button";
+    toggle.className = "button button-quiet";
+    toggle.addEventListener("click",() => {
+      draw(toggle.getAttribute("aria-expanded") !== "true");
+      toggle.focus({preventScroll:true});
+    });
+    draw(!collapsible);
   }
   function dateSequence(startDate, days) { const start = Date.parse(startDate + "T00:00:00.000Z"); return Array.from({length:days},(_,index) => new Date(start + index * 86400000).toISOString().slice(0,10)); }
   function renderTrend(data) {
@@ -56,14 +74,25 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
     byId("analyticsTopDistrict").textContent = district ? district[0] : "—"; byId("analyticsTopDistrictCount").textContent = district ? district[1] + " 件" : "期間統計";
   }
   async function loadAnalytics() {
-    if (state.loading) return; state.loading = true; byId("errorBanner").hidden = true; const button = byId("analyticsForm").querySelector("button"); button.disabled = true;
-    try { const result = await getJson("/api/v1/archive/stats/analytics?" + scopedParams({ days:byId("analyticsDays").value }).toString()); const data = result.data; setSummary(data); renderTrend(data); renderHours(data.by_hour || {}); renderBars("weekdayChart",data.by_weekday,weekdayLabels); renderBars("analyticsClassChart",data.by_class); renderBars("analyticsDistrictChart",data.by_district); renderBars("analyticsTypeChart",data.by_type); renderBars("analyticsUnitChart",data.by_unit); renderBars("analyticsStatusChart",data.by_status,statusLabels); renderBars("analyticsEventChart",data.events,eventLabels); renderQuality(data); }
-    catch (error) { showError(error); }
-    finally { state.loading = false; button.disabled = false; }
+    // Serialize expensive reads and coalesce changes into one latest query.
+    if (state.loading) { state.pending = true; return; }
+    byId("analyticsSummary").hidden = byId("analyticsCharts").hidden = true;
+    byId("analyticsFeedback").hidden = false;
+    state.loading = true; byId("errorBanner").hidden = true; const button = byId("analyticsForm").querySelector("button"); button.disabled = true;
+    try { const result = await getJson("/api/v1/archive/stats/analytics?" + scopedParams({ days:byId("analyticsDays").value }).toString()); if (state.pending) return; const data = result.data; setSummary(data); renderTrend(data); renderHours(data.by_hour || {}); renderBars("weekdayChart",data.by_weekday,weekdayLabels); renderBars("analyticsClassChart",data.by_class); renderBars("analyticsDistrictChart",data.by_district); renderBars("analyticsTypeChart",data.by_type); renderBars("analyticsUnitChart",data.by_unit); renderBars("analyticsStatusChart",data.by_status,statusLabels); renderBars("analyticsEventChart",data.events,eventLabels); renderQuality(data);
+      byId("analyticsSummary").hidden = byId("analyticsCharts").hidden = false;
+    }
+    catch (error) { if (!state.pending) showError(error); }
+    finally {
+      state.loading = false;
+      if (state.pending) { state.pending = false; return loadAnalytics(); }
+      button.disabled = false;
+      byId("analyticsFeedback").hidden = true;
+    }
   }
-  async function loadHealth() { try { const response = await fetch("/health",{ cache:"no-store",headers:{Accept:"application/json"} }); renderHealthHeader(await response.json()); } catch { byId("systemState").textContent = "狀態無法取得"; } }
+  async function loadHealth() { try { const response = await fetch("/health",{ cache:"no-store",headers:{Accept:"application/json"} }); const health = await response.json(); if (!health.public_status) throw new Error("Invalid health response"); renderHealthHeader(health); } catch { byId("systemState").textContent = "狀態無法取得"; } }
   byId("analyticsForm").addEventListener("submit",(event) => { event.preventDefault(); void loadAnalytics(); });
   byId("analyticsDays").addEventListener("change",() => { void loadAnalytics(); });
   byId("analyticsScope").addEventListener("change",() => { state.sourceId = byId("analyticsScope").value; void loadAnalytics(); });
-  void populateSources().then(() => loadAnalytics()).catch(showError); void loadHealth();
+  void populateSources().then(() => loadAnalytics()).catch((error) => { byId("analyticsFeedback").hidden = true; showError(error); }).finally(loadHealth);
 })();`;

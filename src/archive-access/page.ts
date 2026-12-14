@@ -2,12 +2,14 @@ import { BRAND_NAME, BRAND_SHORT, BRAND_ZH } from "../dashboard/templates";
 
 const LOGIN_CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
-/** All interpolated values come from the fixed two-path allowlist. */
-export function safeArchiveNext(value: string | null): "/history" | "/analytics" {
+/** Only allow fixed archive paths and an optional canonical source slug. */
+export function safeArchiveNext(value: string | null): string {
+  if (value && /^\/history\?source_id=[a-z0-9-]{1,64}$/u.test(value)) return value;
   return value === "/analytics" ? "/analytics" : "/history";
 }
 
-export function archiveLoginPage(next: "/history" | "/analytics", invalid = false, locked = false): Response {
+export function archiveLoginPage(next: string, invalid = false, locked = false): Response {
+  next = safeArchiveNext(next);
   const body = `<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="theme-color" content="#0b3b46">
 <title>${BRAND_SHORT}｜歷史資料登入</title><style>
