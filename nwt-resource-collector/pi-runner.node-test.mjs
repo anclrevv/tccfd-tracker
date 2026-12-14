@@ -34,3 +34,19 @@ test("rejects a generic 200 response that does not confirm persistence", async (
     return Response.json({ ok: true });
   }), /NWT_RESOURCE_INGEST_REJECTED_RESPONSE/);
 });
+
+for (const [stage, code, expected] of [
+  ["UPSTREAM", "UND_ERR_CONNECT_TIMEOUT", "CONNECT_TIMEOUT"],
+  ["UPSTREAM", "CERT_HAS_EXPIRED", "TLS_CERT_EXPIRED"],
+  ["INGEST", "UND_ERR_CONNECT_TIMEOUT", "CONNECT_TIMEOUT"],
+  ["INGEST", "sensitive unknown value", "NETWORK"],
+]) {
+  test(`classifies ${stage} ${expected} without logging upstream data or retrying`, async () => {
+    let calls = 0;
+    await assert.rejects(() => submitNwtOfficialSnapshot(settings, async () => {
+      if (++calls === 1 && stage === "INGEST") return Response.json(official);
+      throw new TypeError("private URL", { cause: { code } });
+    }), { message: `NWT_RESOURCE_${stage}_${expected}` });
+    assert.equal(calls, stage === "UPSTREAM" ? 1 : 2);
+  });
+}

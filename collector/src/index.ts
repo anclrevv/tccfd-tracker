@@ -1,3 +1,4 @@
+import { networkErrorKind } from "../../src/collector/network-error.ts";
 import { fetchCollectorSource } from "./fetch-source.ts";
 import { COLLECTOR_SOURCE_IDS, readCollectorConfig } from "./config.ts";
 import { submitObservation, submitStatus } from "./submit.ts";
@@ -19,7 +20,9 @@ async function runSource(id: string): Promise<void> {
   try {
     result = await fetchCollectorSource(id);
   } catch (error) {
-    const kind = error instanceof Error ? error.message.slice(0, 80) : "UNKNOWN";
+    const kind = id === "taitung-fire" && error instanceof TypeError && error.message === "fetch failed"
+      ? networkErrorKind(error)
+      : error instanceof Error ? error.message.slice(0, 80) : "UNKNOWN";
     console.error(JSON.stringify({ event: "collector_fetch_failed", source_id: id, error_kind: kind }));
     if (!dryRun) await submitStatus(config, id, "FETCH_FAILURE", kind);
     throw error;

@@ -1,3 +1,4 @@
+import { networkErrorKind } from "../src/collector/network-error";
 import { describe, expect, it, vi } from "vitest";
 import { collectorSource, readCollectorConfig } from "../collector/src/config.ts";
 import { fetchCollectorSource } from "../collector/src/fetch-source.ts";
@@ -109,4 +110,12 @@ describe("Pi collector bounded source fetch", () => {
     expect(clockSkewState("Fri, 02 Oct 2026 00:06:00 GMT", now)).toBe("OUT_OF_TOLERANCE");
     expect(clockSkewState(null, now)).toBe("UNKNOWN");
   });
+});
+
+it("distinguishes expired HTTPS from an unreachable host and never exposes exception text", () => {
+  const failed = (code: string) => new TypeError("fetch failed", { cause: { code } });
+  expect(networkErrorKind(failed("CERT_HAS_EXPIRED"))).toBe("TLS_CERT_EXPIRED");
+  expect(networkErrorKind(failed("UND_ERR_CONNECT_TIMEOUT"))).toBe("CONNECT_TIMEOUT");
+  expect(networkErrorKind(failed("private information"))).toBe("NETWORK");
+  expect(networkErrorKind(new DOMException("private", "TimeoutError"))).toBe("TIMEOUT");
 });
