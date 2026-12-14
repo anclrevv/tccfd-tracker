@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("列表案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=46"');
+    expect(html).toContain('src="/dashboard.js?v=47"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=46"');
+    expect(html).toContain('href="/dashboard.css?v=47"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -180,7 +180,7 @@ describe("Dashboard", () => {
     expect(js).toContain('getNwtResources()');
     expect(js).toContain('"/api/resources/new-taipei"');
     expect(js).toContain("function syncNwtResources(snapshot)");
-    expect(js).toContain("function clearNwtResourceRoute()");
+    expect(js).toContain("function clearNwtResourceRoute(keepHospitalId = null)");
     expect(js).toContain("function clearNwtResourcePresentation()");
     expect(js).toContain("function hideNwtResourcePresentation()");
     expect(js).toContain("function showNwtResourceExpired()");
@@ -303,7 +303,7 @@ describe("Dashboard", () => {
     expect(html).toContain("歷史統計");
     expect(html).toContain("當日案件歸檔");
     expect(html).toContain('type="date"');
-    expect(html).toContain('src="/history.js?v=10"');
+    expect(html).toContain('src="/history.js?v=11"');
     expect(html).toContain('id="liveHistoryVersion"');
     expect(html).toContain("內容相同的兩列仍分開保留");
     expect(html).toContain("案類分布");
@@ -330,7 +330,7 @@ describe("Dashboard", () => {
     expect(html).toContain("24 小時受理分布");
     expect(html).toContain("分隊派遣觀察量");
     expect(html).toContain("資料品質與來源可靠性");
-    expect(html).toContain('src="/analytics.js?v=4"');
+    expect(html).toContain('src="/analytics.js?v=5"');
     expect(html).toContain('id="analyticsScope"');
     expect(js).toContain('"/api/v1/archive/stats/analytics?" + scopedParams({ days:');
     expect(js).toContain("eventLabels");

@@ -21,7 +21,7 @@ export const SYSTEM_HEALTH_JS = `(() => {
     node.append(info,state,evidence);return node;
   }
   async function load(){
-    const response=await fetch('/health',{cache:'no-store',headers:{Accept:'application/json'}});const health=await response.json();
+    const response=await fetch('/health',{cache:'no-store',signal:AbortSignal.timeout(20000),headers:{Accept:'application/json'}});const health=await response.json();
     if(!health.public_status||!health.ingestion_status)throw new Error('Invalid health response');
     const view=renderHealthHeader(health);byId('healthOverall').textContent=view.title;
     byId('healthSummary').textContent='公開來源 '+health.public_status.healthy_sources+'/'+health.public_status.enabled_sources+' 正常 · 全部接收來源 '+health.ingestion_status.healthy_sources+'/'+health.ingestion_status.enabled_sources+' 正常';
@@ -29,5 +29,8 @@ export const SYSTEM_HEALTH_JS = `(() => {
     byId('collectorSummary').textContent=health.collector.enabled?'運作中 · '+health.collector.active_sources+' 個來源':'未啟用';
     const list=byId('sourceHealthList');list.replaceChildren();Object.values(health.ingestion_sources||{}).sort((a,b)=>String(a.municipality).localeCompare(String(b.municipality),'zh-Hant')).forEach(source=>list.append(row(source)));
   }
-  load().catch(()=>{byId('healthOverall').textContent='暫時無法讀取';byId('healthSummary').textContent='請稍後重新整理';byId('systemState').textContent='系統狀態無法取得';});
+  load().catch(()=>{byId('healthOverall').textContent='暫時無法讀取';byId('collectorSummary').textContent='無法確認';
+    byId('sourceHealthList').replaceChildren();
+    byId('healthExplanation').textContent='未取得來源狀態，請稍後再試。';
+    const retry=document.createElement('button');retry.className='button button-quiet';retry.textContent='重新載入';retry.addEventListener('click',()=>location.reload());byId('healthSummary').replaceChildren(retry);byId('systemState').textContent='系統狀態無法取得';});
 })()`;

@@ -9,6 +9,7 @@ const labels = { DISPATCHED:"已出動", UNKNOWN:"未知" };
 describe("history local filtering", () => {
   it("matches displayed fields and normalizes case and width", () => {
     expect(filter([first,second]," 水湳分隊 ","","",labels)).toEqual([first]);
+    expect(filter([first,second],"台中","","",labels)).toEqual([first]);
     expect(filter([first,second],"車禍","","",labels)).toEqual([second]);
     expect(filter([first,second],"已出動","","",labels)).toEqual([first]);
     expect(filter([{location:"ABC１２"}],"abc12","","",labels)).toHaveLength(1);

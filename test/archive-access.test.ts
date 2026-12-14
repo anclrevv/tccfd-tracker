@@ -166,6 +166,31 @@ describe("archive password login", () => {
     expect((await worker.fetch(login(), secured)).status).toBe(429);
   });
 
+  it("retains a canonical county selection through login without forwarding arbitrary query data", async () => {
+    const next = "/history?source_id=penghu-fire";
+    const redirect = await worker.fetch(request(next), secured);
+    expect(redirect.headers.get("location")).toBe("/archive/login?next=" + encodeURIComponent(next));
+    const page = await worker.fetch(request(redirect.headers.get("location")!), secured);
+    expect(await page.text()).toContain('value="' + next + '"');
+    expect((await worker.fetch(login(PASSWORD, next), secured)).headers.get("location")).toBe(next);
+    for (const suffix of ["&next=//other.example", "%22", '" onclick="x']) {
+      expect((await worker.fetch(login(PASSWORD, next + suffix), secured)).headers.get("location")).toBe("/history");
+    }
+  });
+
+  it("keeps archived details and events private even when the guard is switched off", async () => {
+    await seedCase();
+    const id = (await env.DB.prepare("SELECT id FROM cases LIMIT 1").first<{id:string}>())!.id;
+    await env.DB.prepare("UPDATE cases SET listing_state='NOT_LISTED' WHERE id=?").bind(id).run();
+    const session = await cookie();
+    const disabled = { ...secured, ARCHIVE_LOGIN_ENABLED: "false" };
+    for (const path of ["/api/v1/cases/" + id, "/api/v1/cases/" + id + "/events"]) {
+      expect((await worker.fetch(request(path, session), secured)).status).toBe(200);
+      expect((await worker.fetch(request(path), secured)).status).toBe(404);
+      expect((await worker.fetch(request(path, session), disabled)).status).toBe(404);
+    }
+  });
+
   it("rejects cross-site login and open redirects, and revokes logout sessions", async () => {
     expect((await worker.fetch(login(PASSWORD, "/history", "https://attacker.example"), secured)).status).toBe(403);
     const response = await worker.fetch(login(PASSWORD, "https://attacker.example/"), secured);
