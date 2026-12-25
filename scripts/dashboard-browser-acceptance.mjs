@@ -33,7 +33,7 @@ try {
       if(url.host==='unpkg.com')return r.fulfill({path:join(dist, path.endsWith('.css') ? 'leaflet.css' : 'leaflet.js'),headers:{'access-control-allow-origin':'*'}});
       if(url.host!=='fixture.test')return r.fulfill({status:204});
       if(files[path])return r.fulfill({body:files[path],contentType:path.endsWith('js')?'text/javascript':path.endsWith('css')?'text/css':'text/html; charset=utf-8'});
-      if(path.endsWith('/health/compact'))return r.fulfill({json:{...health,sources:{
+      if(path.endsWith('/health/compact'))return healthFailure ? r.fulfill({status:503,json:{error:'failed'}}) : r.fulfill({json:{...health,sources:{
         'kaohsiung-fire':{municipality:'高雄市',freshness:sourceRecovered?'fresh':'stale',status:sourceRecovered?'healthy':'degraded',lastSuccessfulFetch:sourceRecovered?now:null},
         'taichung-fire':{municipality:'臺中市',freshness:'fresh',status:'healthy',lastSuccessfulFetch:now}
       }}});
@@ -69,6 +69,11 @@ try {
         assert.equal(await p.innerText('[data-case-id="case0"] .status-badge'),'已出動');
         const delayedRow = p.locator('[data-case-id="case21"]');
         assert.match(await delayedRow.innerText(),/來源逾時/);
+        healthFailure = true;
+        await p.click('#refreshButton');
+        await p.waitForFunction(()=>document.querySelector('[data-case-id="case0"]').innerText.includes('時效未知'));
+        assert.match(await delayedRow.innerText(),/狀態待確認/);
+        healthFailure = false;
         sourceRecovered = true;
         await p.click('#refreshButton');
         await p.waitForFunction(()=>document.querySelector('[data-case-id="case21"] .status-badge')?.textContent==='已出動');
