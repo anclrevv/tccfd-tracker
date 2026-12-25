@@ -333,8 +333,15 @@ export const LIVE_DASHBOARD_JS = `(() => {
       const text = document.createElement("span"); text.textContent = label + " " + count; button.append(text); button.addEventListener("click",() => { state.quickStatus = value; byId("statusFilter").value = ""; renderQuickFilters(); renderFilteredView(); }); fragment.append(button); });
     target.replaceChildren(fragment);
   }
+  let staleSources = new Set();
+  function statusUnconfirmed(item) {
+    return item.record_kind !== "LIVE_UNRESOLVED" && staleSources.has(item.source_id);
+  }
+  function displayStatus(item) {
+    return statusUnconfirmed(item) ? "狀態待確認" : (item.raw_status || statusFor(item)[0]);
+  }
   function makeStatusBadge(item) {
-    const meta = statusFor(item); const badge = document.createElement("span"); badge.className = "status-badge " + meta[1]; const dot = document.createElement("span"); dot.className = "status-dot"; dot.setAttribute("aria-hidden","true"); badge.append(dot,document.createTextNode(item.raw_status || meta[0])); return badge;
+    const meta = statusUnconfirmed(item) ? statusMeta.UNKNOWN : statusFor(item); const badge = document.createElement("span"); badge.className = "status-badge " + meta[1]; const dot = document.createElement("span"); dot.className = "status-dot"; dot.setAttribute("aria-hidden","true"); badge.append(dot,document.createTextNode(displayStatus(item))); return badge;
   }
   function makeTag(text,className) { const tag = document.createElement("span"); tag.className = className; tag.textContent = text; return tag; }
   function createCaseItem(item) {
@@ -350,12 +357,13 @@ export const LIVE_DASHBOARD_JS = `(() => {
     row.addEventListener("click",() => { if (mapSelectable) selectCase(item.id,{scroll:false,popup:true,revealMap:true}); }); row.addEventListener("keydown",(event) => { if (mapSelectable && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); selectCase(item.id,{scroll:false,popup:true,revealMap:true}); } }); return row;
   }
   function updateCaseItem(row,item,types) {
-    row.setAttribute("aria-label",(item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + (item.raw_status || statusFor(item)[0]) + (item.record_kind === "LIVE_UNRESOLVED" && item.coordinates ? "；行政區代表點，非案件發生位置；無永久案件歷程" : ""));
+    row.setAttribute("aria-label",(item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + displayStatus(item) + (item.record_kind === "LIVE_UNRESOLVED" && item.coordinates ? "；行政區代表點，非案件發生位置；無永久案件歷程" : ""));
     row.classList.toggle("is-selected",state.selectedId === item.id); row.classList.toggle("is-hovered",state.hoveredId === item.id); row.classList.remove("is-entering","is-reappeared","is-status-changed","is-units-changed","is-leaving");
     const time = row.querySelector(".case-time"); time.querySelector(".case-time-icon").replaceChildren(caseIcon(item)); time.querySelector("strong").textContent = acceptedTime(item); time.querySelector("span").textContent = relativeTime(item.accepted_at);
     const title = row.querySelector(".case-title"); title.querySelector("strong").textContent = (item.district || "未提供") + " · " + (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別"); const tagSlot = title.querySelector("span:last-child"); tagSlot.replaceChildren();
     if (!state.scopeSourceId && item.municipality) tagSlot.append(makeTag(item.municipality,"municipality-badge"));
-    if (item.record_kind === "LIVE_UNRESOLVED") tagSlot.append(makeTag(item.snapshot_freshness === "STALE" ? "官方即時資料 · 可能過期" : "官方即時資料","motion-label"));
+    if (item.record_kind === "LIVE_UNRESOLVED") tagSlot.append(makeTag(item.snapshot_freshness === "STALE" ? "官方即時資料 · 可能過期" : "官方即時資料",item.snapshot_freshness === "STALE" ? "source-stale-badge" : "motion-label"));
+    if (statusUnconfirmed(item)) tagSlot.append(makeTag("來源逾時","source-stale-badge"));
     if (types.includes("CASE_CREATED")) { const badge = makeTag("NEW","new-badge"); tagSlot.append(badge); setTimeout(() => badge.remove(),4500); }
     if (types.includes("CASE_REAPPEARED")) tagSlot.append(makeTag("↺ 重新出現","motion-label"));
     row.querySelector(".case-location").textContent = item.location || "未提供地點"; row.querySelector(".case-units").textContent = (item.dispatch_units || []).join(" + ") || "未提供派遣分隊";
@@ -366,7 +374,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
   function renderFeed(changes) {
     if (state.mapResourceFocus) { renderNwtTaskFeed(); return; }
     byId("caseFeedTitle").textContent = "即時案件";
-    byId("caseFeedDescription").textContent = "目前仍出現在消防局即時災情列表中的案件";
+    byId("caseFeedDescription").textContent = "各消防局最近一次成功取得的案件清單";
     byId("quickFilters").hidden = false; byId("filterForm").hidden = false; byId("caseHistoryLink").hidden = false;
     const scopedSource = state.sourceMeta && Array.isArray(state.sourceMeta.registered_sources)
       ? state.sourceMeta.registered_sources.find((source) => source.id === state.scopeSourceId) : null;
@@ -628,7 +636,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
   function syncMarkers(changes,fromRefresh) {
     if (!initializeMap()) return; const changesById = changeMap(changes); const mappable = activeMapCases(); const wanted = new Set(); let approximateCount = 0; const positionEvents = [];
     mappable.forEach((item) => {
-      const coordinates = safeCoordinates(item); if (!coordinates) return; wanted.add(item.id); if (item.coordinate_precision === "DISTRICT") approximateCount += 1; const types = (changesById.get(item.id) || []).slice(); const existing = state.markers.get(item.id); const label = (item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + (item.raw_status || statusFor(item)[0]) + (item.record_kind === "LIVE_UNRESOLVED" ? "；行政區代表點，非案件發生位置" : "");
+      const coordinates = safeCoordinates(item); if (!coordinates) return; wanted.add(item.id); if (item.coordinate_precision === "DISTRICT") approximateCount += 1; const types = (changesById.get(item.id) || []).slice(); const existing = state.markers.get(item.id); const label = (item.district || "未提供行政區") + " " + (item.case_class || "未分類案類") + " " + (item.case_type || "未分類案別") + " " + displayStatus(item) + (item.record_kind === "LIVE_UNRESOLVED" ? "；行政區代表點，非案件發生位置" : "");
       if (!existing && state.initialized && fromRefresh && state.positions.has(item.id) && state.positions.get(item.id) === null) { types.push("MAP_POSITION_UPDATED"); positionEvents.push({caseId:item.id,type:"MAP_POSITION_UPDATED"}); }
       if (existing) {
         if (existing.removeTimer) { clearTimeout(existing.removeTimer); existing.removeTimer = null; const shell = existing.marker.getElement() && existing.marker.getElement().querySelector(".case-marker-shell"); if (shell) shell.classList.remove("is-leaving"); }
@@ -804,7 +812,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const request = ++detailRequest;
     byId("detailTitle").textContent = "案件詳情";
     const dialog = byId("caseDialog"); const content = byId("detailContent"); content.replaceChildren(makeTag("正在讀取案件詳情…","empty-copy")); if (typeof dialog.showModal === "function" && !dialog.open) dialog.showModal(); else dialog.setAttribute("open","");
-    try { const [caseResult,eventResult] = await Promise.all([getJson("/api/v1/cases/" + encodeURIComponent(id)),getJson("/api/v1/cases/" + encodeURIComponent(id) + "/events")]); if (request !== detailRequest || !dialog.open) return; const item = caseResult.data; byId("detailTitle").textContent = (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別") + " · " + (item.district || "未提供"); const summary = document.createElement("section"); summary.className = "detail-summary"; addDetailField(summary,"受理時間",acceptedTime(item) + "（" + relativeTime(item.accepted_at) + "）"); addDetailField(summary,"案類",item.case_class || "未分類"); addDetailField(summary,"案別",item.case_type || "未分類"); addDetailField(summary,"地點",item.location || "未提供"); addDetailField(summary,"派遣分隊",(item.dispatch_units || []).join("、") || "未提供"); addDetailField(summary,"目前觀察狀態",item.raw_status || statusFor(item)[0]); const note = document.createElement("p"); note.className = "timeline-note"; note.textContent = "以下時間是系統第一次觀察到變化的時間，不是消防局內部精確事件發生時間。相同分鐘的不同變化仍會分開列出。"; const timeline = document.createElement("ol"); timeline.className = "timeline"; const events = eventResult && Array.isArray(eventResult.data) ? eventResult.data : []; events.forEach((event,index) => timeline.append(renderTimelineEvent(event,index))); if (!events.length) { const empty = document.createElement("li"); empty.className = "timeline-empty"; empty.textContent = "目前沒有可顯示的案件事件。"; timeline.append(empty); } content.replaceChildren(summary,note,timeline); if (eventResult && eventResult.meta && eventResult.meta.has_more) { const limit = Number(eventResult.meta.event_history_limit) || events.length; const limited = document.createElement("p"); limited.className = "timeline-note"; limited.textContent = "為維持頁面效能，目前僅顯示最早的 " + limit + " 筆歷程。"; content.append(limited); } }
+    try { const [caseResult,eventResult] = await Promise.all([getJson("/api/v1/cases/" + encodeURIComponent(id)),getJson("/api/v1/cases/" + encodeURIComponent(id) + "/events")]); if (request !== detailRequest || !dialog.open) return; const item = caseResult.data; byId("detailTitle").textContent = (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別") + " · " + (item.district || "未提供"); const summary = document.createElement("section"); summary.className = "detail-summary"; addDetailField(summary,"受理時間",acceptedTime(item) + "（" + relativeTime(item.accepted_at) + "）"); addDetailField(summary,"案類",item.case_class || "未分類"); addDetailField(summary,"案別",item.case_type || "未分類"); addDetailField(summary,"地點",item.location || "未提供"); addDetailField(summary,"派遣分隊",(item.dispatch_units || []).join("、") || "未提供"); addDetailField(summary,statusUnconfirmed(item) ? "最後觀測狀態（來源逾時）" : "目前觀察狀態",item.raw_status || statusFor(item)[0]); const note = document.createElement("p"); note.className = "timeline-note"; note.textContent = "以下時間是系統第一次觀察到變化的時間，不是消防局內部精確事件發生時間。相同分鐘的不同變化仍會分開列出。"; const timeline = document.createElement("ol"); timeline.className = "timeline"; const events = eventResult && Array.isArray(eventResult.data) ? eventResult.data : []; events.forEach((event,index) => timeline.append(renderTimelineEvent(event,index))); if (!events.length) { const empty = document.createElement("li"); empty.className = "timeline-empty"; empty.textContent = "目前沒有可顯示的案件事件。"; timeline.append(empty); } content.replaceChildren(summary,note,timeline); if (eventResult && eventResult.meta && eventResult.meta.has_more) { const limit = Number(eventResult.meta.event_history_limit) || events.length; const limited = document.createElement("p"); limited.className = "timeline-note"; limited.textContent = "為維持頁面效能，目前僅顯示最早的 " + limit + " 筆歷程。"; content.append(limited); } }
     catch (error) { if (request !== detailRequest || !dialog.open) return; content.replaceChildren(makeTag(error instanceof Error ? error.message : "案件詳情讀取失敗","empty-copy")); }
   }
   function updateMetric(id,value) { const target = byId(id); const next = String(value); if (target.textContent === next) return; const animate = state.metricInitialized && !reducedMotion.matches; target.textContent = next; if (animate) { target.classList.remove("metric-updated"); requestAnimationFrame(() => target.classList.add("metric-updated")); setTimeout(() => target.classList.remove("metric-updated"),300); } }
@@ -820,7 +828,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     const sources = data.sources || {}; const healthSources = Object.values(sources); const degraded = healthSources.filter((source) => source.status !== "healthy");
     renderHealthHeader(data); const stateLink = byId("systemState");
     const degradedNames = degraded.map((source) => { const reasons = Array.isArray(source.reasons) ? source.reasons : []; return source.municipality + " · " + (copy[reasons[0]] || "資料需留意"); }); if (degradedNames.length) stateLink.title = degradedNames.join("；");
-    const scopedHealth = state.scopeSourceId ? sources[state.scopeSourceId] : null; const lastSuccessfulFetch = (scopedHealth && scopedHealth.lastSuccessfulFetch) || (data.source && data.source.lastSuccessfulFetch) || healthSources.map((source) => source.lastSuccessfulFetch).filter(Boolean).sort().at(-1); const text = lastSuccessfulFetch ? "資料同步 " + timeFormatter.format(new Date(lastSuccessfulFetch)) : "尚無成功同步"; byId("headerLastUpdated").textContent = text; byId("operationsLastUpdated").textContent = text; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy");
+    const scopedHealth = state.scopeSourceId ? sources[state.scopeSourceId] : null; const lastSuccessfulFetch = state.scopeSourceId && !state.mapResourceFocus ? scopedHealth?.lastSuccessfulFetch : (data.source && data.source.lastSuccessfulFetch) || healthSources.map((source) => source.lastSuccessfulFetch).filter(Boolean).sort().at(-1); const text = scopedHealth && staleSources.has(state.scopeSourceId) ? "來源逾時 · 等待同步" : lastSuccessfulFetch ? "資料同步 " + timeFormatter.format(new Date(lastSuccessfulFetch)) : "尚無成功同步"; byId("headerLastUpdated").textContent = text; byId("operationsLastUpdated").textContent = text; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy");
   }
   function applyCases(next,silent) {
     // Resource view receives the nationwide feed. Count before narrowing the displayed list.
@@ -881,6 +889,14 @@ export const LIVE_DASHBOARD_JS = `(() => {
       if (scopeEpoch !== state.scopeEpoch) return;
       REFRESH_KINDS.forEach((kind) => { if (results[kind]) recordRefreshResult(kind,results[kind].status === "fulfilled"); });
       if (results.meta && results.meta.status === "fulfilled") { state.sourceMeta = results.meta.value.data; populateScopeSelector(); updateSummaryVisibility(); }
+      if (results.health?.status === "fulfilled") {
+        const nextStale = new Set(Object.entries(results.health.value.sources || {})
+          .filter(([,source]) => source.freshness === "stale" || source.freshness === "unknown")
+          .map(([id]) => id));
+        const changed = nextStale.size !== staleSources.size || [...nextStale].some(id => !staleSources.has(id));
+        staleSources = nextStale;
+        if (changed && results.cases?.status !== "fulfilled" && !state.mapResourceFocus) renderFilteredView();
+      }
       if (results.cases && results.cases.status === "fulfilled") { applyCases(results.cases.value,silent); casesUpdated = true; byId("errorBanner").hidden = true; pulseLiveIndicator(); }
       else if (results.cases) { failed = true; showError(results.cases.reason instanceof Error ? results.cases.reason.message : "即時案件讀取失敗"); }
       if (results.stats && results.stats.status === "fulfilled") applySummary(results.stats.value.data); else if (results.stats) failed = true;
