@@ -1,5 +1,6 @@
 import { routeApi } from "./api/router";
 import { routeCollector } from "./collector/ingest";
+import { collectNwtIfDue } from "./resources/new-taipei-schedule";
 import { routeNwtResourceIngest } from "./resources/new-taipei-ingest";
 import { getConfig } from "./config";
 import { SourceFetchError } from "./crawler/fetch";
@@ -157,7 +158,10 @@ export default {
     const scheduledTime = Number.isFinite(controller.scheduledTime)
       ? new Date(controller.scheduledTime)
       : new Date();
+    const resource = collectNwtIfDue(env, scheduledTime);
+    if (ctx) ctx.waitUntil(resource);
     const config = await scheduledRun(env, scheduledTime);
+    if (!ctx) await resource;
     // Monitoring has no official fetch or ingestion side effects. Keep it
     // after the authoritative crawl and make its fault boundary explicit.
     const opsEnv = env as Env & { OPS_TELEGRAM_BOT_TOKEN?: string };

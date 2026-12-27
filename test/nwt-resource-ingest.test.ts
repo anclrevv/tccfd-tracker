@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { collectNwtIfDue } from "../src/resources/new-taipei-schedule";
 import { env } from "cloudflare:workers";
 import worker from "../src/index";
 import { canonicalSignature, NWT_RESOURCE_INGEST_PATH, sha256Hex, signCollectorRequest } from "../src/collector/protocol";
@@ -78,5 +79,41 @@ describe("isolated New Taipei resource ingest", () => {
     expect(await storedNwtResourceSnapshot(env.DB, new Date(snapshotTime + NWT_RESOURCE_FRESH_TTL_MS - 1))).toMatchObject({ stale: false });
     expect(await storedNwtResourceSnapshot(env.DB, new Date(snapshotTime + NWT_RESOURCE_FRESH_TTL_MS + 1))).toMatchObject({ stale: true });
     expect(await storedNwtResourceSnapshot(env.DB, new Date(snapshotTime + NWT_RESOURCE_STALE_TTL_MS + 1))).toBeNull();
+  });
+});
+
+describe("scheduled Worker collection", () => {
+  const due = new Date("2026-12-26T14:45:00Z");
+  const enabled = { DB: env.DB, NWT_RESOURCE_CRON_ENABLED: "true" };
+  it("runs every five minutes only when enabled and stores an uncached projection", async () => {
+    const get = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      expect(new Request(url, init).redirect).toBe("manual");
+      return Response.json(fixture);
+    });
+    await collectNwtIfDue({ DB: env.DB }, due, get);
+    await collectNwtIfDue(enabled, new Date(+due + 60000), get);
+    expect(get).not.toHaveBeenCalled();
+    await collectNwtIfDue(enabled, due, get);
+    expect(get).toHaveBeenCalledTimes(1);
+    const response = await routeNwtResources(new Request(BASE + "/api/resources/new-taipei"), true, get, env.DB);
+    expect(await response?.json()).toMatchObject({ data: { stale: false, hospitals: [{}, {}] } });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM cases").first()).toMatchObject({ n: 0 });
+  });
+  it("preserves signed data through redirects, invalid data, outages and races", async () => {
+    const initial = new Date(Date.now() - 60000).toISOString();
+    expect((await worker.fetch(await request(await payload(initial)), configured())).status).toBe(200);
+    for (const get of [
+      async () => Response.redirect("https://example.org"),
+      async () => Response.json({}),
+      async () => { throw new Error("offline"); },
+    ]) {
+      await collectNwtIfDue(enabled, due, get);
+      expect((await storedNwtResourceSnapshot(env.DB))?.observed_at).toBe(initial);
+    }
+    const newer = new Date(Date.now() + 30000).toISOString();
+    expect((await worker.fetch(await request(await payload(newer)), configured())).status).toBe(200);
+    await collectNwtIfDue(enabled, due, async () => Response.json(fixture));
+    expect((await storedNwtResourceSnapshot(env.DB))?.observed_at).toBe(newer);
   });
 });

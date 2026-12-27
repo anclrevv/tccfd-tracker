@@ -246,6 +246,22 @@ export async function fetchNwtResourceSnapshot(fetcher: typeof fetch, cache = ca
     // Cache is an optimization. A cache read outage must not prevent a valid upstream response.
   }
   if (prior && now - prior.cachedAt <= NWT_RESOURCE_CACHE_TTL_MS) return { ...prior.snapshot, stale: false };
+  try {
+    const { snapshot } = await fetchNwtOfficialResource(fetcher, now);
+    try {
+      await writeCachedSnapshot(cache, snapshot, now);
+    } catch {
+      // A cache write outage must not discard a complete, validated upstream snapshot.
+    }
+    return snapshot;
+  } catch (error) {
+    if (prior && now - prior.cachedAt <= NWT_RESOURCE_STALE_TTL_MS) return { ...prior.snapshot, stale: true };
+    throw error;
+  }
+}
+
+/** Scheduled collection must never refresh D1 from a cached or stale snapshot. */
+export async function fetchNwtOfficialResource(fetcher: typeof fetch, now: number) {
   const controller = new AbortController();
   let timedOut = false;
   let rejectTimeout: (() => void) | null = null;
@@ -261,7 +277,7 @@ export async function fetchNwtResourceSnapshot(fetcher: typeof fetch, cache = ca
           method: "GET",
           headers: { Accept: "application/json" },
           signal: controller.signal,
-          redirect: "error",
+          redirect: "manual",
         }),
         timeoutPromise,
       ]);
@@ -271,25 +287,16 @@ export async function fetchNwtResourceSnapshot(fetcher: typeof fetch, cache = ca
       }
       throw classifyNwtResourceError(error, "NETWORK", "official resource request failed");
     }
-    if (!response.ok) throw new NwtResourceError("official resource returned an HTTP error", "HTTP");
+    if (response.status !== 200) throw new NwtResourceError("official resource returned an HTTP error", "HTTP");
     const contentType = response.headers.get("content-type") || "";
     if (!contentType.toLowerCase().includes("application/json")) throw new NwtResourceError("official resource content type is invalid", "CONTENT_TYPE");
     const body = await Promise.race([boundedTextResponse(response), timeoutPromise]);
     let parsed: unknown;
     try { parsed = JSON.parse(body); } catch { throw new NwtResourceSchemaError("official resource is not valid JSON"); }
     const snapshot = parseNwtResourceGeoJson(parsed, new Date(now).toISOString());
-    try {
-      await writeCachedSnapshot(cache, snapshot, now);
-    } catch {
-      // A cache write outage must not discard a complete, validated upstream snapshot.
-    }
-    return snapshot;
+    return { snapshot, raw: JSON.stringify(parsed) };
   } catch (error) {
-    if (prior && now - prior.cachedAt <= NWT_RESOURCE_STALE_TTL_MS) return { ...prior.snapshot, stale: true };
-    if (error instanceof NwtResourceError) throw error;
-    if (timedOut || (error instanceof Error && error.name === "AbortError")) {
-      throw new NwtResourceError("official resource request timed out", "TIMEOUT");
-    }
+    if (timedOut) throw new NwtResourceError("official resource request timed out", "TIMEOUT");
     throw classifyNwtResourceError(error, "NETWORK", "official resource request failed");
   } finally {
     clearTimeout(timeout);
