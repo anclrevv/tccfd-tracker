@@ -344,7 +344,11 @@ export const LIVE_DASHBOARD_JS = `(() => {
   function returnAfterPopup() {
     if (!feedReturnTarget) return;
     requestAnimationFrame(() => {
-      if (feedReturnTarget && !state.selectedResourceTaskId && !state.selectedId && !document.querySelector(".leaflet-popup")) setMobileView(false);
+      // Leaflet keeps a closed popup in the DOM while its exit animation runs.
+      if (!feedReturnTarget || state.selectedResourceTaskId || state.selectedId) return;
+      let popupOpen = false;
+      state.map?.eachLayer((layer) => { if (layer instanceof window.L.Popup) popupOpen = true; });
+      if (!popupOpen) setMobileView(false);
     });
   }
   function chooseScope(sourceId) {

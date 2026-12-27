@@ -22,7 +22,7 @@ try {
   const point={latitude:25,longitude:121.5},start={latitude:24.95,longitude:121.6};
   const nwt={observed_at:now,stale:false,hospitals:[{hospital_name:'測試醫院',hospital_id:'test',destination:point,tasks:[{task_id:'a',vehicle_start:start,route:[],vehicle_name:'範例救護車'},{task_id:'b',vehicle_start:start,route:[start,point]}]}]};
   for(const width of [390,1440,768,320]) {
-    const p = await b.newPage({viewport:{width,height:880},reducedMotion:width===1440?'no-preference':'reduce',hasTouch:width < 800});
+    const p = await b.newPage({viewport:{width,height:880},reducedMotion:width===1440||width===390?'no-preference':'reduce',hasTouch:width < 800});
     p.setDefaultTimeout(6000);
     let conflict = 0;
     let healthFailure = false, sourceRecovered = false;
