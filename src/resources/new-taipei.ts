@@ -202,7 +202,11 @@ async function boundedTextResponse(response: Response): Promise<string> {
   const joined = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.byteLength; }
-  return new TextDecoder().decode(joined);
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(joined);
+  } catch {
+    throw new NwtResourceSchemaError("official response is not valid UTF-8");
+  }
 }
 
 function cacheResponse(snapshot: NwtResourceSnapshot, cachedAt: number): Response {
@@ -289,7 +293,7 @@ export async function fetchNwtOfficialResource(fetcher: typeof fetch, now: numbe
     }
     if (response.status !== 200) throw new NwtResourceError("official resource returned an HTTP error", "HTTP");
     const contentType = response.headers.get("content-type") || "";
-    if (!contentType.toLowerCase().includes("application/json")) throw new NwtResourceError("official resource content type is invalid", "CONTENT_TYPE");
+    if (contentType.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") throw new NwtResourceError("official resource content type is invalid", "CONTENT_TYPE");
     const body = await Promise.race([boundedTextResponse(response), timeoutPromise]);
     let parsed: unknown;
     try { parsed = JSON.parse(body); } catch { throw new NwtResourceSchemaError("official resource is not valid JSON"); }
