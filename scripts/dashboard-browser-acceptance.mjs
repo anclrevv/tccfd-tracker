@@ -56,13 +56,21 @@ try {
       else if(path.endsWith('live-history'))data=['latest','older'].map(snapshot_version=>({snapshot_version,row_count:1,observed_at:now}));
       else if(path.includes('live-history/')){if(path.endsWith('older'))await new Promise(resolve=>setTimeout(resolve,280));data=[{...cases[0],municipality:'澎湖縣',record_kind:'LIVE_UNRESOLVED',location:path.split('/').pop()}];meta={observed_at:now,row_count:1}}
       else if(sid)data=cases.filter(c=>c.source_id===sid);
-      return r.fulfill({json:{data,meta}});
+      return r.fulfill({json:{data,meta,next_cursor:null}});
     });
     for(const path of ['/','/history','/analytics','/system-health']){
       await p.goto('https://fixture.test'+path);
       await p.waitForSelector('.site-nav [aria-current=page]');
       if(path==='/') {
         await p.waitForSelector('#scopeOptions .scope-option:nth-child(3)',{state:'attached'});
+        await p.waitForSelector('[data-case-id="case21"]');
+        if(width<850) {
+          assert(await p.isHidden('#mapPanel'));
+          assert((await p.locator('#caseFeed .case-item').nth(1).boundingBox()).y < 780);
+          await p.click('#mapViewButton');
+          await p.waitForSelector('#caseMap');
+          await p.click('#feedViewButton');
+        }
         assert.equal(await p.innerText('#currentDispatch'),'22');
         assert.equal(conflict,2);
         assert.equal(await p.innerText('[data-case-id="case21"] .status-badge'),'狀態待確認');
@@ -85,21 +93,32 @@ try {
         await p.waitForFunction(()=>document.querySelector('#scopeButtonLabel').textContent==='臺中市');
         await p.click('#scopeButton');
         await p.click('[data-source-id="__new_taipei_resource_map__"]');
-        const tasks = p.locator('.nwt-task-case-item');
+        const tasks = p.locator('.nwt-task-case-item button.nwt-task-action');
+        const backToList = async () => {
+          if (width < 850) {
+            await p.click('#feedViewButton');
+            assert(await tasks.first().isVisible());
+            assert.equal(await routes.count(),0);
+          }
+        };
         await tasks.first().waitFor();
         assert.equal(await tasks.count(),2);
-        assert.equal(await p.innerText('#mapCount'),'1 所送醫目的地');
+        assert.equal(await p.textContent('#mapCount'),'1 所送醫目的地');
         assert(await p.isHidden('#todayTotal'));
         const routes = p.locator('.leaflet-overlay-pane path[fill="none"]');
         await tasks.first().press('Enter');
+        await p.waitForSelector("#caseMap"); assert.equal(await p.innerText("#mapCount"),"1 所送醫目的地");
         await p.getByText('官方未提供路徑',{exact:true}).waitFor();
         assert.match(await p.innerText('.nwt-resource-popup'),/官方未提供路徑/);
         assert.equal(await routes.count(),0);
+        await backToList();
         if(width<800)await tasks.last().tap();
         else await tasks.last().click();
         assert.equal(await routes.count(),1);
+        await backToList();
         await tasks.first().press('Space');
         assert.equal(await routes.count(),0);
+        await backToList();
         await tasks.last().click();
         assert.equal(await routes.count(),1);
         await p.waitForFunction(()=> {
@@ -116,10 +135,14 @@ try {
         if(process.env.UI_SCREENSHOTS)await p.screenshot({path:join(process.env.UI_SCREENSHOTS,'route-'+width+'.png')});
         await p.click('.leaflet-popup-close-button');
         await p.waitForSelector('.leaflet-popup',{state:'detached'});
+        if(width<850) {
+          await tasks.last().waitFor();
+          assert(await tasks.last().evaluate(el=>document.activeElement===el));
+        }
         assert.equal(await p.locator('.leaflet-overlay-pane path').count(),0);
         await p.click('#scopeButton');
-        assert.match(await p.innerText('[data-source-id="taichung-fire"]'),/21 件/);
-        assert.match(await p.innerText('[data-source-id="kaohsiung-fire"]'),/1 件/);
+        assert.match(await p.innerText('[data-source-id="taichung-fire"]'),/21 筆/);
+        assert.match(await p.innerText('[data-source-id="kaohsiung-fire"]'),/1 筆/);
         await p.click('[data-source-id="taichung-fire"]');
         await p.waitForSelector('#caseFeed .detail-button');
         assert(await p.isVisible('#todayTotal'));

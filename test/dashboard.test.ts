@@ -41,10 +41,10 @@ describe("Dashboard", () => {
     expect(html).toContain("目前仍出現在消防局即時災情列表中的案件");
     expect(html).toContain("列表案件位置");
     expect(html).toContain("本系統非各縣市消防局官方服務");
-    expect(html).toContain('src="/dashboard.js?v=48"');
+    expect(html).toContain('src="/dashboard.js?v=49"');
     expect(html).toContain('href="/analytics"');
     expect(html).toContain('href="/system-health"');
-    expect(html).toContain('href="/dashboard.css?v=48"');
+    expect(html).toContain('href="/dashboard.css?v=49"');
     expect(html).not.toContain('id="archiveButton"');
     expect(html).toContain('id="filterForm"');
     expect(html).toContain('id="refreshButtonLabel"');
@@ -269,7 +269,7 @@ describe("Dashboard", () => {
     expect(js).toContain('byId("quickFilters").hidden = true; byId("filterForm").hidden = true; byId("caseHistoryLink").hidden = true');
     expect(js).toContain('hospital.tasks.forEach((task,index) => entries.push({hospital,task,index}))');
     expect(js).toContain('selectNwtResourceTask(hospital,task)');
-    expect(js).toContain('row.addEventListener("keydown",(event) => { if (event.key === "Enter" || event.key === " ")');
+    expect(js).toContain('action.className = "case-status nwt-task-action"');
     expect(js).toContain('points.push([hospital.destination.latitude,hospital.destination.longitude])');
     expect(js).toContain('送醫目的地，非案件發生位置');
     expect(js).toContain('官方觀測任務清單；點選項目可查看地圖路徑（非正式案件紀錄）');

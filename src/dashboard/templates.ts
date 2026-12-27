@@ -1,4 +1,4 @@
-const DASHBOARD_ASSET_VERSION = "48";
+const DASHBOARD_ASSET_VERSION = "49";
 const HISTORY_ASSET_VERSION = "11";
 const ANALYTICS_ASSET_VERSION = "5";
 const SYSTEM_HEALTH_ASSET_VERSION = "3";
@@ -48,12 +48,12 @@ export const DASHBOARD_HTML = `<!doctype html>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
   <script src="/dashboard.js?v=${DASHBOARD_ASSET_VERSION}" defer></script>
 </head>
-<body>
+<body class="live-dashboard">
   <a class="skip-link" href="#caseFeed">跳到即時案件</a>
   ${header("/")}
   <main>
     <section class="live-intro operations-header" aria-labelledby="heroTitle">
-      <div class="operations-title"><p class="section-kicker">${BRAND_SHORT} · TAIWAN FIRE &amp; EMS OPERATIONS</p><h1 id="heroTitle">${BRAND_ZH}</h1>
+      <div class="operations-title sr-only"><p class="section-kicker">${BRAND_SHORT} · TAIWAN FIRE &amp; EMS OPERATIONS</p><h1 id="heroTitle">${BRAND_ZH}</h1>
         <p class="hero-copy">彙整各縣市目前公開可取得的消防／救護即時案件，持續呈現位置與來源列表變化。</p></div>
       <div class="operations-controls">
         <div class="scope-navigation">
@@ -66,38 +66,6 @@ export const DASHBOARD_HTML = `<!doctype html>
             <div id="scopeOptions" class="scope-options" role="listbox" aria-label="公開資料來源"></div>
           </section>
         </div>
-        <span class="operations-live" aria-label="首頁同步狀態"><span id="operationsLastUpdated">準備同步</span></span>
-        <button id="refreshButton" class="button button-secondary refresh-button" type="button" aria-busy="false"><span class="refresh-icon" aria-hidden="true">↻</span><span id="refreshButtonLabel">立即同步</span></button>
-        <p id="lastUpdated" class="sr-only">準備自動同步</p>
-        <span id="refreshFeedback" class="sr-only" aria-live="polite" aria-atomic="true"></span>
-      </div>
-    </section>
-
-    <section class="stat-grid" aria-label="今日案件摘要">
-      <article class="stat-card stat-accent"><span id="todayLabel">今日公開案件</span><strong id="todayTotal">—</strong><small>Asia/Taipei</small></article>
-      <article class="stat-card"><span>即時案件 <button class="info-tip" type="button" aria-label="即時案件說明" title="目前仍出現在各公開來源即時案件列表中的案件數。">i</button></span><strong id="currentDispatch">—</strong><small>公開列表目前可見</small></article>
-      <article class="stat-card"><span id="topUnitLabel">目前有資料縣市</span><strong id="topUnit">—</strong><small id="topUnitCount">公開來源</small></article>
-      <article class="stat-card"><span id="topDistrictLabel">案件最多縣市</span><strong id="topDistrict">—</strong><small id="topDistrictCount">今日統計</small></article>
-    </section>
-
-    <div id="errorBanner" class="error-banner" role="alert" hidden></div>
-    <section class="live-workspace" aria-label="即時地圖與案件">
-      <article class="map-panel" aria-labelledby="mapTitle">
-        <div class="panel-heading compact-panel-heading"><div><h2 id="mapTitle">即時地圖 · 列表案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 已定位</span><span id="nwtResourceStatus" class="sr-only" role="status" aria-live="polite" hidden></span><span id="mapActivity" class="live-activity-pill"><i aria-hidden="true"></i><span>監看中</span></span></div></div>
-        <div class="map-stage"><div id="caseMap" class="case-map" role="region" aria-label="進行中案件互動地圖"></div>
-          <aside id="mapEventHud" class="map-event-hud is-idle" aria-label="即時地圖動態" aria-live="polite"><div class="map-event-hud-title"><span class="live-dot" aria-hidden="true"></span><strong>地圖動態</strong></div><div id="mapEventList" class="map-event-list"></div></aside>
-          <div id="mapEmpty" class="map-empty map-overlay" aria-live="polite"><span aria-hidden="true">⌖</span><strong>正在載入背景定位結果</strong><p>地址定位由背景排程預先處理。</p></div>
-          <div id="mapWarning" class="map-warning" role="status" hidden>地圖底圖暫時無法載入，案件標記仍可使用。</div>
-          <aside id="mapLegend" class="map-legend" aria-label="地圖圖例"><button id="mapLegendToggle" type="button" aria-expanded="false">ⓘ 圖例</button><div class="map-legend-content"><strong>圖例</strong><span>顏色＝案件狀態</span><div class="map-legend-statuses"><span class="status-dispatched">藍 已出動</span><span class="status-arrived">琥珀 已到達</span><span class="status-transporting">橘 送醫中</span><span class="status-left">紫 已離院</span><span class="status-returning">灰藍 返隊中</span><span class="status-returned">綠 已返隊</span><span class="status-unknown">灰 未知</span></div><p><i class="legend-border legend-border-solid" aria-hidden="true"></i>實線框＝道路／較精確定位</p><p><i class="legend-border legend-border-dashed" aria-hidden="true"></i>虛線框＝行政區約略定位</p><p>圓形＝正式案件；方角虛線＝臺北官方即時觀測的行政區代表點，非案發位置</p><p id="nwtResourceLegend" class="sr-only" hidden>🏥 新北救護送醫目的地（非案件位置）</p><small>圖示代表案件種類</small></div></aside></div>
-        <details class="map-note"><summary>ⓘ 定位說明</summary><p>既有案件的地址定位為最佳努力結果，道路無法定位時會改用行政區約略位置。臺北即時觀測使用官方公開地圖的行政區中心，非案發位置，也不代表永久案件身分。新北市🏥圖示為官方救護送醫目的地，非案件發生位置。地圖與定位資料：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>、Nominatim。</p></details>
-      </article>
-
-      <article class="case-panel live-feed-panel">
-        <div class="panel-heading compact-panel-heading live-feed-heading">
-          <div><h2 id="caseFeedTitle">即時案件</h2><p id="caseFeedDescription">目前仍出現在消防局即時災情列表中的案件</p></div>
-          <span id="caseCount" class="count-pill">0 筆</span>
-        </div>
-        <div id="quickFilters" class="quick-filters" aria-label="快速狀態篩選"></div>
         <form id="filterForm" class="case-filter-bar" aria-label="案件篩選">
           <label class="search-field"><span class="sr-only">搜尋案件</span><input id="keywordFilter" type="search" placeholder="搜尋案類、案別、地點或分隊"></label>
           <details id="advancedFilters" class="advanced-filters"><summary aria-controls="advancedFilterPanel">進階篩選</summary><div id="filterBackdrop" class="sheet-backdrop" hidden></div><div id="advancedFilterPanel" class="advanced-filter-grid" role="dialog" aria-label="進階案件篩選">
@@ -110,14 +78,50 @@ export const DASHBOARD_HTML = `<!doctype html>
             <div class="filter-sheet-actions"><button id="resetButton" class="button button-quiet" type="button">清除條件</button><button id="applyFilters" class="button button-primary" type="button">套用</button></div>
           </div></details>
         </form>
+        <span class="operations-live" aria-label="首頁同步狀態"><span id="operationsLastUpdated">準備同步</span></span>
+        <button id="refreshButton" class="button button-secondary refresh-button" type="button" aria-busy="false"><span class="refresh-icon" aria-hidden="true">↻</span><span id="refreshButtonLabel">立即同步</span></button>
+        <p id="lastUpdated" class="sr-only">準備自動同步</p>
+        <span id="refreshFeedback" class="sr-only" aria-live="polite" aria-atomic="true"></span>
+      </div>
+    </section>
+
+    <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+    <div class="view-switch" role="group" aria-label="瀏覽方式">
+      <button id="feedViewButton" type="button" aria-controls="feedPanel" aria-pressed="true">清單</button>
+      <button id="mapViewButton" type="button" aria-controls="mapPanel" aria-pressed="false">地圖</button>
+    </div>
+    <section class="live-workspace" aria-label="即時地圖與案件">
+      <article id="mapPanel" class="map-panel" aria-labelledby="mapTitle">
+        <div class="panel-heading compact-panel-heading"><div><h2 id="mapTitle">即時地圖 · 列表案件位置</h2></div><div class="map-badges"><span id="mapCount" class="count-pill">0 / 0 已定位</span><span id="nwtResourceStatus" class="sr-only" role="status" aria-live="polite" hidden></span><span id="mapActivity" class="live-activity-pill"><i aria-hidden="true"></i><span>監看中</span></span></div></div>
+        <div class="map-stage"><div id="caseMap" class="case-map" role="region" aria-label="進行中案件互動地圖"></div>
+          <aside id="mapEventHud" class="map-event-hud is-idle" aria-label="即時地圖動態" aria-live="polite"><div class="map-event-hud-title"><span class="live-dot" aria-hidden="true"></span><strong>地圖動態</strong></div><div id="mapEventList" class="map-event-list"></div></aside>
+          <div id="mapEmpty" class="map-empty map-overlay" aria-live="polite"><span aria-hidden="true">⌖</span><strong>正在載入背景定位結果</strong><p>地址定位由背景排程預先處理。</p></div>
+          <div id="mapWarning" class="map-warning" role="status" hidden>地圖底圖暫時無法載入，案件標記仍可使用。</div>
+          <aside id="mapLegend" class="map-legend" aria-label="地圖圖例"><button id="mapLegendToggle" type="button" aria-expanded="false">ⓘ 圖例</button><div class="map-legend-content"><strong>圖例</strong><span>顏色＝案件狀態</span><div class="map-legend-statuses"><span class="status-dispatched">藍 已出動</span><span class="status-arrived">琥珀 已到達</span><span class="status-transporting">橘 送醫中</span><span class="status-left">紫 已離院</span><span class="status-returning">灰藍 返隊中</span><span class="status-returned">綠 已返隊</span><span class="status-unknown">灰 未知</span></div><p><i class="legend-border legend-border-solid" aria-hidden="true"></i>實線框＝道路／較精確定位</p><p><i class="legend-border legend-border-dashed" aria-hidden="true"></i>虛線框＝行政區約略定位</p><p>圓形＝正式案件；方角虛線＝臺北官方即時觀測的行政區代表點，非案發位置</p><p id="nwtResourceLegend" class="sr-only" hidden>🏥 新北救護送醫目的地（非案件位置）</p><small>圖示代表案件種類</small></div></aside></div>
+        <details class="map-note"><summary>ⓘ 定位說明</summary><p>既有案件的地址定位為最佳努力結果，道路無法定位時會改用行政區約略位置。臺北即時觀測使用官方公開地圖的行政區中心，非案發位置，也不代表永久案件身分。新北市🏥圖示為官方救護送醫目的地，非案件發生位置。地圖與定位資料：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>、Nominatim。</p></details>
+      </article>
+
+      <article id="feedPanel" class="case-panel live-feed-panel" aria-labelledby="caseFeedTitle">
+        <div class="panel-heading compact-panel-heading live-feed-heading">
+          <div><h2 id="caseFeedTitle">即時案件</h2><p id="caseFeedDescription">目前仍出現在消防局即時災情列表中的案件</p></div>
+          <span id="caseCount" class="count-pill">0 筆</span>
+        </div>
+        <div id="quickFilters" class="quick-filters" aria-label="快速狀態篩選"></div>
         <div id="feedColumnLabels" class="feed-column-labels" aria-hidden="true"><span>受理</span><span>案類／案件／地點</span><span>派遣</span><span>狀態</span></div>
-        <div id="caseFeed" class="case-feed" role="list" aria-busy="true">
+        <div id="caseFeed" class="case-feed" tabindex="-1" role="list" aria-busy="true">
           <div class="case-skeleton" role="status"><span></span><span></span><span></span></div>
           <div class="case-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
           <div class="case-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
         </div>
         <div class="panel-footer feed-footer"><span id="feedMessage" aria-live="polite">正在建立即時資料基準…</span><a id="caseHistoryLink" class="history-link" href="/history">查看今日全部案件 →</a></div>
       </article>
+    </section>
+
+    <section class="stat-grid" aria-label="今日案件摘要">
+      <article class="stat-card stat-accent"><span id="todayLabel">今日公開案件</span><strong id="todayTotal">—</strong><small>Asia/Taipei</small></article>
+      <article class="stat-card"><span>清單總筆數 <button class="info-tip" type="button" aria-label="清單筆數說明" title="各來源最近成功清單的總筆數，包含官方觀測及可能逾時的資料，不含新北送醫任務。">i</button></span><strong id="currentDispatch">—</strong><small>含官方觀測與逾時資料</small></article>
+      <article class="stat-card"><span id="topUnitLabel">目前有資料縣市</span><strong id="topUnit">—</strong><small id="topUnitCount">公開來源</small></article>
+      <article class="stat-card"><span id="topDistrictLabel">案件最多縣市</span><strong id="topDistrict">—</strong><small id="topDistrictCount">今日統計</small></article>
     </section>
 
     <section class="analytics-grid live-insights" aria-label="即時觀測資訊">

@@ -14,6 +14,8 @@ interface SourceSnapshotRow {
   latest_outcome: "RUNNING" | "COMPLETED" | "FAILED" | "SKIPPED" | null;
   last_success_at: string | null;
   listing_complete: number | null;
+  last_seen_at: string | null;
+  last_kind: "HEARTBEAT" | "FETCH_FAILURE" | null;
 }
 
 interface MonitoringRow { finished_at: string | null }
@@ -43,6 +45,8 @@ async function readSourceSnapshots(db: D1Database, sourceIds: readonly string[])
       FROM configured
     )
     SELECT selected.source_id,
+      contact.last_seen_at,
+      contact.last_kind,
       latest.started_at AS latest_started_at,
       latest.finished_at AS latest_finished_at,
       latest.outcome AS latest_outcome,
@@ -51,6 +55,10 @@ async function readSourceSnapshots(db: D1Database, sourceIds: readonly string[])
     FROM selected
     LEFT JOIN crawler_runs latest ON latest.id = selected.latest_id
     LEFT JOIN crawler_runs success ON success.id = selected.success_id
+    LEFT JOIN collector_status contact ON contact.rowid = (
+      SELECT rowid FROM collector_status WHERE source_id = selected.source_id
+      ORDER BY last_seen_at DESC, rowid DESC LIMIT 1
+    )
     ORDER BY selected.source_id
   `).bind(...sourceIds).all<SourceSnapshotRow>();
   return result.results ?? [];
@@ -102,14 +110,20 @@ function compactSource(
       : age <= thresholdMinutes * 120_000 ? "delayed" : "stale";
   const latestStarted = timestamp(row?.latest_started_at ?? null);
   const runningAge = latestStarted === null ? Number.POSITIVE_INFINITY : Math.max(0, now.getTime() - latestStarted);
-  const latestFailed = row?.latest_outcome === "FAILED";
-  const stalled = row?.latest_outcome === "RUNNING" && runningAge > config.crawlerLeaseSeconds * 1_000;
   const transport = activeTransport(config, source);
+  // FETCH_FAILURE reports have no crawler_run. This timestamp is arrival
+  // time, not an observation or a successful refresh of the listing.
+  const lastSeen = transport === "COLLECTOR" ? row?.last_seen_at ?? null : null;
+  const runAt = row?.latest_finished_at ?? row?.latest_started_at ?? null;
+  const fetchFailed = row?.last_kind === "FETCH_FAILURE" && (timestamp(lastSeen) ?? 0) > (timestamp(runAt) ?? 0);
+  const latestFailed = fetchFailed || row?.latest_outcome === "FAILED";
+  const stalled = row?.latest_outcome === "RUNNING" && runningAge > config.crawlerLeaseSeconds * 1_000;
   const reasons: string[] = [];
   if (freshness === "stale" || freshness === "unknown") {
     reasons.push(transport === "COLLECTOR" ? "no_recent_successful_observation" : "no_recent_successful_crawl");
   } else if (freshness === "delayed") reasons.push("source_freshness_delayed");
-  if (row?.latest_outcome === "FAILED") reasons.push("latest_crawl_failed");
+  if (fetchFailed) reasons.push("collector_fetch_failed");
+  else if (row?.latest_outcome === "FAILED") reasons.push("latest_crawl_failed");
   if (stalled) reasons.push("crawler_run_stalled");
   if (row?.listing_complete === 0) reasons.push("source_listing_truncated");
 
@@ -127,7 +141,8 @@ function compactSource(
     reasons,
     last_success_at: successAt,
     lastSuccessfulFetch: successAt,
-    latest_attempt_at: row?.latest_finished_at ?? row?.latest_started_at ?? null,
+    last_collector_seen_at: lastSeen,
+    latest_attempt_at: fetchFailed ? lastSeen : runAt,
   };
 }
 

@@ -145,4 +145,119 @@ main{padding-top:.8rem}.operations-header{min-height:64px;align-items:center;mar
   .date-form{grid-template-columns:1fr}
   .site-nav a{font-size:.74rem}
 }
+
+/* Live dashboard: one toolbar, one shared map and feed. */
+.live-dashboard .site-header{min-height:68px;padding:.52rem max(1rem,calc((100% - 1520px)/2));gap:.5rem 1rem}
+.live-dashboard .brand-wrap .eyebrow{display:block;font-size:1.19rem;letter-spacing:.08em;color:white;font-weight:850}
+.live-dashboard .brand-wrap strong,.live-dashboard .operations-live{display:none}
+.live-dashboard .brand-subtitle{font-size:.74rem}
+.live-dashboard .site-nav a{min-height:44px;font-size:.88rem}
+.live-dashboard .header-sync{display:grid;gap:.2rem;justify-items:end;text-align:right}
+.live-dashboard .header-sync [aria-hidden]{display:none}
+.live-dashboard .operations-header{display:block;min-height:0;margin:0 0 .8rem;padding:0}
+.live-dashboard .operations-controls{width:100%;display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.live-dashboard .scope-button{min-width:205px;min-height:50px;box-shadow:none}
+.live-dashboard .scope-button strong{font-size:.93rem}
+.live-dashboard .scope-button small,.live-dashboard .scope-option strong{font-size:.76rem}
+.live-dashboard .scope-option,.live-dashboard .scope-search input,.live-dashboard .advanced-filters summary{min-height:44px}
+.live-dashboard .refresh-button{background:var(--brand-2);color:white;min-height:48px;padding-inline:1.15rem;font-size:.94rem}
+.live-dashboard .refresh-button:hover{background:var(--brand)}
+.live-dashboard .case-filter-bar{flex:1;align-items:center;background:none;border:0;min-width:0;padding:0}
+.live-dashboard .search-field{min-width:0}
+.live-dashboard .search-field input{min-height:48px;font-size:1rem;padding-inline:1rem}
+.live-dashboard .advanced-filters summary{min-height:48px;background:white;border:1px solid #cbd7d3;font-size:.88rem}
+.live-dashboard .advanced-filters[open] summary{background:#deeeeb}
+.live-dashboard .advanced-filter-grid label{font-size:.8rem}
+.live-dashboard .advanced-filter-grid select{min-height:44px}
+.live-dashboard .dialog-close{min-width:44px;min-height:44px}
+.live-dashboard .stat-grid{margin:1rem 0}
+.live-dashboard .compact-panel-heading{min-height:60px;padding:.75rem 1rem}
+.live-dashboard .compact-panel-heading h2{font-size:1.06rem}
+.live-dashboard .live-feed-heading #caseFeedDescription{font-size:.78rem;color:#496268}
+.live-dashboard .filter-chip{min-height:38px;font-size:.8rem}
+.live-dashboard .map-note,.live-dashboard .feed-footer{font-size:.77rem}
+.live-dashboard .case-title{flex-wrap:wrap;gap:.25rem}
+.live-dashboard .case-title strong,.live-dashboard .case-units{white-space:normal;overflow-wrap:anywhere}
+.live-dashboard .case-title>span:empty{display:none}
+.live-dashboard .case-title>span:not(:empty){display:flex;flex-wrap:wrap;gap:.25rem;min-width:0}
+.live-dashboard .case-title>span>span{font-size:.68rem;max-width:100%;overflow-wrap:anywhere}
+.live-dashboard .case-item:focus-within{background:#edf7f4}
+.live-dashboard .case-item:focus-visible{outline:3px solid var(--brand-2);outline-offset:-3px}
+.live-dashboard .case-actions{position:static;grid-area:actions;justify-self:end}
+.live-dashboard .detail-button{min-height:36px;min-width:52px;font-size:.78rem}
+.live-dashboard .status-badge{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.live-dashboard .nwt-task-action{place-items:center;min-height:44px;border:1px solid #bedddd;border-radius:9px;background:#edf7f7;color:#075366;font-size:.8rem;cursor:pointer}
+.live-dashboard .nwt-task-action:hover,.live-dashboard .nwt-task-action[aria-pressed="true"]{background:var(--brand-2);color:white}
+.live-dashboard .nwt-task-case-item:focus-within{box-shadow:inset 4px 0 var(--brand-2)}
+.live-dashboard .nwt-task-button,.live-dashboard .leaflet-container .nwt-popup a.leaflet-popup-close-button{min-width:44px;min-height:44px}
+.live-dashboard .nwt-popup .leaflet-popup-content{margin-top:2.85rem}
+.live-dashboard .view-switch{display:none}
+@media(min-width:701px){
+  .live-dashboard .scope-popover{left:0;right:auto}
+  .live-dashboard .scope-popover,.live-dashboard .advanced-filter-grid{max-height:calc(100dvh - 195px);overflow:auto}
+  .live-dashboard .case-item,.live-dashboard .feed-column-labels{grid-template-columns:5.4rem minmax(0,1.8fr) minmax(0,1fr) 6.2rem;gap:.32rem .6rem}
+  .live-dashboard .case-item{grid-template-areas:"time summary units status" "time summary units actions"}
+  .live-dashboard .case-time{grid-area:time}
+  .live-dashboard .case-summary{grid-area:summary}
+  .live-dashboard .case-units{grid-area:units}
+  .live-dashboard .case-status{grid-area:status;justify-self:end}
+  .live-dashboard .nwt-task-action{grid-row:1/3;width:100%}
+  .live-dashboard .feed-column-labels span:last-child{text-align:right}
+  .live-dashboard .case-location{white-space:normal;overflow-wrap:anywhere}
+}
+@media(min-width:851px){
+  .live-dashboard .live-workspace{grid-template-columns:minmax(0,54fr) minmax(435px,46fr);gap:1rem;height:clamp(480px,calc(100dvh - 174px),900px);min-height:0}
+  .live-dashboard .map-panel,.live-dashboard .live-feed-panel{height:100%;min-height:0}
+  .live-dashboard .map-stage{min-height:0}
+  .live-dashboard .case-map{position:absolute;inset:0;min-height:0}
+}
+@media(min-width:851px) and (max-width:1180px){
+  .live-dashboard .live-workspace{height:clamp(480px,calc(100dvh - 232px),900px)}
+}
+@media(max-width:850px){
+  .live-dashboard main{width:calc(100% - 1.25rem);padding-top:.65rem}
+  .live-dashboard .site-header{padding:.55rem .7rem;gap:.42rem}
+  .live-dashboard .site-nav{justify-self:stretch;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.1rem;padding:.1rem}
+  .live-dashboard .site-nav a{font-size:clamp(.76rem,3.55vw,.91rem);padding:.2rem}
+  .live-dashboard .operations-header{margin:0}
+  .live-dashboard .operations-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
+  .live-dashboard .scope-navigation,.live-dashboard .scope-button{width:100%;min-width:0}
+  .live-dashboard .refresh-button{padding-inline:.75rem;font-size:.85rem}
+  .live-dashboard .case-filter-bar{grid-area:2/1/3/-1;gap:.5rem}
+  .live-dashboard .search-field input{padding-inline:.6rem}
+  .live-dashboard .view-switch{position:sticky;top:0;z-index:1001;display:grid;grid-template-columns:1fr 1fr;gap:.45rem;padding:.55rem 0;background:var(--paper)}
+  .live-dashboard .view-switch button{min-height:44px;color:var(--brand);font-weight:750;cursor:pointer;border:1px solid #cbd7d3;background:white;border-radius:10px}
+  .live-dashboard .view-switch [aria-pressed="true"]{color:white;background:var(--brand-2);border-color:var(--brand-2)}
+  .live-dashboard .live-workspace{position:relative}
+  .live-dashboard .map-panel,.live-dashboard .live-feed-panel,.live-dashboard #caseFeed{scroll-margin-top:4rem}
+  /* Keep Leaflet dimensions stable when its panel is not visible. */
+  .live-dashboard:not(.map-mode) .map-panel{position:absolute;top:0;left:0;width:100%;visibility:hidden;pointer-events:none}
+  .live-dashboard.map-mode .live-feed-panel{display:none}
+  .live-dashboard .map-panel .map-stage,.live-dashboard .map-panel .map-stage .case-map{height:clamp(300px,calc(100dvh - 13rem),720px);min-height:0;flex:none}
+  .live-dashboard .live-feed-panel .case-feed{flex:auto;min-height:210px;max-height:clamp(320px,67dvh,720px)}
+  .live-dashboard .compact-panel-heading{min-height:0;padding:.65rem .75rem}
+  .live-dashboard .compact-panel-heading h2{font-size:1rem}
+  .live-dashboard .quick-filters{padding:.4rem .55rem}
+  .live-dashboard .filter-chip{min-height:42px}
+  .live-dashboard .detail-button{min-height:44px}
+}
+@media(max-width:700px){
+  .live-dashboard .brand-subtitle{display:none}
+  .live-dashboard .brand-wrap .eyebrow{font-size:1.04rem}
+  .live-dashboard .header-sync a,.live-dashboard .header-sync span{font-size:.7rem}
+  .live-dashboard .header-sync a{max-width:10.5rem}
+  .live-dashboard .advanced-filter-grid select{font-size:16px}
+  .live-dashboard .case-item:not(.nwt-task-case-item){grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"summary time" "location status" "units actions";gap:.25rem .45rem;min-height:0}
+  .live-dashboard .case-units{padding:0}
+  .live-dashboard .case-location{overflow-wrap:anywhere}
+  .live-dashboard .case-status{max-width:7.5rem}
+  .live-dashboard .nwt-task-action{padding:.42rem}
+  .live-dashboard .map-stage .map-legend button{min-height:44px}
+}
+@media(max-width:370px){
+  .live-dashboard .live-indicator strong,.live-dashboard .scope-button-icon{display:none}
+  .live-dashboard .scope-button{gap:.25rem}
+  .live-dashboard .advanced-filters summary{padding-inline:.45rem}
+  .live-dashboard .header-sync a{max-width:9.8rem}
+}
 `;
