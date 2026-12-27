@@ -100,18 +100,7 @@ export async function routeNwtResourceIngest(request: Request, env: ResourceEnv)
     VALUES (?, ?, ?, ?) ON CONFLICT(collector_id, nonce) DO NOTHING RETURNING nonce`)
     .bind(collectorId, nonce, new Date(now).toISOString(), new Date(now + NWT_RESOURCE_NONCE_RETENTION_MS).toISOString()).first<{ nonce: string }>();
   if (!inserted) return reject("REPLAY", 409);
-  // Persist only the validated, minimized projection—not the official raw body.
-  // The WHERE clause is the ordering fence: concurrent older writes cannot
-  // replace a newer snapshot between a read and a later UPSERT.
-  const written = await env.DB.prepare(`INSERT INTO nwt_resource_snapshots (
-    source_id, observed_at, received_at, geojson_sha256, snapshot_json, expires_at
-  ) VALUES (?, ?, ?, ?, ?, ?)
-  ON CONFLICT(source_id) DO UPDATE SET observed_at=excluded.observed_at, received_at=excluded.received_at,
-    geojson_sha256=excluded.geojson_sha256, snapshot_json=excluded.snapshot_json, expires_at=excluded.expires_at
-    WHERE excluded.observed_at > nwt_resource_snapshots.observed_at
-    RETURNING observed_at, geojson_sha256`)
-    .bind(SOURCE_ID, payload.observed_at, new Date(now).toISOString(), payload.geojson_sha256, JSON.stringify(snapshot), new Date(now + NWT_RESOURCE_STALE_TTL_MS).toISOString())
-    .all<{ observed_at: string; geojson_sha256: string }>();
+  const written = await persistNwtSnapshot(env.DB, snapshot, payload.geojson_sha256, now);
   if (written.results.length === 0) {
     const current = await env.DB.prepare("SELECT observed_at, geojson_sha256 FROM nwt_resource_snapshots WHERE source_id = ?")
       .bind(SOURCE_ID).first<{ observed_at: string; geojson_sha256: string }>();
@@ -137,3 +126,18 @@ export async function storedNwtResourceSnapshot(db: D1Database, now = new Date()
 }
 
 export { SOURCE_ID as NWT_RESOURCE_SOURCE_ID };
+
+export function persistNwtSnapshot(db: D1Database, snapshot: NwtResourceSnapshot, digest: string, now: number) {
+  // Persist only the validated, minimized projection—not the official raw body.
+  // The WHERE clause is the ordering fence: concurrent older writes cannot
+  // replace a newer snapshot between a read and a later UPSERT.
+  return db.prepare(`INSERT INTO nwt_resource_snapshots (
+    source_id, observed_at, received_at, geojson_sha256, snapshot_json, expires_at
+  ) VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT(source_id) DO UPDATE SET observed_at=excluded.observed_at, received_at=excluded.received_at,
+    geojson_sha256=excluded.geojson_sha256, snapshot_json=excluded.snapshot_json, expires_at=excluded.expires_at
+    WHERE excluded.observed_at > nwt_resource_snapshots.observed_at
+    RETURNING observed_at, geojson_sha256`)
+    .bind(SOURCE_ID, snapshot.observed_at, new Date(now).toISOString(), digest, JSON.stringify(snapshot), new Date(now + NWT_RESOURCE_STALE_TTL_MS).toISOString())
+    .all<{ observed_at: string; geojson_sha256: string }>();
+}

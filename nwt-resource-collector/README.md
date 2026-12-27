@@ -30,3 +30,16 @@ short-lived replay nonce/snapshot record; it never writes `cases`,
 Disable `twfet-nwt-resource-collector.timer`, then remove only the dedicated
 staging secret or Worker. Do not alter the incident Collector service, its
 credentials, or production D1.
+
+## Worker primary and Pi standby
+
+Set `NWT_RESOURCE_CRON_ENABLED=true` only on the primary Worker. The existing
+minute trigger polls at UTC minutes 00, 05, …, 55. HTTP redirects are rejected.
+Only a validated HTTP 200 can advance the shared D1 snapshot. The public map
+flag is independent. Failed polls leave the previous observation and TTL intact.
+
+Keep the Pi production timer disabled on standby and retain its service,
+credentials and bundle. For manual failover disable Worker polling first,
+verify Pi connectivity and a signed one-shot with a newer stored observation,
+then enable the Pi timer. For failback stop the Pi timer before resuming Worker
+polling. Verify two consecutive newer snapshots and the public map after handoff.
