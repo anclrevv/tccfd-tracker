@@ -7,11 +7,11 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
   const statusLabels = { DISPATCHED:"已出動",ARRIVED_SCENE:"已到達",TRANSPORTING:"送醫中",LEFT_HOSPITAL:"已離院",RETURNING:"返隊中",RETURNED:"已返隊",UNKNOWN:"未知狀態" };
   const eventLabels = { CASE_CREATED:"首次觀察",STATUS_CHANGED:"狀態更新",UNITS_CHANGED:"派遣更新",LOCATION_CHANGED:"地點更新",CASE_NOT_LISTED:"離開即時列表",CASE_REAPPEARED:"重新出現",IDENTITY_AMBIGUITY:"識別待確認" };
   const weekdayLabels = { 0:"週日",1:"週一",2:"週二",3:"週三",4:"週四",5:"週五",6:"週六" };
-  const state = { loading:false, pending:false, sourceId:"" };
+  const state = { loading:false, displayed:"", sourceId:"" };
 
   async function getJson(url) {
     const response = await fetch(url,{ signal:AbortSignal.timeout(45000), headers:{ Accept:"application/json", "X-Requested-With":"XMLHttpRequest" } });
-    if (response.status === 401 || response.status === 403) throw new Error("登入已逾時，請重新整理頁面以重新登入。");
+    if (response.status === 401 || response.status === 403) throw Object.assign(new Error("登入已逾時，請重新整理頁面以重新登入。"),{authRequired:true});
     if (!(response.headers.get("content-type") || "").includes("application/json")) throw new Error("登入狀態無法確認，請重新整理頁面。");
     const body = await response.json();
     if (!response.ok) throw new Error(body?.error?.message || "分析資料讀取失敗");
@@ -73,26 +73,46 @@ export const ANALYTICS_DASHBOARD_JS = `(() => {
     byId("analyticsPeakHour").textContent = hour ? hour[0] + ":00" : "—"; byId("analyticsPeakHourCount").textContent = hour ? hour[1] + " 件" : "依受理時間";
     byId("analyticsTopDistrict").textContent = district ? district[0] : "—"; byId("analyticsTopDistrictCount").textContent = district ? district[1] + " 件" : "期間統計";
   }
+  const form = byId("analyticsForm");
+  const button = form.querySelector("button");
+  const scope = byId("analyticsScope"), days = byId("analyticsDays");
+  const feedback = byId("analyticsFeedback");
+  function describeSelection() {
+    return scope.selectedOptions[0].textContent + " · 最近 " + days.value + " 天";
+  }
+  function explain() {
+    feedback.textContent = !state.displayed ? "選擇資料範圍及期間後，按「查詢分析」。"
+      : "目前顯示 " + state.displayed + (state.displayed === describeSelection()
+        ? "。同條件的結果最多保留 60 秒。" : "。條件已變更，請按「查詢分析」更新。");
+  }
   async function loadAnalytics() {
-    // Serialize expensive reads and coalesce changes into one latest query.
-    if (state.loading) { state.pending = true; return; }
-    byId("analyticsSummary").hidden = byId("analyticsCharts").hidden = true;
-    byId("analyticsFeedback").hidden = false;
-    state.loading = true; byId("errorBanner").hidden = true; const button = byId("analyticsForm").querySelector("button"); button.disabled = true;
-    try { const result = await getJson("/api/v1/archive/stats/analytics?" + scopedParams({ days:byId("analyticsDays").value }).toString()); if (state.pending) return; const data = result.data; setSummary(data); renderTrend(data); renderHours(data.by_hour || {}); renderBars("weekdayChart",data.by_weekday,weekdayLabels); renderBars("analyticsClassChart",data.by_class); renderBars("analyticsDistrictChart",data.by_district); renderBars("analyticsTypeChart",data.by_type); renderBars("analyticsUnitChart",data.by_unit); renderBars("analyticsStatusChart",data.by_status,statusLabels); renderBars("analyticsEventChart",data.events,eventLabels); renderQuality(data);
+    if (state.loading || button.disabled) return;
+    state.sourceId = scope.value;
+    state.loading = button.disabled = scope.disabled = days.disabled = true;
+    byId("errorBanner").hidden = true;
+    feedback.textContent = "正在查詢 " + describeSelection() + "…";
+    try {
+      const result = await getJson("/api/v1/archive/stats/analytics?" + scopedParams({ days:days.value }).toString());
+      const data = result.data; setSummary(data); renderTrend(data); renderHours(data.by_hour || {}); renderBars("weekdayChart",data.by_weekday,weekdayLabels); renderBars("analyticsClassChart",data.by_class); renderBars("analyticsDistrictChart",data.by_district); renderBars("analyticsTypeChart",data.by_type); renderBars("analyticsUnitChart",data.by_unit); renderBars("analyticsStatusChart",data.by_status,statusLabels); renderBars("analyticsEventChart",data.events,eventLabels); renderQuality(data);
       byId("analyticsSummary").hidden = byId("analyticsCharts").hidden = false;
+      state.displayed = describeSelection();
     }
-    catch (error) { if (!state.pending) showError(error); }
-    finally {
-      state.loading = false;
-      if (state.pending) { state.pending = false; return loadAnalytics(); }
-      button.disabled = false;
-      byId("analyticsFeedback").hidden = true;
+    catch (error) {
+      if (error.authRequired) {
+        state.displayed = "";
+        byId("analyticsSummary").hidden = byId("analyticsCharts").hidden = true;
+      }
+      showError(error);
+    } finally {
+      state.loading = button.disabled = scope.disabled = days.disabled = false;
+      explain();
     }
   }
   async function loadHealth() { try { const response = await fetch("/health",{ cache:"no-store",headers:{Accept:"application/json"} }); const health = await response.json(); if (!health.public_status) throw new Error("Invalid health response"); renderHealthHeader(health); } catch { byId("systemState").textContent = "狀態無法取得"; } }
-  byId("analyticsForm").addEventListener("submit",(event) => { event.preventDefault(); void loadAnalytics(); });
-  byId("analyticsDays").addEventListener("change",() => { void loadAnalytics(); });
-  byId("analyticsScope").addEventListener("change",() => { state.sourceId = byId("analyticsScope").value; void loadAnalytics(); });
-  void populateSources().then(() => loadAnalytics()).catch((error) => { byId("analyticsFeedback").hidden = true; showError(error); }).finally(loadHealth);
+  form.addEventListener("submit",(event) => { event.preventDefault(); void loadAnalytics(); });
+  form.addEventListener("change", explain);
+  void populateSources().then(() => {
+    button.disabled = false;
+    explain();
+  }).catch((error) => { feedback.hidden = true; showError(error); }).finally(loadHealth);
 })();`;

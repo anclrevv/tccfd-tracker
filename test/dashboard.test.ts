@@ -303,7 +303,7 @@ describe("Dashboard", () => {
     expect(html).toContain("歷史統計");
     expect(html).toContain("當日案件歸檔");
     expect(html).toContain('type="date"');
-    expect(html).toContain('src="/history.js?v=11"');
+    expect(html).toContain('src="/history.js?v=12"');
     expect(html).toContain('id="liveHistoryVersion"');
     expect(html).toContain("內容相同的兩列仍分開保留");
     expect(html).toContain("案類分布");
@@ -311,7 +311,7 @@ describe("Dashboard", () => {
     expect(html).toContain('id="historyScope"');
     expect(js).toContain('"/api/v1/archive/stats/daily?" + scopedParams({ date },sourceId).toString()');
     expect(js).toContain('renderBars("historyClassChart",data.by_class)');
-    expect(js).toContain('scopedParams({ date, limit:"100" },sourceId)');
+    expect(html).toContain('id="historyApplyFilters"');
     expect(js).toContain('"/api/v1/archive/cases?"');
     expect(js).toContain('"/api/v1/cases/" + encodeURIComponent(key) + "/events"');
     expect(js).toContain('請設定條件後按');
@@ -330,7 +330,7 @@ describe("Dashboard", () => {
     expect(html).toContain("24 小時受理分布");
     expect(html).toContain("分隊派遣觀察量");
     expect(html).toContain("資料品質與來源可靠性");
-    expect(html).toContain('src="/analytics.js?v=5"');
+    expect(html).toContain('src="/analytics.js?v=6"');
     expect(html).toContain('id="analyticsScope"');
     expect(js).toContain('"/api/v1/archive/stats/analytics?" + scopedParams({ days:');
     expect(js).toContain("eventLabels");

@@ -67,7 +67,7 @@ describe("analytics crawler reliability", () => {
       { source_id: "taichung-fire", total_runs: 4, completed_runs: 2, failed_runs: 1,
         parser_failures: 1, last_run_at: "2026-11-05T01:00:00.000Z" },
     ]);
-    expect(preparedSql).toHaveLength(13);
+    expect(preparedSql).toHaveLength(8);
     expect(preparedSql.filter((sql) => sql.includes("FROM crawler_runs"))).toHaveLength(1);
   });
 
@@ -86,5 +86,56 @@ describe("analytics crawler reliability", () => {
       total_runs: 0, completed_runs: 0, failed_runs: 0, average_row_count: null,
     });
     expect(live.source_reliability).toEqual([]);
+  });
+});
+
+describe("analytics grouped rollups", () => {
+  it("keeps Taipei midnight, event-time scope, tracked-only data and corrected prior cases", async () => {
+    const first = "2026-10-29T16:00:00.000Z"; // Friday 00:00 in Taipei
+    const before = "2026-10-29T15:59:59.999Z";
+    const last = "2026-11-05T15:59:59.999Z";
+    const next = "2026-11-05T16:00:00.000Z";
+    const rows = [
+      ["a", "taichung-fire", "TXG", first, "DISPATCHED", "北區"],
+      ["b", "taichung-fire", "TXG", first, "UNKNOWN", "  "],
+      ["c", "hsinchu-city-fire", "HSZ", last, "RETURNED", null],
+      ["d", "hsinchu-city-fire", "HSZ", "2026-11-04T16:01:00.000Z", "DISPATCHED", "北區"],
+      ["e", "taichung-fire", "TXG", before, "UNKNOWN", null],
+      ["f", "taichung-fire", "TXG", next, "UNKNOWN", null],
+      ["g", "taipei-fire", "TPE", first, "UNKNOWN", null],
+      ["h", "kaohsiung-fire", "KHH", first, "UNKNOWN", null],
+    ] as const;
+    await env.DB.batch(rows.map(([id, source, code, accepted, status, district]) =>
+      env.DB.prepare(`INSERT INTO cases
+        (id,source_key,source_id,jurisdiction_code,accepted_at,normalized_status,district,
+         case_class,case_type,first_seen_at,last_seen_at,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,'測試',NULL,?,?,?,?)`)
+        .bind(id, id, source, code, accepted, status, district, accepted, accepted, accepted, accepted)));
+    await env.DB.batch([["a", next], ["e", first], ["g", last], ["h", last]].map(([id, at]) =>
+      env.DB.prepare("INSERT INTO case_events(case_id,event_type,observed_at,created_at) VALUES (?,'TEST',?,?)")
+        .bind(id, at, at)));
+    expect(await analytics(7)).toMatchObject({
+      total: 4,
+      daily: [{ date: "2026-11-05", count: 2 }, { date: "2026-10-30", count: 2 }],
+      by_hour: { "00": 3, "23": 1 },
+      by_weekday: { "5": 2, "4": 2 },
+      by_status: { DISPATCHED: 2, RETURNED: 1, UNKNOWN: 1 },
+      by_jurisdiction: { TXG: 2, HSZ: 2 },
+      quality: { total: 4, unknown_status: 1, missing_district: 2, archived: 0 },
+      source_quality: [
+        { source_id: "hsinchu-city-fire", jurisdiction_code: "HSZ", total: 2, unknown_status: 0 },
+        { source_id: "taichung-fire", jurisdiction_code: "TXG", total: 2, unknown_status: 1 },
+      ],
+      events: { TEST: 1 },
+    });
+    await env.DB.prepare(`UPDATE cases SET district='西區',normalized_status='RETURNED',
+      listing_state='NOT_LISTED' WHERE id='b'`).run();
+    expect(await analytics(7, "&jurisdiction=TXG")).toMatchObject({
+      total: 2, quality: { total: 2, unknown_status: 0, missing_district: 0, archived: 1 },
+      by_status: { DISPATCHED: 1, RETURNED: 1 }, events: { TEST: 1 },
+    });
+    expect(await analytics(7, "&source_id=taipei-fire")).toMatchObject({
+      total: 0, daily: [], source_quality: [], quality: { total: 0, unknown_status: 0, missing_district: 0, archived: 0 },
+    });
   });
 });

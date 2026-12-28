@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
+import { archiveAnalytics } from "../src/archive-access/analytics-cache";
+import { getConfig } from "../src/config";
 import worker from "../src/index";
 import { reconcileCases } from "../src/cases/reconcile";
 import { routeArchiveAccess } from "../src/archive-access/router";
@@ -54,6 +56,69 @@ async function cookie(): Promise<string> {
 }
 
 describe("archive password login", () => {
+  it("authorizes every warm analytics hit and keeps the response private", async () => {
+    const path = "/api/v1/archive/stats/analytics?days=7";
+    const session = await cookie();
+    const batch = vi.spyOn(env.DB, "batch");
+    try {
+      const first = await worker.fetch(request(path, session), secured);
+      expect(first.status).toBe(200);
+      const content = await first.text();
+      expect(batch).toHaveBeenCalled();
+      batch.mockClear();
+      const second = await worker.fetch(request(path, session), secured);
+      expect(second.headers.get("cache-control")).toBe("no-store");
+      expect(await second.text()).toEqual(content);
+      expect(batch).not.toHaveBeenCalled();
+      expect((await worker.fetch(request(path), secured)).status).toBe(401);
+      await env.DB.prepare("UPDATE archive_login_sessions SET expires_at=0").run();
+      expect((await worker.fetch(request(path, session), secured)).status).toBe(401);
+    } finally { batch.mockRestore(); }
+  });
+
+  it("partitions cached aggregates by period, local date, scope and visibility and bounds freshness", async () => {
+    const cfg = getConfig(secured);
+    const start = Date.parse("2026-09-16T15:58:00Z");
+    const batch = vi.spyOn(env.DB,"batch");
+    const read = async (offset:number, query="days=30", config=cfg) => {
+      const result = await archiveAnalytics(request("/api/v1/archive/stats/analytics?" + query),env.DB,config,"legacy",new Date(start + offset));
+      await result.text();
+      return result.status;
+    };
+    try {
+      expect(await read(0)).toBe(200);
+      batch.mockClear();
+      await read(59000);
+      expect(batch).not.toHaveBeenCalled();
+      for (const run of [
+        () => read(60001), () => read(60002,"days=7"),
+        () => read(60002,"days=30&source_id=taichung-fire"),
+        () => read(60002,"days=30",{...cfg,publicSourceIds:["taichung-fire","keelung-fire"]}),
+        () => read(120000),
+      ]) {
+        expect(await run()).toBe(200);
+        expect(batch).toHaveBeenCalled();
+        batch.mockClear();
+      }
+      expect(await read(120000,"days=30&source_id=not-registered")).toBe(400);
+      expect(await read(120000,"days=30x")).toBe(400);
+      expect(batch).not.toHaveBeenCalled();
+    } finally { batch.mockRestore(); }
+  });
+
+  it("requires an authorized same-origin history search before reading a page", async () => {
+    const session = await cookie();
+    const search = (origin:string, token:string) => worker.fetch(new Request(BASE + "/api/v1/archive/cases?date=2026-09-16", {
+      method:"POST",headers:{Origin:origin,Cookie:token,"Content-Type":"application/json"},
+      body: JSON.stringify({keyword:"",status:"",listing:"",cursor:null})
+    }),secured);
+    expect((await search(BASE,"")).status).toBe(401);
+    expect((await search("https://other.example",session)).status).toBe(403);
+    const result = await search(BASE,session);
+    expect(result.status).toBe(200);
+    expect(result.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("protects shared case notes and detects concurrent edits", async () => {
     await seedCase(); const id = (await env.DB.prepare("SELECT id FROM cases WHERE source_id='taichung-fire' LIMIT 1").first<{id:string}>())!.id;
     const path = "/api/v1/archive/cases/" + encodeURIComponent(id) + "/note";

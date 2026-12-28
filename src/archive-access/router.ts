@@ -2,7 +2,8 @@
 import { getConfig } from "../config";
 import { archiveCaseNote } from "./case-notes";
 import { routeApi } from "../api/router";
-import { getCase, listCaseEvents } from "../api/cases";
+import { archiveAnalytics } from "./analytics-cache";
+import { getCase, listCaseEvents, searchArchiveCases } from "../api/cases";
 import { routeDashboard } from "../dashboard/page";
 import { archiveLoginPage, archiveLogoutProblemPage, safeArchiveNext } from "./page";
 import { archiveLoginConfigured, archiveSessionValid, boundedForm, checkArchivePassword,
@@ -195,7 +196,8 @@ export async function routeArchiveAccess(request: Request, db: D1Database, env: 
     target.pathname = legacy;
     return redirect(target.toString(), 307);
   }
-  if (noteMatch ? !["GET", "PUT"].includes(request.method) : request.method !== "GET" && !(page && request.method === "HEAD")) return json(405, "method_not_allowed");
+  const search = path === ARCHIVE_PREFIX + "/cases" && request.method === "POST";
+  if (noteMatch ? !["GET", "PUT"].includes(request.method) : !search && request.method !== "GET" && !(page && request.method === "HEAD")) return json(405, "method_not_allowed");
   let authenticated: boolean;
   try { authenticated = central ? await centralArchiveSessionValid(request, db) : await archiveSessionValid(request, db); }
   catch { return json(503, "login_unavailable"); }
@@ -219,6 +221,13 @@ export async function routeArchiveAccess(request: Request, db: D1Database, env: 
     if (request.method === "PUT" && !sameOriginPost(request)) return json(403, "forbidden");
     let caseId: string; try { caseId = decodeURIComponent(noteMatch[1]!); } catch { return json(400, "invalid_case_id"); }
     return archiveCaseNote(request, db, getConfig(env), caseId);
+  }
+  if (search) {
+    if (!sameOriginPost(request)) return json(403, "forbidden");
+    return noStore(await searchArchiveCases(request, db, getConfig(env)));
+  }
+  if (alias === "/api/v1/stats/analytics") {
+    return noStore(await archiveAnalytics(request, db, getConfig(env), env.ARCHIVE_AUTH_MODE));
   }
   const original = new URL(url);
   original.pathname = alias!;
