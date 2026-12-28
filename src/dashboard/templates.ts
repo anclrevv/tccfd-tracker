@@ -1,6 +1,6 @@
 const DASHBOARD_ASSET_VERSION = "50";
-const HISTORY_ASSET_VERSION = "11";
-const ANALYTICS_ASSET_VERSION = "5";
+const HISTORY_ASSET_VERSION = "12";
+const ANALYTICS_ASSET_VERSION = "6";
 const SYSTEM_HEALTH_ASSET_VERSION = "3";
 
 export const BRAND_SHORT = "TWFET";
@@ -187,13 +187,14 @@ export const HISTORY_HTML = `<!doctype html>
     </details>
     <section hidden id="historyResults" class="case-panel history-table-panel">
       <div class="panel-heading"><div><p class="section-kicker">FULL DAY</p><h2 id="historyTableTitle">當日案件歸檔</h2></div><span id="historyCaseCount" role="status" class="count-pill">0 筆</span></div>
-      <div class="date-form history-filters" aria-label="篩選已載入的案件">
+      <form id="historyFilterForm" class="date-form history-filters" aria-label="搜尋當日案件">
         <label>關鍵字<input id="historyKeyword" type="search" maxlength="100" placeholder="案類、地點、分隊或狀態"></label>
         <label>案件狀態<select id="historyStatus"><option value="">全部狀態</option><option value="DISPATCHED">已出動</option><option value="ARRIVED_SCENE">已到達</option><option value="TRANSPORTING">送醫中</option><option value="LEFT_HOSPITAL">已離院</option><option value="RETURNING">返隊中</option><option value="RETURNED">已返隊</option><option value="UNKNOWN">未知</option></select></label>
         <label>列表狀態<select id="historyListing"><option value="">全部列表狀態</option><option value="ACTIVE">官方列表可見</option><option value="NOT_LISTED">已歸檔</option></select></label>
+        <button id="historyApplyFilters" class="button button-primary" type="submit">套用篩選</button>
         <button id="historyClearFilters" class="button button-quiet" type="button">清除篩選</button>
-      </div>
-      <p class="analysis-note" id="historyFilterNote">篩選已載入的資料，不會重新查詢資料庫；摘要與圖表仍顯示整日統計。</p>
+      </form>
+      <p class="analysis-note" id="historyFilterNote">依受理時間分批搜尋，摘要及圖表仍為整日統計。</p>
       <div class="table-wrap"><table id="historyTable"><caption class="sr-only">指定日期的案件歸檔</caption><thead><tr><th scope="col">受理時間</th><th scope="col">縣市</th><th scope="col">行政區／案類／案別</th><th scope="col">地點</th><th scope="col">派遣分隊</th><th scope="col">狀態</th><th scope="col">歸檔狀態</th><th scope="col">事件歷程</th></tr></thead><tbody id="historyRows"></tbody></table></div>
       <div class="panel-footer"><span>事件時間為系統觀察時間，不代表消防局內部精確事件時間。</span><div class="pager"><button id="historyPrevious" class="button button-quiet" type="button">上一頁</button><span id="historyPageIndicator">1 / 1</span><button id="historyNext" class="button button-secondary" type="button">下一頁</button></div></div>
     </section>
@@ -213,10 +214,10 @@ export const ANALYTICS_HTML = `<!doctype html>
     <section class="hero analytics-hero" aria-labelledby="analyticsTitle">
       <div><p class="section-kicker">${BRAND_SHORT} · OBSERVED DATA ANALYTICS</p><h1 id="analyticsTitle">消防災情進階分析</h1>
         <p class="hero-copy">僅統計可逐案追蹤的來源。事件時間以系統首次觀察到變化的時間為準。</p></div>
-      <form id="analyticsForm" class="date-form analytics-range-form"><label>資料範圍<select id="analyticsScope"><option value="">全台公開來源</option></select></label><label>分析期間<select id="analyticsDays"><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option></select></label><button class="button button-primary" type="submit">更新分析</button></form>
+      <form id="analyticsForm" class="date-form analytics-range-form"><label>資料範圍<select id="analyticsScope"><option value="">全台公開來源</option></select></label><label>分析期間<select id="analyticsDays"><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option></select></label><button class="button button-primary" type="submit" disabled>查詢分析</button></form>
     </section>
     <div id="errorBanner" class="error-banner" role="alert" hidden></div>
-    <p class="query-feedback" id="analyticsFeedback" role="status">正在載入分析資料…</p>
+    <p class="query-feedback" id="analyticsFeedback" role="status">正在載入資料範圍…</p>
     <section hidden id="analyticsSummary" class="stat-grid" aria-label="期間摘要">
       <article class="stat-card stat-accent"><span>期間案件</span><strong id="analyticsTotal">—</strong><small id="analyticsRange">Asia/Taipei</small></article>
       <article class="stat-card"><span>每日平均</span><strong id="analyticsAverage">—</strong><small>案件／日</small></article>

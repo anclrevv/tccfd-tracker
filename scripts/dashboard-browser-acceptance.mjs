@@ -14,6 +14,15 @@ assert(dist, 'Set LEAFLET_DIST to the directory containing leaflet.js and leafle
 const b = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined });
 try {
   const files={'/':pages.DASHBOARD_HTML,'/history':pages.HISTORY_AUTH_HTML,'/analytics':pages.ANALYTICS_AUTH_HTML,'/system-health':pages.SYSTEM_HEALTH_HTML,'/dashboard.css':DASHBOARD_CSS,'/dashboard.js':LIVE_DASHBOARD_JS,'/history.js':HISTORY_DASHBOARD_JS,'/analytics.js':ANALYTICS_DASHBOARD_JS,'/system-health.js':SYSTEM_HEALTH_JS};
+  // Exercise the actual serialized client scripts after Wrangler transforms helpers.
+  if (process.env.DASHBOARD_WORKER_BUNDLE) {
+    const worker = (await import(process.env.DASHBOARD_WORKER_BUNDLE)).default;
+    for (const path of ['/history.js','/analytics.js','/dashboard.js','/system-health.js']) {
+      const response = await worker.fetch(new Request('https://fixture.test'+path), {});
+      assert.equal(response.status,200);
+      files[path] = await response.text();
+    }
+  }
   const sources=['臺中市','臺北市','澎湖縣','高雄市'].map((municipality,i)=>({municipality,enabled:true,id:['taichung-fire','taipei-fire','penghu-fire','kaohsiung-fire'][i],map:{center:[24-i,120.6],zoom:10},identity_mode:i==1||i==2?'LIVE_UNRESOLVED':'TRACKED'}));
   const now=new Date().toISOString();
   const cases=Array.from({length:22},(_,i)=>({id:'case'+i,source_id:'taichung-fire',municipality:'臺中市',accepted_at:now,listing_state:'ACTIVE',case_class:'緊急救護',case_type:'急病',location:'測試區示例路',district:'測試區',dispatch_units:['示例分隊'],raw_status:'已出動',normalized_status:'DISPATCHED',coordinate_precision:'ROAD',coordinates:{latitude:24+i/100,longitude:120.6}}));
@@ -26,7 +35,7 @@ try {
     p.setDefaultTimeout(6000);
     let conflict = 0;
     let healthFailure = false, sourceRecovered = false;
-    let noteRevision = 0;
+    let noteRevision = 0, reports = 0, searches = 0, dailyReads = 0;
     p.on('pageerror',e=>{console.log('ERROR',e.message);process.exitCode=1});
     await p.route('**/*',async r=>{
       const url=new URL(r.request().url()),path=url.pathname;
@@ -45,6 +54,17 @@ try {
       }
       let data=cases,meta={};
       const sid=url.searchParams.get('source_id');
+      if (path === '/api/v1/archive/cases') {
+        assert.equal(r.request().method(), 'POST');
+        assert(!url.searchParams.has('keyword'));
+        searches++;
+        const {keyword,cursor}=r.request().postDataJSON();
+        const result=cases.filter(i=>(!sid||i.source_id===sid)&&(!keyword||i.location.includes(keyword)));
+        const index=cursor?20:0;
+        return r.fulfill({json:{data:result.slice(index,index+20),next_cursor:result.length>index+20?'next':null,meta:{scanned:Math.min(20,result.length-index)}}});
+      }
+      if(path.endsWith('/stats/analytics'))reports++;
+      if(path.endsWith('/stats/daily'))dailyReads++;
       if(path === '/api/v1/cases' && conflict < 2){
         conflict++;
         if(conflict === 1)return r.fulfill({json:{data:[cases[0]],next_cursor:'changed'}});
@@ -154,6 +174,13 @@ try {
         await p.click('#dateForm button');
         await p.waitForSelector('#liveHistoryVersion option',{state:'attached'});
         assert.match(await p.innerText('#liveHistoryTitle'),/澎湖/);
+        await p.waitForFunction(()=>document.querySelector('#historyRows').textContent.includes('latest'));
+        await p.fill('#historyKeyword','無結果測試');
+        assert.equal(await p.locator('#historyRows .empty-copy').count(),1);
+        await p.fill('#historyKeyword','latest');
+        assert.match(await p.innerText('#historyRows'),/latest/);
+        assert.equal(searches,0);
+        await p.click('#historyClearFilters');
         const older = p.waitForResponse(res=>res.url().includes('live-history/older'));
         await p.selectOption('#liveHistoryVersion','older');
         await p.selectOption('#liveHistoryVersion','latest');
@@ -168,7 +195,8 @@ try {
         await detail.click();
         const draft=p.locator('.case-note textarea');
         await draft.fill('測試草稿');
-        await p.click('#historyNext');
+        await Promise.all([p.waitForResponse(r=>r.url().includes('/archive/cases?')),p.click('#historyNext')]);
+        await p.waitForFunction(()=>document.querySelectorAll('.history-detail-button').length===1);
         assert(await p.isDisabled('#historyNext'));
         await p.click('#historyPrevious');
         await detail.click();
@@ -178,10 +206,28 @@ try {
         await p.click('.case-note button');
         await p.waitForFunction(()=>document.querySelector('.case-note p').textContent==='已儲存');
         assert.equal(noteRevision,1);
+        const beforeSearch = searches;
+        const dailyBaseline = dailyReads;
+        await p.fill('#historyKeyword','不符合');
+        assert.equal(searches,beforeSearch);
+        await p.click('#historyApplyFilters');
+        await p.waitForFunction(()=>!document.querySelector('.history-detail-button'));
+        assert.equal(searches,beforeSearch+1);
+        assert.equal(dailyReads,dailyBaseline);
+        await p.click('#historyClearFilters');
+        await detail.waitFor();
       }
       if(path==='/analytics'){
+        await p.waitForSelector('#analyticsForm button:enabled');
+        await p.selectOption('#analyticsDays','90');
         await p.selectOption('#analyticsDays','7');
+        assert.equal(reports,0);
+        await p.click('#analyticsForm button');
         await p.waitForSelector('#analyticsSummary');
+        assert.equal(await p.innerText('#analyticsTotal'),'7');
+        await p.selectOption('#analyticsDays','30');
+        assert.match(await p.innerText('#analyticsFeedback'), /條件已變更/);
+        assert.equal(reports,1);
         assert.equal(await p.innerText('#analyticsTotal'),'7');
         assert.equal(await p.locator('#analyticsScope option[value="penghu-fire"]').count(),0);
         const bars=p.locator('#analyticsDistrictChart .bar-row');

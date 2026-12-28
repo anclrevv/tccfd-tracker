@@ -1,3 +1,4 @@
+import { HISTORY_STATUS_LABELS } from "../api/history-filter.ts";
 import { HISTORY_FILTER_JS } from "./history-filter.ts";
 import { HEALTH_PRESENTATION_JS } from "./health-presentation.ts";
 
@@ -6,12 +7,24 @@ export const HISTORY_DASHBOARD_JS = `(() => {
   ${HEALTH_PRESENTATION_JS}
   ${HISTORY_FILTER_JS}
   const byId = (id) => document.getElementById(id); const PAGE_SIZE = 20;
-  const state = { cases: [], page: 0, loading: false, queried: false, truncated: false, queryGeneration: 0, versionRequest: 0, sourceId: "", versions: [], nextBefore: null, liveSourceIds: new Set(), details: new Map(), detailLoading: new Set() };
-  const statusLabels = { DISPATCHED:"已出動",ARRIVED_SCENE:"已到達",TRANSPORTING:"送醫中",LEFT_HOSPITAL:"已離院",RETURNING:"返隊中",RETURNED:"已返隊",UNKNOWN:"未知" };
+  const state = { cases: [], page: 0, loading: false, queried: false, filters:null, pageStarts:[], nextCursor:null, scanned:0, queryGeneration: 0, versionRequest: 0, sourceId: "", versions: [], nextBefore: null, liveSourceIds: new Set(), details: new Map(), detailLoading: new Set() };
+  const statusLabels = ${JSON.stringify(HISTORY_STATUS_LABELS)};
   const statusClasses = { DISPATCHED:"status-dispatched",ARRIVED_SCENE:"status-arrived",TRANSPORTING:"status-transporting",LEFT_HOSPITAL:"status-left",RETURNING:"status-returning",RETURNED:"status-returned",UNKNOWN:"status-unknown" };
   const formatter = new Intl.DateTimeFormat("zh-TW", { timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23" });
   function todayTaipei() { const shifted = new Date(Date.now() + 8 * 60 * 60 * 1000); return shifted.toISOString().slice(0, 10); }
-  async function getJson(url) { const response = await fetch(url, { signal:AbortSignal.timeout(45000), headers:{ Accept:"application/json", "X-Requested-With":"XMLHttpRequest" } }); if (response.status === 401 || response.status === 403) throw new Error("登入已逾時，請重新整理頁面以重新登入。"); if (!(response.headers.get("content-type") || "").includes("application/json")) throw new Error("登入狀態無法確認，請重新整理頁面。"); const body = await response.json(); if (!response.ok) throw new Error(body?.error?.message || "資料讀取失敗"); return body; }
+  async function getJson(url,payload) {
+    const headers = {Accept:"application/json","X-Requested-With":"XMLHttpRequest"};
+    const options = {signal:AbortSignal.timeout(45000),headers};
+    if (payload) { headers["Content-Type"] = "application/json"; options.method = "POST"; options.body = JSON.stringify(payload); }
+    const response = await fetch(url,options);
+    if (response.status === 401 || response.status === 403) {
+      clearResultsForChangedConditions();
+      setFeedback("");
+      const error = new Error("登入已逾時，請重新整理頁面以重新登入。");
+      showError(error);
+      throw error;
+    }
+    if (!(response.headers.get("content-type") || "").includes("application/json")) throw new Error("登入狀態無法確認，請重新整理頁面。"); const body = await response.json(); if (!response.ok) throw new Error(body?.error?.message || "資料讀取失敗"); return body; }
   function showError(error) { const banner = byId("errorBanner"); banner.textContent = error instanceof Error ? error.message : "資料讀取失敗"; banner.hidden = false; }
   function textCell(label, value, detail) { const cell = document.createElement("td"); cell.dataset.label = label; const stack = document.createElement("span"); stack.className = "cell-stack"; const main = document.createElement("span"); main.textContent = value || "—"; stack.append(main); if (detail) { const small = document.createElement("small"); small.textContent = detail; stack.append(small); } cell.append(stack); return cell; }
   function statusCell(item) { const cell = document.createElement("td"); cell.dataset.label = "狀態"; const badge = document.createElement("span"); badge.className = "status-badge " + (statusClasses[item.normalized_status] || statusClasses.UNKNOWN); badge.textContent = item.raw_status || statusLabels[item.normalized_status] || "未知"; cell.append(badge); return cell; }
@@ -65,17 +78,83 @@ export const HISTORY_DASHBOARD_JS = `(() => {
     return filterHistoryCases(state.cases,byId("historyKeyword").value,byId("historyStatus").value,byId("historyListing").value,statusLabels);
   }
   function renderCases() {
-    const body = byId("historyRows"); body.replaceChildren(); state.details.clear(); const filtered = filteredCases(); const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)); state.page = Math.min(state.page, pageCount - 1);
-    const visible = filtered.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE); const fragment = document.createDocumentFragment();
+    const body = byId("historyRows"); body.replaceChildren(); state.details.clear();
+    const live = liveHistoryMode();
+    const filtered = live ? filteredCases() : state.cases;
+    const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    if (live) state.page = Math.min(state.page, pageCount - 1);
+    const visible = live ? filtered.slice(state.page * PAGE_SIZE,(state.page + 1) * PAGE_SIZE) : filtered;
+    const fragment = document.createDocumentFragment();
     visible.forEach((item) => { const row = document.createElement("tr"); row.append(textCell("受理時間",formatter.format(new Date(item.accepted_at))),textCell("縣市",item.municipality || item.jurisdiction_code || "—"),textCell("行政區／案類／案別",item.district || "未提供",(item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別")),textCell("地點",item.location || "未提供"),textCell("派遣分隊",(item.dispatch_units || []).join("、") || "未提供"),statusCell(item),archiveCell(item)); const action = document.createElement("td"); action.dataset.label = "事件歷程"; if (item.record_kind === "LIVE_UNRESOLVED") { action.textContent = "僅保存版本"; } else { const button = document.createElement("button"); button.type = "button"; button.className = "button button-quiet history-detail-button"; button.textContent = "查看事件與備註"; button.setAttribute("aria-expanded", "false"); button.addEventListener("click", () => void toggleTimeline(item, row)); action.append(button); } row.append(action); fragment.append(row); });
-    if (!visible.length) { const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 8; cell.className = "empty-copy"; cell.textContent = state.loading ? "正在載入當日案件…" : state.queried ? (state.cases.length ? "沒有符合篩選條件的案件" : "這一天沒有案件資料") : "請設定條件後按「查詢紀錄」查詢"; row.append(cell); fragment.append(row); }
-    body.append(fragment); byId("historyCaseCount").textContent = "符合 " + filtered.length + " / 已載入 " + state.cases.length + " 筆" + (state.truncated ? "（僅搜尋前 1,000 筆，請選擇縣市縮小範圍）" : ""); byId("historyPageIndicator").textContent = (state.page + 1) + " / " + pageCount;
-    byId("historyPrevious").disabled = state.page === 0; byId("historyNext").disabled = state.page >= pageCount - 1;
+    if (!visible.length) {
+      const row = document.createElement("tr"); const cell = document.createElement("td");
+      cell.colSpan = 8; cell.className = "empty-copy";
+      cell.textContent = state.loading ? "正在載入當日案件…" : !state.queried ? "請設定條件後按「查詢紀錄」查詢"
+        : state.nextCursor ? "此批次沒有符合的案件，請按「繼續搜尋」查詢較早資料。"
+        : !live && state.page ? "已搜尋到當日最早資料，此批次無符合案件。" : "沒有符合篩選條件的案件";
+      row.append(cell); fragment.append(row);
+    }
+    body.append(fragment);
+    byId("historyCaseCount").textContent = live ? "符合 " + filtered.length + " / 已載入 " + state.cases.length + " 筆"
+      : "本頁 " + state.cases.length + " 筆" + (state.filters?.keyword ? " · 已檢查此批 " + state.scanned + " 筆" : "");
+    byId("historyPageIndicator").textContent = live ? (state.page + 1) + " / " + pageCount : "第 " + (state.page + 1) + " 頁";
+    const pending = !live && state.filters && JSON.stringify(state.filters) !== JSON.stringify(currentFilters());
+    byId("historyPrevious").disabled = state.loading || pending || state.page === 0;
+    byId("historyNext").disabled = state.loading || pending || (live ? state.page >= pageCount - 1 : !state.nextCursor);
+    byId("historyNext").textContent = !live && state.nextCursor && state.filters?.keyword ? "繼續搜尋" : "下一頁";
   }
   function renderBars(targetId, values) { const target = byId(targetId); target.replaceChildren(); const entries = Object.entries(values || {}).sort((a,b) => b[1] - a[1]); const max = entries.reduce((value,entry) => Math.max(value,Number(entry[1])),0); if (!entries.length) { const empty = document.createElement("p"); empty.className = "empty-copy"; empty.textContent = "此日尚無資料"; target.append(empty); return; } entries.forEach(([label,count]) => { const row = document.createElement("div"); row.className = "bar-row"; const name = document.createElement("span"); name.textContent = statusLabels[label] || label; const bar = document.createElement("progress"); bar.max = max || 1; bar.value = Number(count); bar.setAttribute("aria-label", name.textContent + " " + count + " 件"); const value = document.createElement("span"); value.className = "bar-value"; value.textContent = count + " 件"; row.append(name,bar,value); target.append(row); }); }
   function scopedParams(values, sourceId = state.sourceId) { const params = new URLSearchParams(values); if (sourceId) params.set("source_id",sourceId); return params; }
   async function populateSources() { const meta = await getJson("/api/v1/meta"); const select = byId("historyScope"); const fragment = document.createDocumentFragment(); const all = document.createElement("option"); all.value = ""; all.textContent = "全台公開來源"; fragment.append(all); const sources = (meta.data.registered_sources || []).filter((source) => source.enabled); state.liveSourceIds = new Set(sources.filter((source) => source.identity_mode === "LIVE_UNRESOLVED").map((source) => source.id)); sources.forEach((source) => { const option = document.createElement("option"); option.value = source.id; option.textContent = source.municipality; fragment.append(option); }); select.replaceChildren(fragment); }
-  async function loadAllCases(date, sourceId, generation) { let cursor = null; const cases = []; for (let page = 0; page < 10; page += 1) { const params = scopedParams({ date, limit:"100" },sourceId); if (cursor) params.set("cursor",cursor); const result = await getJson("/api/v1/archive/cases?" + params.toString()); if (generation !== state.queryGeneration) throw new Error("查詢已更新"); cases.push(...result.data); cursor = result.next_cursor; if (!cursor) return { cases, truncated:false }; } return { cases, truncated:Boolean(cursor) }; }
+  const filterFields = ["historyKeyword","historyStatus","historyListing"];
+  const searchNote = "依受理時間分批搜尋，摘要及圖表仍為整日統計。";
+  function currentFilters() {
+    return {keyword:byId("historyKeyword").value.trim(),status:byId("historyStatus").value,listing:byId("historyListing").value};
+  }
+  function setPageBusy(busy) {
+    state.loading = busy;
+    submit.disabled = busy || !sourcesReady;
+    for (const id of [...filterFields,"historyClearFilters","historyApplyFilters"]) byId(id).disabled = busy;
+    if (busy) byId("historyNext").disabled = byId("historyPrevious").disabled = true;
+    byId("historyRows").setAttribute("aria-busy",String(busy));
+  }
+  async function readPage(date, sourceId, filters, cursor) {
+    return getJson("/api/v1/archive/cases?" + scopedParams({ date },sourceId).toString(),{...filters,cursor});
+  }
+  function commitPage(result, page, cursor, filters) {
+    state.filters = filters;
+    state.cases = result.data;
+    state.nextCursor = result.next_cursor;
+    state.page = page;
+    state.pageStarts.length = page;
+    state.pageStarts.push(cursor);
+    state.scanned = result.meta.scanned;
+    byId("historyFilterNote").textContent = searchNote;
+  }
+  async function loadPage(page) {
+    if (state.loading || !state.queried || liveHistoryMode()) return;
+    const filters = page === 0 ? currentFilters() : state.filters;
+    const cursor = page === 0 ? null : page > state.page ? state.nextCursor : state.pageStarts[page];
+    if (page && !cursor) return;
+    const generation = ++state.queryGeneration;
+    setPageBusy(true);
+    setFeedback("正在搜尋當日案件…");
+    byId("errorBanner").hidden = true;
+    try {
+      const result = await readPage(byId("historyDate").value,state.sourceId,filters,cursor);
+      if (generation === state.queryGeneration) commitPage(result,page,cursor,filters);
+    } catch (error) {
+      if (generation !== state.queryGeneration) return;
+      showError(error);
+      byId("historyFilterNote").textContent = "查詢失敗，清單保留上次成功的結果。";
+    } finally {
+      if (generation === state.queryGeneration) { setPageBusy(false); setFeedback(""); renderCases(); }
+    }
+  }
+  function applyFilters() {
+    if (liveHistoryMode()) { state.page = 0; renderCases(); }
+    else void loadPage(0);
+  }
   function liveHistoryMode() { return state.liveSourceIds.has(state.sourceId); }
   const submit = byId("dateForm").querySelector("button");
   function setFeedback(message) {
@@ -118,20 +197,20 @@ export const HISTORY_DASHBOARD_JS = `(() => {
   }
   async function loadDate(date) {
     const generation = ++state.queryGeneration; const sourceId = state.sourceId;
-    submit.disabled = true;
+    setPageBusy(true);
     setFeedback("正在查詢 " + date + " 的紀錄…");
     byId("liveHistoryVersion").replaceChildren();
     byId("liveHistoryObserved").textContent = "";
     byId("liveHistoryOlder").hidden = true;
     byId("liveHistoryOlder").disabled = false;
     byId("historyResults").hidden = true;
-    state.loading = true; state.queried = true; state.truncated = false; state.cases = []; state.page = 0; state.details.clear(); renderCases(); byId("errorBanner").hidden = true;
+    state.queried = true; state.pageStarts = []; state.nextCursor = null; state.filters = null; state.cases = []; state.page = 0; state.details.clear(); renderCases(); byId("errorBanner").hidden = true;
     try {
       const live = liveHistoryMode(); byId("liveHistoryControls").hidden = true;
       byId("trackedHistorySummary").hidden = byId("trackedHistoryCharts").hidden = true;
       byId("historyListing").closest("label").hidden = live;
       if (live) byId("historyListing").value = "";
-      byId("historyFilterNote").textContent = live ? "僅篩選所選版本的觀測列。" : "僅篩選已載入的案件，摘要與圖表仍顯示當日統計。";
+      byId("historyFilterNote").textContent = live ? "僅篩選所選版本的觀測列。" : searchNote;
       byId("historyTableTitle").textContent = live ? "當次官方清單" : "當日案件歸檔";
       if (live) {
         byId("liveHistoryTitle").textContent = byId("historyScope").selectedOptions[0].textContent + "官方清單紀錄";
@@ -139,7 +218,14 @@ export const HISTORY_DASHBOARD_JS = `(() => {
         if (generation === state.queryGeneration) byId("liveHistoryControls").hidden = false;
         return;
       }
-      const [stats, caseResult] = await Promise.all([getJson("/api/v1/archive/stats/daily?" + scopedParams({ date },sourceId).toString()), loadAllCases(date, sourceId, generation)]); if (generation !== state.queryGeneration) return; const data = stats.data; state.cases = caseResult.cases; state.truncated = caseResult.truncated;
+      const filters = currentFilters();
+      const [stats,caseResult] = await Promise.all([
+        getJson("/api/v1/archive/stats/daily?" + scopedParams({ date },sourceId).toString()),
+        readPage(date,sourceId,filters,null)
+      ]);
+      if (generation !== state.queryGeneration) return;
+      const data = stats.data;
+      commitPage(caseResult,0,null,filters);
       byId("historyTotal").textContent = String(data.total); byId("historyArchived").textContent = String(data.archived); byId("historyDateLabel").textContent = date + " · Asia/Taipei";
       byId("historyTopUnit").textContent = data.top_dispatch_unit ? data.top_dispatch_unit.name : "—"; byId("historyTopUnitCount").textContent = data.top_dispatch_unit ? data.top_dispatch_unit.count + " 次派遣" : "當日尚無資料";
       byId("historyTopDistrict").textContent = data.top_district ? data.top_district.name : "—"; byId("historyTopDistrictCount").textContent = data.top_district ? data.top_district.count + " 件" : "當日尚無資料";
@@ -147,12 +233,12 @@ export const HISTORY_DASHBOARD_JS = `(() => {
       byId("trackedHistorySummary").hidden = byId("trackedHistoryCharts").hidden = false;
       byId("historyResults").hidden = false;
     } catch (error) { if (generation === state.queryGeneration) { state.cases = []; showError(error); } }
-    finally { if (generation === state.queryGeneration) { state.loading = false; submit.disabled = false; setFeedback(""); renderCases(); } }
+    finally { if (generation === state.queryGeneration) { setPageBusy(false); setFeedback(""); renderCases(); } }
   }
   async function loadHealth() { try { const response = await fetch("/health",{headers:{Accept:"application/json"}}); const health = await response.json(); if (!health.public_status) throw new Error("Invalid health response"); renderHealthHeader(health); } catch { byId("systemState").textContent = "狀態無法取得"; } }
   function clearResultsForChangedConditions() {
     state.queryGeneration++;
-    state.loading = state.queried = state.truncated = false;
+    setPageBusy(false); state.queried = false; state.nextCursor = null; state.pageStarts = []; state.filters = null; state.page = 0; byId("historyFilterForm").reset();
     state.cases = []; state.versions = []; state.nextBefore = null;
     for (const id of ["errorBanner","liveHistoryControls","trackedHistorySummary","trackedHistoryCharts","historyResults"]) byId(id).hidden = true;
     submit.disabled = !sourcesReady;
@@ -173,10 +259,23 @@ export const HISTORY_DASHBOARD_JS = `(() => {
     catch (error) { if (generation === state.queryGeneration) showError(error); }
     finally { if (generation === state.queryGeneration) byId("liveHistoryOlder").disabled = false; }
   });
-  for (const id of ["historyKeyword","historyStatus","historyListing"]) byId(id).addEventListener(id === "historyKeyword" ? "input" : "change",() => { state.page = 0; renderCases(); });
-  byId("historyClearFilters").addEventListener("click",() => { for (const id of ["historyKeyword","historyStatus","historyListing"]) byId(id).value = ""; state.page = 0; renderCases(); });
-  byId("historyPrevious").addEventListener("click",() => { state.page = Math.max(0,state.page-1); renderCases(); });
-  byId("historyNext").addEventListener("click",() => { const pages = Math.max(1,Math.ceil(filteredCases().length / PAGE_SIZE)); state.page = Math.min(pages-1,state.page+1); renderCases(); });
+  byId("historyFilterForm").addEventListener("submit",(event) => { event.preventDefault(); applyFilters(); });
+  for (const id of filterFields) byId(id).addEventListener(id === "historyKeyword" ? "input" : "change",() => {
+    if (liveHistoryMode()) { state.page = 0; renderCases(); return; }
+    const pending = JSON.stringify(currentFilters()) !== JSON.stringify(state.filters);
+    byId("historyFilterNote").textContent = pending ? "條件已變更，請按「套用篩選」更新清單。" : searchNote;
+    byId("historyPrevious").disabled = pending || state.page === 0;
+    byId("historyNext").disabled = pending || !state.nextCursor;
+  });
+  byId("historyClearFilters").addEventListener("click",() => { byId("historyFilterForm").reset(); applyFilters(); });
+  byId("historyPrevious").addEventListener("click",() => {
+    if (liveHistoryMode()) { state.page = Math.max(0,state.page-1); renderCases(); }
+    else if (state.page) void loadPage(state.page - 1);
+  });
+  byId("historyNext").addEventListener("click",() => {
+    if (liveHistoryMode()) { const pages = Math.max(1,Math.ceil(filteredCases().length / PAGE_SIZE)); state.page = Math.min(pages-1,state.page+1); renderCases(); }
+    else if (state.nextCursor) void loadPage(state.page + 1);
+  });
   renderCases(); void populateSources().then(() => { const source = new URLSearchParams(location.search).get("source_id"); if (source && Array.from(byId("historyScope").options).some((option) => option.value === source)) { state.sourceId = source; byId("historyScope").value = source; }
     sourcesReady = true;
     clearResultsForChangedConditions();

@@ -1,3 +1,4 @@
+import { filterHistoryCases, HISTORY_STATUS_LABELS } from "./history-filter";
 import type { AppConfig } from "../config";
 import { D1_COORDINATE_QUERY_CHUNK_SIZE } from "../config";
 import { geocodeQueryPlanForCase } from "../geocoding/query";
@@ -108,6 +109,20 @@ function decodeCursor(value: string): UnifiedCursor | CaseCursor | null {
   return null;
 }
 
+function searchableCaseFields(row: CaseApiRow, config: AppConfig) {
+  return {
+    jurisdiction_code: row.jurisdiction_code,
+    municipality: sourceDefinition(row.source_id).municipality,
+    case_class: row.case_class,
+    case_type: row.case_type,
+    district: row.district,
+    location: publicLocation(row.location_raw, row.location_normalized, row.district, config.publicLocationPrecision),
+    dispatch_units: decodeUnits(row.dispatch_units_json),
+    raw_status: row.raw_status,
+    normalized_status: row.normalized_status,
+  };
+}
+
 function serializeCase(
   row: CaseApiRow,
   config: AppConfig,
@@ -120,8 +135,7 @@ function serializeCase(
     identity_state: "TRACKED",
     id: row.id,
     source_id: row.source_id,
-    jurisdiction_code: row.jurisdiction_code,
-    municipality: source.municipality,
+    ...searchableCaseFields(row, config),
     source_display_name: source.displayName,
     source: {
       id: source.id,
@@ -134,16 +148,9 @@ function serializeCase(
     },
     accepted_at: row.accepted_at,
     accepted_at_taipei: taipeiDisplay(row.accepted_at),
-    case_class: row.case_class,
-    case_type: row.case_type,
-    district: row.district,
-    location: publicLocation(row.location_raw, row.location_normalized, row.district, config.publicLocationPrecision),
     location_precision: config.publicLocationPrecision,
     coordinates,
     coordinate_precision: coordinatePrecision,
-    dispatch_units: decodeUnits(row.dispatch_units_json),
-    raw_status: row.raw_status,
-    normalized_status: row.normalized_status,
     listing_state: row.listing_state,
     first_seen_at: row.first_seen_at,
     last_seen_at: row.last_seen_at,
@@ -390,6 +397,92 @@ export async function listCases(request: Request, db: D1Database, config: AppCon
     record_counts: { tracked: page.filter((entry) => entry.kind === "TRACKED").length, live_unresolved: liveConsumed },
     live_unresolved_total: liveTotal,
   } }, 200, liveSourceIds.length ? "no-store" : "public, max-age=10, stale-while-revalidate=20");
+}
+
+const ARCHIVE_PAGE_SIZE = 20;
+const ARCHIVE_SEARCH_WINDOW = 200;
+
+async function archiveFilters(request: Request): Promise<Record<string, unknown> | null> {
+  if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") return null;
+  if (!request.body || Number(request.headers.get("content-length")) > 4096) return null;
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(4096);
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (size + value.byteLength > bytes.length) return null;
+      bytes.set(value, size);
+      size += value.byteLength;
+    }
+    const input: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes.subarray(0, size)));
+    if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+    if (Object.keys(input).some(key => !["keyword", "listing", "status", "cursor"].includes(key))) return null;
+    return input as Record<string, unknown>;
+  } catch {
+    return null;
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+/** Authenticated archive POST only. Keyset pages never append live snapshots or request geocodes. */
+export async function searchArchiveCases(request: Request, db: D1Database, config: AppConfig): Promise<Response> {
+  const params = new URL(request.url).searchParams;
+  const scope = parsePublicScope(request, config);
+  if (scope instanceof Response) return scope;
+  const range = taipeiDayRange(params.get("date") ?? "");
+  if (!range || [...params.keys()].some(key => key !== "date" && key !== "source_id")) {
+    return errorResponse(400, "INVALID_RANGE", "請選擇有效日期及資料範圍");
+  }
+  if (scope.sourceId && sourceDefinition(scope.sourceId).identityMode !== "TRACKED") {
+    return errorResponse(400, "INVALID_SCOPE", "請選擇官方清單版本");
+  }
+  const input = await archiveFilters(request);
+  const { keyword = "", listing = "", status = "", cursor = null } = input ?? {};
+  if (!input || typeof keyword !== "string" || keyword.length > 100 ||
+      typeof status !== "string" || (status && !isNormalizedStatus(status)) ||
+      (listing !== "" && listing !== "ACTIVE" && listing !== "NOT_LISTED") ||
+      (cursor !== null && (typeof cursor !== "string" || !cursor || cursor.length > 1024))) {
+    return errorResponse(400, "INVALID_FILTER", "篩選條件無效");
+  }
+  const filter = scope.sourceId ? { sql: "source_id = ?", bindings: [scope.sourceId] } : trackedPublicSql(config);
+  const conditions = [filter.sql, "accepted_at >= ? AND accepted_at < ?"];
+  const bindings = [...filter.bindings, range.start, range.end];
+  if (listing) { conditions.push("listing_state = ?"); bindings.push(listing); }
+  if (status) { conditions.push("normalized_status = ?"); bindings.push(status); }
+  if (cursor) {
+    const position = decodeCursor(cursor);
+    if (!position || isUnifiedCursor(position) || !position.id || position.acceptedAt < range.start || position.acceptedAt >= range.end) {
+      return errorResponse(400, "INVALID_CURSOR", "請重新查詢");
+    }
+    conditions.push("(accepted_at,id) < (?,?)");
+    bindings.push(position.acceptedAt, position.id);
+  }
+  // Pin the day range index. Otherwise SQLite can sort matching rows from every
+  // county or scan the entire status index before applying the day boundary.
+  const index = scope.sourceId ? "idx_cases_source_accepted_at" : "idx_cases_accepted_at";
+  const bound = keyword.trim() ? ARCHIVE_SEARCH_WINDOW : ARCHIVE_PAGE_SIZE;
+  const { results } = await db.prepare(`SELECT ${SELECT_COLUMNS} FROM cases INDEXED BY ${index}
+    WHERE ${conditions.join(" AND ")} ORDER BY accepted_at DESC, id DESC LIMIT ?`)
+    .bind(...bindings, bound + 1).all<CaseApiRow>();
+
+  const data: Record<string, unknown>[] = [];
+  let scanned = 0;
+  for (const row of results) {
+    if (scanned >= bound || data.length >= ARCHIVE_PAGE_SIZE) break;
+    scanned++;
+    // Do not use SQL LIKE on private location_raw or location_normalized, even for counting hits.
+    if (keyword.trim() && !filterHistoryCases([searchableCaseFields(row, config)], keyword, "", "", HISTORY_STATUS_LABELS).length) continue;
+    data.push(serializeCase(row, config));
+  }
+  const last = results[scanned - 1];
+  const next = last && scanned < results.length ? encodeCursor({ acceptedAt: last.accepted_at, id: last.id }) : null;
+  return jsonResponse({ data, next_cursor: next, meta: {
+    ...API_ATTRIBUTION, date: range.date, source_id: scope.sourceId, scanned, limit: ARCHIVE_PAGE_SIZE,
+  } });
 }
 
 export async function getCase(caseId: string, db: D1Database, config: AppConfig, activeOnly = false): Promise<Response> {

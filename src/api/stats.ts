@@ -132,6 +132,69 @@ function dateDaysBefore(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00.000Z`) - days * 86_400_000).toISOString().slice(0, 10);
 }
 
+interface QualityRow {
+  source_id: string;
+  jurisdiction_code: string;
+  normalized_status: string;
+  total: number;
+  archived: number;
+  missing_district: number;
+}
+
+function addCount(counts: Map<string, number>, key: string, count: number): void {
+  counts.set(key, (counts.get(key) ?? 0) + count);
+}
+
+function byCount(counts: Map<string, number>): Record<string, number> {
+  return Object.fromEntries([...counts].sort((a, b) => b[1] - a[1]));
+}
+
+// At most 90 × 24 buckets cross the D1 boundary, irrespective of case volume.
+// The Taipei calendar date is already local. Interpret it at UTC midnight solely
+// for its weekday, without a second time-zone adjustment.
+function calendarStats(buckets: GroupRow[]) {
+  const dates = new Map<string, number>();
+  const hours = new Map<string, number>();
+  const weekdays = new Map<string, number>();
+  for (const {label, count} of buckets) {
+    if (!label) throw new Error("Invalid analytics time bucket");
+    addCount(dates, label.slice(0, 10), count);
+    addCount(hours, label.slice(11), count);
+  }
+  const daily = [...dates].map(([date, count]) => {
+    addCount(weekdays, String(new Date(date + "T00:00:00Z").getUTCDay()), count);
+    return {date, count};
+  }).sort((a, b) => b.count - a.count || (a.date < b.date ? 1 : -1));
+  return { daily, by_hour: byCount(hours), by_weekday: byCount(weekdays) };
+}
+
+// Recompute from current case state on every query. Status corrections and late
+// removals must remain visible even for cases accepted on earlier dates.
+function qualityStats(rows: QualityRow[]) {
+  const statuses = new Map<string, number>();
+  const jurisdictions = new Map<string, number>();
+  const quality = { total: 0, unknown_status: 0, missing_district: 0, archived: 0 };
+  const source_quality: Array<Pick<QualityRow, "source_id" | "jurisdiction_code" | "total"> & { unknown_status: number }> = [];
+  for (const row of rows) {
+    const {source_id, jurisdiction_code, normalized_status, total} = row;
+    const unknown = normalized_status === "UNKNOWN" ? total : 0;
+    quality.total += total;
+    quality.unknown_status += unknown;
+    quality.missing_district += row.missing_district;
+    quality.archived += row.archived;
+    addCount(statuses, normalized_status || "UNKNOWN", total);
+    addCount(jurisdictions, jurisdiction_code, total);
+    let source = source_quality.at(-1);
+    if (!source || source.source_id !== source_id || source.jurisdiction_code !== jurisdiction_code) {
+      source = {source_id, jurisdiction_code, total: 0, unknown_status: 0};
+      source_quality.push(source);
+    }
+    source.total += total;
+    source.unknown_status += unknown;
+  }
+  return { total: quality.total, quality, source_quality, by_status: byCount(statuses), by_jurisdiction: byCount(jurisdictions) };
+}
+
 export async function statsAnalytics(request: Request, db: D1Database, now = new Date(), config: Pick<AppConfig, "publicSourceIds"> = { publicSourceIds: ["taichung-fire"] }): Promise<Response> {
   const scope = parseScope(request, config); if (scope instanceof Response) return scope;
   const requestedDays = new URL(request.url).searchParams.get("days") ?? "30";
@@ -144,17 +207,28 @@ export async function statsAnalytics(request: Request, db: D1Database, now = new
   const crawlerFilter = crawlerScopeSql(scope, config);
   const base = `accepted_at>=? AND accepted_at<?${filter.sql}`;
   const bind = () => [start, end, ...filter.bindings];
-  const caseGroups = [
-    `strftime('%Y-%m-%d',datetime(accepted_at,'+8 hours'))`, `strftime('%H',datetime(accepted_at,'+8 hours'))`,
-    `strftime('%w',datetime(accepted_at,'+8 hours'))`, "case_class", "case_type", "normalized_status", "jurisdiction_code",
-  ];
-  const statements = caseGroups.map((expression) => db.prepare(`SELECT ${expression} label,COUNT(*) count FROM cases WHERE ${base} GROUP BY label ORDER BY count DESC`).bind(...bind()));
-  statements.push(
-    db.prepare(`SELECT jurisdiction_code,district label,COUNT(*) count FROM cases WHERE ${base} GROUP BY jurisdiction_code,district ORDER BY count DESC`).bind(...bind()),
-    db.prepare(`SELECT c.jurisdiction_code,unit.value label,COUNT(*) count FROM cases c,json_each(c.dispatch_units_json) unit WHERE c.accepted_at>=? AND c.accepted_at<?${scopeSql(scope,config,"c").sql} AND typeof(unit.value)='text' AND trim(unit.value)<>'' GROUP BY c.jurisdiction_code,unit.value ORDER BY count DESC LIMIT 20`).bind(start,end,...scopeSql(scope,config,"c").bindings),
-    db.prepare(`SELECT event_type label,COUNT(*) count FROM case_events e JOIN cases c ON c.id=e.case_id WHERE e.observed_at>=? AND e.observed_at<?${scopeSql(scope,config,"c").sql} GROUP BY event_type ORDER BY count DESC`).bind(start,end,...scopeSql(scope,config,"c").bindings),
-    db.prepare(`SELECT COUNT(*) total,COALESCE(SUM(normalized_status='UNKNOWN'),0) unknown_status,COALESCE(SUM(district IS NULL OR trim(district)=''),0) missing_district,COALESCE(SUM(listing_state='NOT_LISTED'),0) archived FROM cases WHERE ${base}`).bind(...bind()),
-    db.prepare(`SELECT source_id,jurisdiction_code,COUNT(*) total,COALESCE(SUM(normalized_status='UNKNOWN'),0) unknown_status FROM cases WHERE ${base} GROUP BY source_id,jurisdiction_code ORDER BY source_id`).bind(...bind()),
+  const cases = scopeSql(scope, config, "c");
+  // Nationwide, starting with every case ever recorded makes even the seven-day
+  // report grow with the entire archive. Keep the event time range outermost.
+  // A single-source request can still use the selective source index instead.
+  const eventJoin = scope.nationwide ? "CROSS JOIN" : "JOIN";
+  const statements = [
+    db.prepare(`SELECT strftime('%Y-%m-%d %H',accepted_at,'+8 hours') label,COUNT(*) count
+      FROM cases WHERE ${base} GROUP BY label`).bind(...bind()),
+    ...["case_class","case_type"].map((column) => db.prepare(`SELECT ${column} label,COUNT(*) count
+      FROM cases WHERE ${base} GROUP BY label ORDER BY count DESC`).bind(...bind())),
+    db.prepare(`SELECT jurisdiction_code,district label,COUNT(*) count FROM cases WHERE ${base}
+      GROUP BY jurisdiction_code,district ORDER BY count DESC`).bind(...bind()),
+    db.prepare(`SELECT c.jurisdiction_code,unit.value label,COUNT(*) count FROM cases c,json_each(c.dispatch_units_json) unit
+      WHERE c.accepted_at>=? AND c.accepted_at<?${cases.sql} AND typeof(unit.value)='text' AND trim(unit.value)<>''
+      GROUP BY c.jurisdiction_code,unit.value ORDER BY count DESC LIMIT 20`).bind(start,end,...cases.bindings),
+    db.prepare(`SELECT event_type label,COUNT(*) count FROM case_events e ${eventJoin} cases c ON c.id=e.case_id
+      WHERE e.observed_at>=? AND e.observed_at<?${cases.sql}
+      GROUP BY event_type ORDER BY count DESC`).bind(start,end,...cases.bindings),
+    db.prepare(`SELECT source_id,jurisdiction_code,normalized_status,COUNT(*) total,
+      SUM(district IS NULL OR trim(district)='') missing_district,SUM(listing_state='NOT_LISTED') archived
+      FROM cases WHERE ${base} GROUP BY source_id,jurisdiction_code,normalized_status
+      ORDER BY source_id,jurisdiction_code`).bind(...bind()),
     db.prepare(`SELECT source_id, COUNT(*) total_runs,
       COALESCE(SUM(outcome='COMPLETED'),0) completed_runs,
       COALESCE(SUM(outcome='FAILED'),0) failed_runs,
@@ -165,10 +239,9 @@ export async function statsAnalytics(request: Request, db: D1Database, now = new
       FROM crawler_runs WHERE started_at>=? AND started_at<? AND outcome!='SKIPPED'${crawlerFilter.sql}
       GROUP BY source_id ORDER BY source_id`)
       .bind(start, end, ...crawlerFilter.bindings),
-  );
-  const results = await db.batch(statements);
-  const daily = (results[0]?.results ?? []) as GroupRow[];
-  const sourceRows = (results[12]?.results ?? []) as SourceReliabilityRow[];
+  ];
+  const [buckets, classes, types, districts, units, events, quality, runs] = await db.batch(statements);
+  const sourceRows = (runs?.results ?? []) as SourceReliabilityRow[];
   const totals = sourceRows.reduce((all, row) => ({
     total_runs: all.total_runs + row.total_runs,
     completed_runs: all.completed_runs + row.completed_runs,
@@ -186,17 +259,13 @@ export async function statsAnalytics(request: Request, db: D1Database, now = new
     ({ source_id, total_runs, completed_runs, failed_runs, parser_failures, last_run_at }));
   return jsonResponse({ data: {
     range: { days, start_date: startDate, end_date: endDate, timezone: "Asia/Taipei" },
-    total: daily.reduce((sum,row)=>sum+row.count,0), daily: daily.map((row)=>({date:row.label,count:row.count})),
-    by_hour: grouped((results[1]?.results ?? []) as GroupRow[], scope),
-    by_weekday: grouped((results[2]?.results ?? []) as GroupRow[], scope),
-    by_class: grouped((results[3]?.results ?? []) as GroupRow[], scope),
-    by_type: grouped((results[4]?.results ?? []) as GroupRow[], scope),
-    by_status: grouped((results[5]?.results ?? []) as GroupRow[], scope),
-    by_jurisdiction: grouped((results[6]?.results ?? []) as GroupRow[], scope),
-    by_district: grouped((results[7]?.results ?? []) as GroupRow[], scope, true),
-    by_unit: grouped((results[8]?.results ?? []) as GroupRow[], scope, true),
-    events: grouped((results[9]?.results ?? []) as GroupRow[], scope),
-    quality: results[10]?.results[0] ?? {}, source_quality: results[11]?.results ?? [],
+    ...calendarStats((buckets?.results ?? []) as GroupRow[]),
+    ...qualityStats((quality?.results ?? []) as QualityRow[]),
+    by_class: grouped((classes?.results ?? []) as GroupRow[], scope),
+    by_type: grouped((types?.results ?? []) as GroupRow[], scope),
+    by_district: grouped((districts?.results ?? []) as GroupRow[], scope, true),
+    by_unit: grouped((units?.results ?? []) as GroupRow[], scope, true),
+    events: grouped((events?.results ?? []) as GroupRow[], scope),
     reliability, source_reliability: sourceReliability,
   }, meta: { ...API_ATTRIBUTION, scope } }, 200, publicCachePolicy(request, "stats-analytics"));
 }
