@@ -874,13 +874,13 @@ export const LIVE_DASHBOARD_JS = `(() => {
     state.metricInitialized = true;
   }
   function applyHealth(data) {
-    const copy = {collector_fetch_failed:"收集器抓取失敗",source_freshness_delayed:"資料延遲",no_recent_successful_observation:"來源逾時",no_recent_successful_crawl:"資料逾時",latest_crawl_failed:"最新資料抓取失敗",crawler_run_stalled:"後台同步中斷",crawl_in_progress:"資料更新中",telegram_failed_outbox:"通知傳送失敗",telegram_pending_backlog:"通知佇列壅塞"};
+    const copy = {source_certificate_expired:"來源網站憑證已過期",collector_fetch_failed:"收集器抓取失敗",source_freshness_delayed:"資料延遲",no_recent_successful_observation:"來源逾時",no_recent_successful_crawl:"資料逾時",latest_crawl_failed:"最新資料抓取失敗",crawler_run_stalled:"後台同步中斷",crawl_in_progress:"資料更新中",telegram_failed_outbox:"通知傳送失敗",telegram_pending_backlog:"通知佇列壅塞"};
     const sources = data.sources || {}; const healthSources = Object.values(sources); const degraded = healthSources.filter((source) => source.status !== "healthy");
     renderHealthHeader(data); const stateLink = byId("systemState");
-    const degradedNames = degraded.map((source) => { const reasons = Array.isArray(source.reasons) ? source.reasons : []; return source.municipality + " · " + (copy[reasons[0]] || "資料需留意"); }); if (degradedNames.length) stateLink.title = degradedNames.join("；");
+    const degradedNames = degraded.map((source) => { const reasons = Array.isArray(source.reasons) ? source.reasons : []; return source.municipality + " · " + (copy[reasons.includes("source_certificate_expired") ? "source_certificate_expired" : reasons.includes("collector_fetch_failed") ? "collector_fetch_failed" : reasons[0]] || "資料需留意"); }); stateLink.title = degradedNames.join("；");
     const scopedHealth = state.scopeSourceId ? sources[state.scopeSourceId] : null; const lastSuccessfulFetch = state.scopeSourceId && !state.mapResourceFocus ? scopedHealth?.lastSuccessfulFetch : (data.source && data.source.lastSuccessfulFetch) || healthSources.map((source) => source.lastSuccessfulFetch).filter(Boolean).sort().at(-1); const freshness = dashboardFreshness(scopedHealth);
     const text = state.scopeSourceId && freshness !== "fresh"
-      ? freshnessLabel(freshness) + (lastSuccessfulFetch ? " · 最後成功 " + dateTimeFormatter.format(new Date(lastSuccessfulFetch)) : " · 等待同步")
+      ? (scopedHealth?.reasons?.includes("source_certificate_expired") ? copy.source_certificate_expired : freshnessLabel(freshness)) + (lastSuccessfulFetch ? " · 最後成功 " + dateTimeFormatter.format(new Date(lastSuccessfulFetch)) : " · 等待同步")
       : lastSuccessfulFetch ? "資料同步 " + timeFormatter.format(new Date(lastSuccessfulFetch)) : "尚無成功同步"; byId("headerLastUpdated").textContent = text; byId("operationsLastUpdated").textContent = text; document.querySelector(".live-dot").classList.toggle("degraded",data.status !== "healthy");
   }
   function applyCases(next,silent) {

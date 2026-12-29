@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { health } from "../src/api/health";
 import { compactHealth } from "../src/api/compact-health";
 import { getConfig } from "../src/config";
 import { LIVE_DASHBOARD_JS } from "../src/dashboard/live-script";
@@ -10,7 +11,7 @@ const tai = "taitung-fire";
 const city = sourceDefinition(tai);
 const config = () => ({
   ...getConfig(env), collectorEnabled:true, collectorSourceIds:[tai],
-  publicSources:[city], ingestSources:[city], publicSourceIds:[tai], ingestSourceIds:[tai],
+  sources:[city], publicSources:[city], ingestSources:[city], publicSourceIds:[tai], ingestSourceIds:[tai],
 });
 const at = (minute: number) => new Date(Date.UTC(2026, 9, 11, 0, minute)).toISOString();
 async function read(enabled = true) {
@@ -29,6 +30,22 @@ async function success(minute: number) {
     .bind(tai,at(minute),at(minute),at(minute)).run();
 }
 describe("collector health without fabricated successful observations", () => {
+  it("reports only verified expiry codes and clears them after successful ingest", async () => {
+    await success(0);
+    await contact(56);
+    const reasons = async () => {
+      const full = await (await health(env.DB,config(),new Date(at(60)))).json() as {sources:Record<string,{reasons:string[]}>};
+      return [full.sources[tai]!.reasons,(await read() as {reasons:string[]}).reasons];
+    };
+    for (const list of await reasons()) expect(list).not.toContain("source_certificate_expired");
+    await env.DB.prepare("UPDATE collector_status SET last_fetch_error='TLS_CERT_EXPIRED' WHERE source_id=?").bind(tai).run();
+    for (const list of await reasons()) expect(list).toContain("source_certificate_expired");
+    await success(59);
+    for (const list of await reasons()) {
+      expect(list).not.toContain("source_certificate_expired");
+      expect(list).not.toContain("collector_fetch_failed");
+    }
+  });
   it("keeps last success independent from later failure reports and recovers on new success", async () => {
     await success(0);
     await contact(55);

@@ -15,6 +15,7 @@ interface SourceSnapshotRow {
   last_success_at: string | null;
   listing_complete: number | null;
   last_seen_at: string | null;
+  certificate_expired: number | null;
   last_kind: "HEARTBEAT" | "FETCH_FAILURE" | null;
 }
 
@@ -47,6 +48,7 @@ async function readSourceSnapshots(db: D1Database, sourceIds: readonly string[])
     SELECT selected.source_id,
       contact.last_seen_at,
       contact.last_kind,
+      contact.last_fetch_error='TLS_CERT_EXPIRED' AS certificate_expired,
       latest.started_at AS latest_started_at,
       latest.finished_at AS latest_finished_at,
       latest.outcome AS latest_outcome,
@@ -122,7 +124,10 @@ function compactSource(
   if (freshness === "stale" || freshness === "unknown") {
     reasons.push(transport === "COLLECTOR" ? "no_recent_successful_observation" : "no_recent_successful_crawl");
   } else if (freshness === "delayed") reasons.push("source_freshness_delayed");
-  if (fetchFailed) reasons.push("collector_fetch_failed");
+  if (fetchFailed) {
+    reasons.push("collector_fetch_failed");
+    if (row?.certificate_expired === 1) reasons.push("source_certificate_expired");
+  }
   else if (row?.latest_outcome === "FAILED") reasons.push("latest_crawl_failed");
   if (stalled) reasons.push("crawler_run_stalled");
   if (row?.listing_complete === 0) reasons.push("source_listing_truncated");
