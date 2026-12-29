@@ -1,4 +1,4 @@
-const DASHBOARD_ASSET_VERSION = "50";
+const DASHBOARD_ASSET_VERSION = "51";
 const HISTORY_ASSET_VERSION = "12";
 const ANALYTICS_ASSET_VERSION = "6";
 const SYSTEM_HEALTH_ASSET_VERSION = "3";
@@ -106,7 +106,7 @@ export const DASHBOARD_HTML = `<!doctype html>
           <div><h2 id="caseFeedTitle">即時案件</h2><p id="caseFeedDescription">目前仍出現在消防局即時災情列表中的案件</p></div>
           <span id="caseCount" class="count-pill">0 筆</span>
         </div>
-        <div id="quickFilters" class="quick-filters" aria-label="快速狀態篩選"></div>
+        <div id="quickFilters" class="quick-filters" aria-label="快速分類與狀態篩選"></div>
         <div id="feedColumnLabels" class="feed-column-labels" aria-hidden="true"><span>受理</span><span>案類／案件／地點</span><span>派遣</span><span>狀態</span></div>
         <div id="caseFeed" class="case-feed" tabindex="-1" role="list" aria-busy="true">
           <div class="case-skeleton" role="status"><span></span><span></span><span></span></div>

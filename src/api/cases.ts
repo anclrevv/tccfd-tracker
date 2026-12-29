@@ -123,6 +123,16 @@ function searchableCaseFields(row: CaseApiRow, config: AppConfig) {
   };
 }
 
+// Display hint only. Never expose dispatch notes or infer a test from "其他".
+function testCaseTag(row: CaseApiRow | LiveCaseRow) {
+  const location = "location_raw" in row ? row.location_raw : row.location;
+  const explicit = [row.case_class, row.case_type, row.raw_status].some(value =>
+    /測試|^test(?: case)?$/i.test(value?.trim() ?? ""));
+  const note = location?.trim().normalize("NFKC") ?? "";
+  const tagged = /^(?:測試(?:案件?|派遣|通知)?|(?:派遣|系統|通訊|電話|電腦|119)測試)(?:$|[ :、,。])|^[【[(](?:測試(?:案件?)?|系統測試)[】\])]/.test(note);
+  return explicit || tagged ? { is_test: true } : {};
+}
+
 function serializeCase(
   row: CaseApiRow,
   config: AppConfig,
@@ -132,6 +142,7 @@ function serializeCase(
   const source = sourceDefinition(row.source_id);
   return {
     record_kind: "TRACKED",
+    ...testCaseTag(row),
     identity_state: "TRACKED",
     id: row.id,
     source_id: row.source_id,
@@ -181,6 +192,7 @@ function serializeLiveCase(snapshot: LiveCaseSnapshot, row: LiveCaseRow, ordinal
   config: AppConfig): Record<string, unknown> {
   const districtCenter = snapshot.source_id === "taipei-fire" ? taipeiDistrictCenter(row.district) : null;
   return {
+    ...testCaseTag(row),
     record_kind: "LIVE_UNRESOLVED", identity_state: "UNRESOLVED",
     id: `live:${snapshot.snapshot_version}:${ordinal}`, snapshot_version: snapshot.snapshot_version,
     snapshot_row_ordinal: ordinal, source_id: snapshot.source_id,

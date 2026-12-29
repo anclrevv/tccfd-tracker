@@ -42,6 +42,20 @@ async function request(path: string): Promise<Response> {
 }
 
 describe("REST API", () => {
+  it("labels explicit test calls without publishing notes or changing dispatch status", async () => {
+    await seed();
+    await env.DB.prepare("UPDATE cases SET location_raw = '【測試案件】內部備忘', location_normalized = NULL, case_type = '其他' WHERE case_type = '急病'").run();
+    await env.DB.prepare("UPDATE cases SET location_raw = '測試區測試路' WHERE case_type = '車禍'").run();
+    const readRoad = () => worker.fetch(new Request("https://tracker.example/api/v1/cases?limit=100"),
+      { ...env, PUBLIC_LOCATION_PRECISION:"ROAD" } as unknown as Env);
+    const result = await (await readRoad()).json() as {data: Array<Record<string,unknown>>};
+    expect(result.data.filter(x => x.is_test)).toEqual([expect.objectContaining({case_type:"其他", normalized_status:"DISPATCHED"})]);
+    expect(JSON.stringify(result)).not.toContain("內部備忘");
+    await env.DB.prepare("UPDATE cases SET case_type = '派遣測試' WHERE case_type = '車禍'").run();
+    const after = await (await readRoad()).json() as typeof result;
+    expect(after.data.filter(x => x.is_test)).toHaveLength(2);
+  });
+
   it("keeps the Stage A unscoped cases endpoint backward compatible", async () => {
     await seed();
     const response = await request("/api/v1/cases?limit=100");

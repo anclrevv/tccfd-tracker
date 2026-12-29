@@ -169,7 +169,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
   ${LIVE_SCOPE_JS}
   function matchesFilters(item,ignoreGeography) {
     const filter = currentFilterValues();
-    if (filter.status && item.normalized_status !== filter.status) return false;
+    if (filter.status === "TEST" ? !item.is_test : filter.status && item.normalized_status !== filter.status) return false;
     if (filter.caseClass && item.case_class !== filter.caseClass) return false;
     if (filter.district && districtLabel(item) !== filter.district) return false;
     if (filter.type && item.case_type !== filter.type) return false;
@@ -371,9 +371,12 @@ export const LIVE_DASHBOARD_JS = `(() => {
 
   function renderQuickFilters() {
     const target = byId("quickFilters"); const counts = new Map(); state.cases.forEach((item) => counts.set(item.normalized_status,(counts.get(item.normalized_status) || 0) + 1));
+    const tests = state.cases.filter(item => item.is_test).length;
+    if (!tests && state.quickStatus === "TEST") state.quickStatus = "";
     const entries = [["","全部",state.cases.length]].concat(Object.keys(statusMeta).filter((key) => counts.has(key)).map((key) => [key,statusMeta[key][0],counts.get(key)])); const fragment = document.createDocumentFragment();
+    if (tests) entries.splice(1,0,["TEST","測試案件",tests]);
     entries.forEach(([value,label,count]) => { const button = document.createElement("button"); button.type = "button"; button.className = "filter-chip"; button.setAttribute("aria-pressed",String(state.quickStatus === value)); button.dataset.status = value;
-      if (value) { const dot = document.createElement("span"); dot.className = "filter-status-dot " + statusMeta[value][1]; dot.setAttribute("aria-hidden","true"); button.append(dot); }
+      if (value) { const dot = document.createElement("span"); dot.className = "filter-status-dot " + (value === "TEST" ? "test-dot" : statusMeta[value][1]); dot.setAttribute("aria-hidden","true"); button.append(dot); }
       const text = document.createElement("span"); text.textContent = label + " " + count; button.append(text); button.addEventListener("click",() => { state.quickStatus = value; byId("statusFilter").value = ""; renderQuickFilters(); renderFilteredView(); }); fragment.append(button); });
     target.replaceChildren(fragment);
   }
@@ -405,6 +408,7 @@ export const LIVE_DASHBOARD_JS = `(() => {
     row.classList.toggle("is-selected",state.selectedId === item.id); row.classList.toggle("is-hovered",state.hoveredId === item.id); row.classList.remove("is-entering","is-reappeared","is-status-changed","is-units-changed","is-leaving");
     const time = row.querySelector(".case-time"); time.querySelector(".case-time-icon").replaceChildren(caseIcon(item)); time.querySelector("strong").textContent = acceptedTime(item); time.querySelector("span").textContent = relativeTime(item.accepted_at);
     const title = row.querySelector(".case-title"); title.querySelector("strong").textContent = (item.district || "未提供") + " · " + (item.case_class || "未分類案類") + "／" + (item.case_type || "未分類案別"); const tagSlot = title.querySelector("span:last-child"); tagSlot.replaceChildren();
+    if (item.is_test) tagSlot.append(makeTag("測試案件","test-case-tag"));
     if (!state.scopeSourceId && item.municipality) tagSlot.append(makeTag(item.municipality,"municipality-badge"));
     if (item.record_kind === "LIVE_UNRESOLVED") tagSlot.append(makeTag(item.snapshot_freshness === "STALE" ? "官方即時資料 · 可能過期" : "官方即時資料",item.snapshot_freshness === "STALE" ? "source-stale-badge" : "motion-label"));
     if (statusUnconfirmed(item)) tagSlot.append(makeTag(freshnessLabel(sourceFreshness.get(item.source_id)),"source-stale-badge"));
