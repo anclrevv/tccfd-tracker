@@ -26,11 +26,13 @@ try {
   const sources=['臺中市','臺北市','澎湖縣','高雄市'].map((municipality,i)=>({municipality,enabled:true,id:['taichung-fire','taipei-fire','penghu-fire','kaohsiung-fire'][i],map:{center:[24-i,120.6],zoom:10},identity_mode:i==1||i==2?'LIVE_UNRESOLVED':'TRACKED'}));
   const now=new Date().toISOString();
   const cases=Array.from({length:22},(_,i)=>({id:'case'+i,source_id:'taichung-fire',municipality:'臺中市',accepted_at:now,listing_state:'ACTIVE',case_class:'緊急救護',case_type:'急病',location:'測試區示例路',district:'測試區',dispatch_units:['示例分隊'],raw_status:'已出動',normalized_status:'DISPATCHED',coordinate_precision:'ROAD',coordinates:{latitude:24+i/100,longitude:120.6}}));
+  cases[2].is_test=true;
+  ['ARRIVED_SCENE','TRANSPORTING','LEFT_HOSPITAL','RETURNING','RETURNED','UNKNOWN'].forEach((status,i)=>{cases[i+3].normalized_status=status;});
   cases[21]={...cases[21],source_id:'kaohsiung-fire',municipality:'高雄市'};
   const health={status:'healthy',public_status:{enabled_sources:4,healthy_sources:4},ingestion_status:{enabled_sources:4,healthy_sources:4},sources:{},collector:{enabled:true,active_sources:4},ingestion_sources:{}};
   const point={latitude:25,longitude:121.5},start={latitude:24.95,longitude:121.6};
   const nwt={observed_at:now,stale:false,hospitals:[{hospital_name:'測試醫院',hospital_id:'test',destination:point,tasks:[{task_id:'a',vehicle_start:start,route:[],vehicle_name:'範例救護車'},{task_id:'b',vehicle_start:start,route:[start,point]}]}]};
-  for(const width of [390,1440,768,320]) {
+  for(const width of [390,1440,768,320,1120]) {
     const p = await b.newPage({viewport:{width,height:880},reducedMotion:width===1440||width===390?'no-preference':'reduce',hasTouch:width < 800});
     p.setDefaultTimeout(6000);
     let conflict = 0;
@@ -84,6 +86,19 @@ try {
       if(path==='/') {
         await p.waitForSelector('#scopeOptions .scope-option:nth-child(3)',{state:'attached'});
         await p.waitForSelector('[data-case-id="case21"]');
+        const testFilter = p.locator('#quickFilters [data-status="TEST"]');
+        assert.equal(await testFilter.innerText(),'測試案件 1');
+        assert(await p.locator('#quickFilters').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await testFilter.click();
+        assert.equal(await p.locator('#caseFeed .case-item').count(),1);
+        assert.equal(await p.innerText('[data-case-id="case2"] .test-case-tag'),'測試案件');
+        assert.equal(await p.innerText('[data-case-id="case2"] .status-badge'),'已出動');
+        await p.click('#quickFilters [data-status=""]');
+        assert.equal(await p.locator('#caseFeed .case-item').count(),22);
+        assert(await p.locator('#caseFeed .case-item').evaluateAll(rows=>rows.every(row=>{
+          const time=row.querySelector('.case-time'), a=time.getBoundingClientRect(), b=row.querySelector('.case-title').getBoundingClientRect();
+          return time.scrollWidth<=time.clientWidth+1 && (a.right<=b.left || b.right<=a.left);
+        })), 'Time column overlaps case title at '+width);
         if(width<850) {
           assert(await p.isHidden('#mapPanel'));
           assert((await p.locator('#caseFeed .case-item').nth(1).boundingBox()).y < 780);

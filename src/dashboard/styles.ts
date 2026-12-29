@@ -174,6 +174,9 @@ main{padding-top:.8rem}.operations-header{min-height:64px;align-items:center;mar
 .live-dashboard .compact-panel-heading{min-height:60px;padding:.75rem 1rem}
 .live-dashboard .compact-panel-heading h2{font-size:1.06rem}
 .live-dashboard .live-feed-heading #caseFeedDescription{font-size:.78rem;color:#496268}
+.live-dashboard .quick-filters{flex-wrap:wrap;flex-shrink:0;max-height:9rem;overflow-y:auto}
+.live-dashboard .test-case-tag{background:#fff0ce;color:#794400;padding:.12rem .4rem;border-radius:6px;font-weight:750}
+.live-dashboard .filter-status-dot.test-dot{background:#d99620}
 .live-dashboard .filter-chip{min-height:38px;font-size:.8rem}
 .live-dashboard .map-note,.live-dashboard .feed-footer{font-size:.77rem}
 .live-dashboard .case-title{flex-wrap:wrap;gap:.25rem}
@@ -195,9 +198,11 @@ main{padding-top:.8rem}.operations-header{min-height:64px;align-items:center;mar
 @media(min-width:701px){
   .live-dashboard .scope-popover{left:0;right:auto}
   .live-dashboard .scope-popover,.live-dashboard .advanced-filter-grid{max-height:calc(100dvh - 195px);overflow:auto}
-  .live-dashboard .case-item,.live-dashboard .feed-column-labels{grid-template-columns:5.4rem minmax(0,1.8fr) minmax(0,1fr) 6.2rem;gap:.32rem .6rem}
+  .live-dashboard .case-item,.live-dashboard .feed-column-labels{grid-template-columns:6.95rem minmax(0,1.8fr) minmax(0,1fr) 6.2rem;gap:.32rem .6rem}
   .live-dashboard .case-item{grid-template-areas:"time summary units status" "time summary units actions"}
-  .live-dashboard .case-time{grid-area:time}
+  .live-dashboard .case-time{grid-area:time;min-width:0;width:100%;box-sizing:border-box;grid-template-columns:minmax(0,1fr)}
+  .live-dashboard .case-time strong,.live-dashboard .case-time span{white-space:normal;overflow-wrap:anywhere}
+  .live-dashboard .case-time-icon{display:none}
   .live-dashboard .case-summary{grid-area:summary}
   .live-dashboard .case-units{grid-area:units}
   .live-dashboard .case-status{grid-area:status;justify-self:end}
