@@ -12,7 +12,7 @@ interface Run {
   source_last_modified_at: string | null; parser_version: string | null; adapter_id: string | null; error_message: string | null;
   outcome: "RUNNING" | "COMPLETED" | "FAILED" | "SKIPPED"; skipped_reason: string | null; error_type: string | null; duration_ms: number | null;
 }
-interface Snapshot { latest: Run | null; latestOperational: Run | null; latestSuccessful: Run | null; collector: { collector_id: string; last_seen_at: string; last_kind: "HEARTBEAT" | "FETCH_FAILURE" } | null }
+interface Snapshot { latest: Run | null; latestOperational: Run | null; latestSuccessful: Run | null; collector: { collector_id: string; last_seen_at: string; last_kind: "HEARTBEAT" | "FETCH_FAILURE"; certificate_expired: number } | null }
 interface CollectorRow extends NonNullable<Snapshot["collector"]> { source_id: string }
 interface Quality {
   window_hours: number; observations: number; successful_observations: number; failed_observations: number; success_rate: number | null;
@@ -54,7 +54,7 @@ async function snapshots(db: D1Database, sources: readonly SourceDefinition[], c
       "SELECT source_id,'successful' kind,(SELECT id FROM crawler_runs WHERE source_id=configured.source_id AND success=1 ORDER BY id DESC LIMIT 1) run_id FROM configured" +
       ") picked LEFT JOIN crawler_runs r ON r.id=picked.run_id").bind(...ids).all<Run & { source_id: string; kind: string }>(),
     collectorIds.length
-      ? db.prepare("WITH configured(source_id) AS (VALUES " + collectorIds.map(() => "(?)").join(",") + ") SELECT configured.source_id,cs.collector_id,cs.last_seen_at,cs.last_kind FROM configured LEFT JOIN collector_status cs ON cs.rowid=(SELECT rowid FROM collector_status WHERE source_id=configured.source_id ORDER BY last_seen_at DESC LIMIT 1)").bind(...collectorIds).all<CollectorRow>()
+      ? db.prepare("WITH configured(source_id) AS (VALUES " + collectorIds.map(() => "(?)").join(",") + ") SELECT configured.source_id,cs.collector_id,cs.last_seen_at,cs.last_kind,cs.last_fetch_error='TLS_CERT_EXPIRED' AS certificate_expired FROM configured LEFT JOIN collector_status cs ON cs.rowid=(SELECT rowid FROM collector_status WHERE source_id=configured.source_id ORDER BY last_seen_at DESC LIMIT 1)").bind(...collectorIds).all<CollectorRow>()
       : Promise.resolve(null),
   ]);
   for (const row of runs.results ?? []) {
@@ -197,7 +197,11 @@ function sourceHealth(source: SourceDefinition, data: Snapshot, quality: Quality
   if (freshness === "stale" || freshness === "unknown") reasons.push(transport === "COLLECTOR" ? "no_recent_successful_observation" : "no_recent_successful_crawl");
   else if (freshness === "delayed") reasons.push("source_freshness_delayed");
   if (transport === "COLLECTOR" && (!data.collector || now.getTime() - Date.parse(data.collector.last_seen_at) > threshold * 60_000)) reasons.push("collector_offline");
-  if (transport === "COLLECTOR" && data.collector?.last_kind === "FETCH_FAILURE") reasons.push("collector_fetch_failed");
+  if (transport === "COLLECTOR" && data.collector?.last_kind === "FETCH_FAILURE" &&
+      (!successAt || Date.parse(data.collector.last_seen_at) > Date.parse(successAt))) {
+    reasons.push("collector_fetch_failed");
+    if (data.collector.certificate_expired === 1) reasons.push("source_certificate_expired");
+  }
   if (data.latestOperational?.outcome === "FAILED") reasons.push("latest_crawl_failed");
   if (data.latestOperational?.outcome === "RUNNING") reasons.push(runningAge <= config.crawlerLeaseSeconds * 1_000 ? "crawl_in_progress" : "crawler_run_stalled");
   if (data.latestSuccessful?.listing_complete === 0) reasons.push("source_listing_truncated");

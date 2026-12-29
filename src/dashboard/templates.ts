@@ -1,7 +1,7 @@
-const DASHBOARD_ASSET_VERSION = "51";
+const DASHBOARD_ASSET_VERSION = "52";
 const HISTORY_ASSET_VERSION = "12";
 const ANALYTICS_ASSET_VERSION = "6";
-const SYSTEM_HEALTH_ASSET_VERSION = "3";
+const SYSTEM_HEALTH_ASSET_VERSION = "4";
 
 export const BRAND_SHORT = "TWFET";
 export const BRAND_NAME = "Taiwan Fire &amp; EMS Tracker";

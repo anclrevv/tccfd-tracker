@@ -13,10 +13,16 @@ export const SYSTEM_HEALTH_JS = `(() => {
     const state=text('div','','health-state');[source.operational_status,source.freshness].forEach(value=>state.append(text('span',labels[value]||'狀態待確認','health-badge health-'+String(value).toLowerCase())));
     const evidence=text('div','','health-evidence');const q=source.quality||{};
     evidence.append(text('span','最近 '+(q.window_hours||24)+' 小時：'+(q.successful_observations||0)+' 成功／'+(q.failed_observations||0)+' 失敗'));
+    const failed = source.reasons?.includes('collector_fetch_failed');
+    if(failed) {
+      const expired=source.reasons.includes('source_certificate_expired');
+      evidence.append(text('strong',expired?'來源網站憑證已過期':'無法取得來源網站資料'),
+        text('small','收集器回報時間：'+time(source.lastCollectorSeenAt)+'。此類失敗不計入上方同步次數，請以最後成功時間為準。'));
+    }
     if(q.last_failure_at)evidence.append(text('small','最後一次同步失敗：'+time(q.last_failure_at)+'（非個別警示時間）'));
     const warnings=source.warnings||[];
     warnings.forEach(code=>{const view=qualityWarningView(code,source);const warning=text('div','','health-warning');warning.append(text('strong',view.title),text('p',view.detail));const details=document.createElement('details');details.append(text('summary','技術代碼與時間限制'),text('small',code+'；API 未提供這項警示的首次／最後發生時間，無法據此推定目前是否持續。'));warning.append(details);evidence.append(warning);});
-    if(!warnings.length)evidence.append(text('small','沒有觸發品質警示'));
+    if(!failed&&!warnings.length)evidence.append(text('small','沒有觸發品質警示'));
     if(source.readiness){const details=document.createElement('details');details.append(text('summary','尚未公開的觀察條件（不是正式來源故障）'),text('small',(source.readiness.reasons||[]).join(' · ')||'仍須人工覆核，不會自動公開'));evidence.append(details);}
     node.append(info,state,evidence);return node;
   }
